@@ -3,8 +3,9 @@ from copy import copy
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
-import requests
+from odii._vendor._lazy import LazyModule, lazy_attr
+pd = LazyModule('pandas')
+requests = LazyModule('requests')
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

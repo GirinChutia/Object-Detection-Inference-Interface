@@ -6,7 +6,8 @@ import subprocess
 import time
 from pathlib import Path
 
-import requests
+from odii._vendor._lazy import LazyModule, lazy_attr
+requests = LazyModule('requests')
 import torch
 
 

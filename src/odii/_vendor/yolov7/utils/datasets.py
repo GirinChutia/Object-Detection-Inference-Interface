@@ -18,7 +18,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image, ExifTags
 from torch.utils.data import Dataset
-from tqdm import tqdm
+from odii._vendor._lazy import LazyModule, lazy_attr
+tqdm = lazy_attr('tqdm', 'tqdm')
 
 import pickle
 from copy import deepcopy

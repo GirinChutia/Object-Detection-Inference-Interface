@@ -8,21 +8,24 @@ from copy import copy
 from pathlib import Path
 
 import cv2
-import matplotlib
-import matplotlib.pyplot as plt
+from odii._vendor._lazy import LazyModule, lazy_attr
+
+matplotlib = LazyModule('matplotlib')
+plt = LazyModule('matplotlib.pyplot')
 import numpy as np
-import pandas as pd
-import seaborn as sns
+pd = LazyModule('pandas')
+sns = LazyModule('seaborn')
 import torch
 import yaml
 from PIL import Image, ImageDraw, ImageFont
-from scipy.signal import butter, filtfilt
+butter = lazy_attr('scipy.signal', 'butter')
+filtfilt = lazy_attr('scipy.signal', 'filtfilt')
 
 from odii._vendor.yolov7.utils.general import xywh2xyxy, xyxy2xywh
 from odii._vendor.yolov7.utils.metrics import fitness
 
 # Settings
-matplotlib.rc('font', **{'size': 11})
+# patched: matplotlib.rc(...) at import time removed (import must not need matplotlib)
 # matplotlib.use('Agg')  # for writing to files only
 
 

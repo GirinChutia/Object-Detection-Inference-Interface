@@ -2,7 +2,8 @@
 
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+from odii._vendor._lazy import LazyModule, lazy_attr
+plt = LazyModule('matplotlib.pyplot')
 import numpy as np
 import torch
 

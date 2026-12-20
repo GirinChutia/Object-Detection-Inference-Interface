@@ -3,8 +3,9 @@
 import numpy as np
 import torch
 import yaml
-from scipy.cluster.vq import kmeans
-from tqdm import tqdm
+from odii._vendor._lazy import LazyModule, lazy_attr
+kmeans = lazy_attr('scipy.cluster.vq', 'kmeans')
+tqdm = lazy_attr('tqdm', 'tqdm')
 
 from odii._vendor.yolov7.utils.general import colorstr
 

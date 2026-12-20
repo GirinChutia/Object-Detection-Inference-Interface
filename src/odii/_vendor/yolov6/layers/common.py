@@ -8,7 +8,6 @@ import torch
 import torch.nn as nn
 import torch.nn.init as init
 from torch.nn.parameter import Parameter
-from odii._vendor.yolov6.utils.general import download_ckpt
 
 
 activation_table = {'relu':nn.ReLU(),
@@ -546,24 +545,6 @@ class LinearAddBlock(nn.Module):
             out += self.scale_identity(inputs)
         out = self.relu(self.se(self.bn(out)))
         return out
-
-
-class DetectBackend(nn.Module):
-    def __init__(self, weights='yolov6s.pt', device=None, dnn=True):
-        super().__init__()
-        if not os.path.exists(weights):
-            download_ckpt(weights) # try to download model from github automatically.
-        assert isinstance(weights, str) and Path(weights).suffix == '.pt', f'{Path(weights).suffix} format is not supported.'
-        from odii._vendor.yolov6.utils.checkpoint import load_checkpoint
-        model = load_checkpoint(weights, map_location=device)
-        stride = int(model.stride.max())
-        self.__dict__.update(locals())  # assign all variables to self
-
-    def forward(self, im, val=False):
-        y, _ = self.model(im)
-        if isinstance(y, np.ndarray):
-            y = torch.tensor(y, device=self.device)
-        return y
 
 
 class RepBlock(nn.Module):

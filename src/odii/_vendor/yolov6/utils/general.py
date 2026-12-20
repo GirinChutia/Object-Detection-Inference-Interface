@@ -4,7 +4,6 @@ import os
 import glob
 import math
 import torch
-import requests
 from packaging import version as pkg  # patched: pkg_resources removed from modern setuptools
 from pathlib import Path
 from odii._vendor.yolov6.utils.events import LOGGER
@@ -84,21 +83,6 @@ def box_iou(box1, box2):
     # inter(N,M) = (rb(N,M,2) - lt(N,M,2)).clamp(0).prod(2)
     inter = (torch.min(box1[:, None, 2:], box2[:, 2:]) - torch.max(box1[:, None, :2], box2[:, :2])).clamp(0).prod(2)
     return inter / (area1[:, None] + area2 - inter)  # iou = inter / (area1 + area2 - inter)
-
-
-def download_ckpt(path):
-    """Download checkpoints of the pretrained models"""
-    basename = os.path.basename(path)
-    dir = os.path.abspath(os.path.dirname(path))
-    os.makedirs(dir, exist_ok=True)
-    LOGGER.info(f"checkpoint {basename} not exist, try to downloaded it from github.")
-    # need to update the link with every release
-    url = f"https://github.com/meituan/YOLOv6/releases/download/0.4.0/{basename}"
-    LOGGER.warning(f"downloading url is: {url}, pealse make sure the version of the downloading model is correspoing to the code version!")
-    r = requests.get(url, allow_redirects=True)
-    assert r.status_code == 200, "Unable to download checkpoints, manually download it"
-    open(path, 'wb').write(r.content)
-    LOGGER.info(f"checkpoint {basename} downloaded and saved")
 
 
 def make_divisible(x, divisor):
