@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="270" viewBox="0 0 900 270" role="img" aria-labelledby="t d">
+  <title id="t">ODII pipeline</title>
+  <desc id="d">An image passes through a preprocessor, a model and a postprocessor and comes out as Detections. The preprocessor also hands a PreprocessMeta record to the postprocessor.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#9ca3af"/>
+    </marker>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#f59e0b"/>
+    </marker>
+  </defs>
+  <rect width="900" height="270" rx="14" fill="#111827"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
+    <!-- endpoints -->
+    <rect x="24" y="86" width="104" height="64" rx="8" fill="#1f2937" stroke="#4b5563"/>
+    <text x="76" y="114" font-size="14" font-weight="600" fill="#f9fafb">image</text>
+    <text x="76" y="134" font-size="11" fill="#9ca3af">path · BGR · PIL</text>
+
+    <rect x="772" y="86" width="104" height="64" rx="8" fill="#1f2937" stroke="#4b5563"/>
+    <text x="824" y="114" font-size="14" font-weight="600" fill="#f9fafb">Detections</text>
+    <text x="824" y="134" font-size="11" fill="#9ca3af">xyxy · scores · ids</text>
+
+    <!-- stages -->
+    <rect x="186" y="78" width="160" height="80" rx="8" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5"/>
+    <text x="266" y="110" font-size="15" font-weight="700" fill="#f0f9ff">Preprocessor</text>
+    <text x="266" y="132" font-size="11" fill="#bae6fd">resize · pad · to tensor</text>
+
+    <rect x="370" y="78" width="160" height="80" rx="8" fill="#14532d" stroke="#34d399" stroke-width="1.5"/>
+    <text x="450" y="110" font-size="15" font-weight="700" fill="#f0fdf4">ModelStage</text>
+    <text x="450" y="132" font-size="11" fill="#bbf7d0">any torch.nn.Module</text>
+
+    <rect x="554" y="78" width="160" height="80" rx="8" fill="#78350f" stroke="#f59e0b" stroke-width="1.5"/>
+    <text x="634" y="110" font-size="15" font-weight="700" fill="#fffbeb">Postprocessor</text>
+    <text x="634" y="132" font-size="11" fill="#fde68a">NMS · map to original px</text>
+
+    <!-- flow arrows -->
+    <g stroke="#9ca3af" stroke-width="1.6" fill="none" marker-end="url(#a)">
+      <path d="M128 118 H182"/>
+      <path d="M346 118 H366"/>
+      <path d="M530 118 H550"/>
+      <path d="M714 118 H768"/>
+    </g>
+
+    <!-- meta path -->
+    <path d="M266 158 V206 H634 V162" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#m)"/>
+    <text x="450" y="198" font-size="12" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">PreprocessMeta: original size · ratio · padding</text>
+
+    <!-- format tags -->
+    <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" fill="#9ca3af">
+      <text x="358" y="62">rgb_float01_nchw</text>
+      <text x="542" y="62">yolo_xywh_obj_cls</text>
+    </g>
+    <g stroke="#4b5563" stroke-width="1">
+      <path d="M358 68 V76"/>
+      <path d="M542 68 V76"/>
+    </g>
+    <text x="450" y="248" font-size="12" fill="#9ca3af">Format tags on each hand-off are checked, so a mismatched stage fails with a clear error.</text>
+  </g>
+</svg>

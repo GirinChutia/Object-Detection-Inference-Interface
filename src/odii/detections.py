@@ -65,8 +65,9 @@ class Detections:
             label = f"{self._name(int(cid))}: {float(score):.2f}"
             cv2.rectangle(out, (x1, y1), (x2, y2), (0, 0, 255), 2)
             (tw, th), _ = cv2.getTextSize(label, font, 0.6, 1)
-            cv2.rectangle(out, (x1, y1 - 10 - th), (x1 + tw, y1 - 10), (255, 255, 255), -1)
-            cv2.putText(out, label, (x1, y1 - 10), font, 0.6, (0, 0, 255), 1)
+            base = y1 - 10 if y1 - 10 - th >= 0 else y1 + th + 10  # keep the label on-image
+            cv2.rectangle(out, (x1, base - th - 2), (x1 + tw, base + 3), (255, 255, 255), -1)
+            cv2.putText(out, label, (x1, base), font, 0.6, (0, 0, 255), 1)
         return out
 
     def save(self, image: np.ndarray, path: str) -> None:
