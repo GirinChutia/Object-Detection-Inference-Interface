@@ -37,3 +37,6 @@ for _v in ("n", "s", "m", "l", ""):
 
 _add("yolov4", "yolov4", family="yolov4", variant="", input_size=608, weights_ext=".weights",
      weights_url="https://github.com/AlexeyAB/darknet#pre-trained-models", license="Apache-2.0")
+
+_add("yolov3", "yolov3", family="yolov3", variant="", input_size=416, weights_ext=".weights",
+     weights_url="https://pjreddie.com/media/files/yolov3.weights", license="GPL-3.0")

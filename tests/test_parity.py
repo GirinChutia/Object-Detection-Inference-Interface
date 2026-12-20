@@ -63,7 +63,7 @@ WEIGHT_FILES = {"yolox-s": "yolox_s.pth", "yolov3": "yolov3.weights", "yolov4": 
                 "yolov6s": "yolov6s.pt", "yolov7": "yolov7.pt"}
 CFG_FILES = {"yolov3": "yolov3.cfg", "yolov4": "yolov4.cfg"}
 # model -> (box atol, score atol). Spec: identical integer boxes for v3/v4/v6/v7, YOLOX 1e-3 px.
-NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4), "yolov6s": (0.0, 1e-4), "yolov4": (0.0, 1e-4)}  # models are added here as they are ported
+NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4), "yolov6s": (0.0, 1e-4), "yolov4": (0.0, 1e-4), "yolov3": (0.0, 1e-4)}  # models are added here as they are ported
 
 
 def _to_record(det, conf, iou):
@@ -91,3 +91,30 @@ def test_new_api_matches_baseline(model, weights_dir):
         rec["results"][key] = _to_record(det(str(img), conf=b["conf"], iou=b["iou"]), b["conf"], b["iou"])
     box_atol, score_atol = NEW_API[model]
     assert_same(rec, base, box_atol=box_atol, score_atol=score_atol)
+
+
+@pytest.mark.parametrize("model", ["yolov3", "yolov4"])
+def test_bundled_cfg_matches_baseline_cfg(model):
+    import hashlib
+    from importlib.resources import files
+
+    base = _load(BASELINES / f"{model}.json")
+    data = files("odii").joinpath(f"data/cfg/{model}.cfg").read_bytes()
+    assert hashlib.sha256(data).hexdigest() == base["cfg_sha256"]
+
+
+def test_all_models_load_in_one_process_and_run(weights_dir):
+    """Regression for the legacy YOLOv6/YOLOv7 `utils` collision; also checks alias hygiene."""
+    import sys
+
+    import odii
+
+    dets = {}
+    for m in ["yolov7", "yolov6s", "yolox-s", "yolov4", "yolov3", "yolov7", "yolov6s"]:
+        kw = {"weights": weights_dir / WEIGHT_FILES[m], "device": "cpu"}
+        dets[m] = odii.load(m, **kw)
+        out = dets[m](str(ROOT / "tests" / "images" / "test_image.jpg"))
+        assert len(out) >= 2, m
+    for leaked in ("models", "utils", "yolov6", "yolox", "tool", "pytorchyolo"):
+        assert leaked not in sys.modules, leaked
+        assert not any(k.startswith(leaked + ".") for k in sys.modules), leaked
