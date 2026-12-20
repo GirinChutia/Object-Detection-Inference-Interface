@@ -38,6 +38,9 @@ legacy = ["pycocotools", "imgaug", "pandas", "seaborn"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+odii = ["data/*.names"]
+
 [tool.ruff]
 line-length = 100
 extend-exclude = [

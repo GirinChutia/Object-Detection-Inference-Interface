@@ -1,11 +1,11 @@
 import os
 import sys
-import torch
-import numpy as np
-from typing import Tuple
-from typing import Any
+
 import cv2
+import numpy as np
+import torch
 import yaml
+
 from .plotting_utils import plot_results
 
 src_path = os.path.dirname(os.path.abspath(__file__))
@@ -328,7 +328,6 @@ class INFERENCE:
             self.model_loaded = True
 
         from pytorchyolo import detect
-        import torchvision.transforms as transforms
 
         img = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
         detections = detect.detect_image(

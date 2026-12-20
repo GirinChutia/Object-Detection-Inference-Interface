@@ -1,8 +1,7 @@
 import cv2
 import matplotlib.pyplot as plt
-import matplotlib.patches as patches
-import cv2
 import numpy as np
+from matplotlib import patches
 
 _COLORS = (
     np.array(
