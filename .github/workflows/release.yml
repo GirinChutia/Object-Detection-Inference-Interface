@@ -1,0 +1,48 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv build
+      - name: Check wheel contents
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          need = ["odii/data/coco.names", "odii/data/cfg/yolov3.cfg", "odii/data/cfg/yolov4.cfg",
+                  "odii/data/yolox_exps/yolox_s.py"]
+          need += [f"odii/_vendor/{m}/LICENSE" for m in ("yolox", "yolov3", "yolov4", "yolov6")]
+          need += ["odii/_vendor/yolov7/LICENSE.md"]
+          missing = [n for n in need if n not in names]
+          bad = [n for n in names if n.startswith(("tests/", "docs/")) or n.endswith((".ipynb", ".pt", ".pth", ".weights"))]
+          assert not missing, missing
+          assert not bad, bad
+          PY
+      - uses: actions/upload-artifact@v4
+        with: {name: dist, path: dist/}
+  publish-testpypi:
+    needs: build
+    if: contains(github.ref_name, 'rc') || contains(github.ref_name, 'dev')
+    runs-on: ubuntu-latest
+    environment: testpypi
+    permissions: {id-token: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist/}
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: {repository-url: "https://test.pypi.org/legacy/"}
+  publish-pypi:
+    needs: build
+    if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev') }}
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions: {id-token: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: dist/}
+      - uses: pypa/gh-action-pypi-publish@release/v1
