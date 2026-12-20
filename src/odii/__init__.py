@@ -6,11 +6,11 @@ _LAZY = {
     "register": "api",
     "Pipeline": "pipeline",
     "Detections": "detections",
-    # legacy API (removed in M5 when yolo_model.py is replaced by the shim)
-    "INFERENCE": "yolo_model",
-    "load_yaml": "yolo_model",
-    "plot_results": "plotting_utils",
-    "load_classes": "plotting_utils",
+    # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
+    "INFERENCE": "legacy",
+    "load_yaml": "legacy",
+    "plot_results": "legacy",
+    "load_classes": "legacy",
 }
 __all__ = [k for k in _LAZY if k not in ("INFERENCE", "load_yaml", "plot_results", "load_classes")]
 

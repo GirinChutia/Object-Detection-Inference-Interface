@@ -156,3 +156,29 @@ def test_mps_close_to_cpu_baseline(model, weights_dir):
         assert d.class_ids[got].tolist() == np.asarray(b["classes"])[order].tolist(), key
         np.testing.assert_allclose(d.xyxy[got], np.asarray(b["boxes"])[order], atol=1.5, err_msg=key)
         np.testing.assert_allclose(d.scores[got], np.asarray(b["scores"])[order], atol=1e-3, err_msg=key)
+
+
+# ---------- legacy shim: same results as 0.1.x ----------
+@pytest.mark.parametrize("model", list(NEW_API))
+def test_legacy_shim_matches_baseline(model, weights_dir):
+    import cv2
+
+    from odii import INFERENCE
+
+    base = _load(BASELINES / f"{model}.json")
+    if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
+        pytest.skip("OpenCV version differs from baseline")
+    legacy_name = {"yolox-s": "yolox_s", "yolov6s": "yolov6"}.get(model, model)
+    paths = {"weights": str(weights_dir / WEIGHT_FILES[model]),
+             "config": str(weights_dir / CFG_FILES[model]) if model in CFG_FILES else None}
+    with pytest.warns(DeprecationWarning):
+        inf = INFERENCE(model_name=legacy_name, model_paths=paths, device="cpu")
+    rec = {"results": {}}
+    for key, b in base["results"].items():
+        r = inf.infer_image(str(ROOT / "tests" / "images" / key.split("|")[0]),
+                            confidence_threshold=b["conf"], nms_threshold=b["iou"])
+        rec["results"][key] = {**b, "boxes": r["boxes"], "scores": r["scores"], "classes": r["classes"]}
+        if legacy_name != "yolox_s":
+            assert all(isinstance(v, int) for box in r["boxes"] for v in box)
+    box_atol, score_atol = NEW_API[model]
+    assert_same(rec, base, box_atol=box_atol, score_atol=score_atol)

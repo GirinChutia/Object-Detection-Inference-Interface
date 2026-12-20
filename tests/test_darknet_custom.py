@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("torch")
 
-import odii  # noqa: E402
+import odii
 
 
 def _dummy(tmp_path, name):
@@ -37,7 +37,7 @@ def test_custom_cfg_class_count_is_read_from_cfg(tmp_path):
     with pytest.raises(ValueError, match="3 classes"):
         odii.load("yolov3", weights=w, config=cfg, class_names=["a", "b"])
     # class_names omitted -> class_0.. fallback with a warning (then fails reading the dummy weights)
-    with pytest.warns(UserWarning, match="class_0"), pytest.raises(Exception):  # noqa: B017,PT011
+    with pytest.warns(UserWarning, match="class_0"), pytest.raises(Exception):  # noqa: B017
         odii.load("yolov3", weights=w, config=cfg)
 
 
