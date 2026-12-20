@@ -44,8 +44,9 @@ odii = ["data/*.names", "data/cfg/*.cfg", "data/yolox_exps/*.py", "_vendor/*/LIC
 [tool.ruff]
 line-length = 100
 extend-exclude = [
-    "src/odii/yolox", "src/odii/yolov3", "src/odii/yolov4", "src/odii/yolov6", "src/odii/yolov7",
-    "src/odii/_vendor",
+    "src/odii/_vendor",          # vendored upstream code
+    "src/odii/data/yolox_exps",  # upstream YOLOX experiment files, shipped as data
+    "*.ipynb",
 ]
 
 [tool.pytest.ini_options]
