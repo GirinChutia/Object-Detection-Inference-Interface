@@ -118,3 +118,41 @@ def test_all_models_load_in_one_process_and_run(weights_dir):
     for leaked in ("models", "utils", "yolov6", "yolox", "tool", "pytorchyolo"):
         assert leaked not in sys.modules, leaked
         assert not any(k.startswith(leaked + ".") for k in sys.modules), leaked
+
+
+# ---------- MPS vs CPU baselines (looser tolerance; MPS math differs) ----------
+def _mps_ok():
+    try:
+        import torch
+
+        return torch.backends.mps.is_available()
+    except ImportError:
+        return False
+
+
+@pytest.mark.skipif(not _mps_ok(), reason="MPS not available")
+@pytest.mark.parametrize("model", list(NEW_API))
+def test_mps_close_to_cpu_baseline(model, weights_dir):
+    import cv2
+
+    import odii
+
+    base = _load(BASELINES / f"{model}.json")
+    if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
+        pytest.skip("OpenCV version differs from baseline")
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "mps"}
+    if model in CFG_FILES:
+        kw["config"] = weights_dir / CFG_FILES[model]
+    det = odii.load(model, **kw)
+    assert det.device.type == "mps"
+    for key, b in base["results"].items():
+        if b["conf"] != 0.5:  # borderline detections may flip near low thresholds; check default only
+            continue
+        img = ROOT / "tests" / "images" / key.split("|")[0]
+        d = det(str(img), conf=b["conf"], iou=b["iou"])
+        order = np.argsort(-np.asarray(b["scores"]), kind="stable")
+        got = np.argsort(-d.scores, kind="stable")
+        assert len(d) == len(b["scores"]), key
+        assert d.class_ids[got].tolist() == np.asarray(b["classes"])[order].tolist(), key
+        np.testing.assert_allclose(d.xyxy[got], np.asarray(b["boxes"])[order], atol=1.5, err_msg=key)
+        np.testing.assert_allclose(d.scores[got], np.asarray(b["scores"])[order], atol=1e-3, err_msg=key)

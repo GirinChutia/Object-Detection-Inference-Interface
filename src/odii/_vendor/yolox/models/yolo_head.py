@@ -242,8 +242,9 @@ class YOLOXHead(nn.Module):
             shape = grid.shape[:2]
             strides.append(torch.full((*shape, 1), stride))
 
-        grids = torch.cat(grids, dim=1).type(dtype)
-        strides = torch.cat(strides, dim=1).type(dtype)
+        # patched: `.type(dtype)` with a tensor-type string fails on MPS ('torch.mps.FloatTensor')
+        grids = torch.cat(grids, dim=1).to(device=outputs.device, dtype=outputs.dtype)
+        strides = torch.cat(strides, dim=1).to(device=outputs.device, dtype=outputs.dtype)
 
         outputs = torch.cat([
             (outputs[..., 0:2] + grids) * strides,

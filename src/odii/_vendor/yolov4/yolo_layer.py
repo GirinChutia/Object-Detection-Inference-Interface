@@ -67,10 +67,7 @@ def yolo_forward(output, conf_thresh, num_classes, anchors, num_anchors, scale_x
         anchor_w.append(anchors[i * 2])
         anchor_h.append(anchors[i * 2 + 1])
 
-    device = None
-    cuda_check = output.is_cuda
-    if cuda_check:
-        device = output.get_device()
+    device = output.device  # patched: was CUDA-only (`output.get_device()`); also works for MPS
 
     bx_list = []
     by_list = []
@@ -210,10 +207,7 @@ def yolo_forward_dynamic(output, conf_thresh, num_classes, anchors, num_anchors,
         anchor_w.append(anchors[i * 2])
         anchor_h.append(anchors[i * 2 + 1])
 
-    device = None
-    cuda_check = output.is_cuda
-    if cuda_check:
-        device = output.get_device()
+    device = output.device  # patched: was CUDA-only (`output.get_device()`); also works for MPS
 
     bx_list = []
     by_list = []

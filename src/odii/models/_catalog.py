@@ -13,7 +13,12 @@ def _lazy(module: str, **fixed):
     return factory
 
 
+# Verified on the maintainer's machine (see tests/test_parity.py); CUDA has not been tested.
+DEVICES = {"cpu": "verified", "mps": "verified", "cuda": "untested"}
+
+
 def _add(name, module, **meta):
+    meta.setdefault("devices", DEVICES)
     if name not in _REGISTRY:
         register(name, _lazy(module, variant=meta["variant"]), **meta)
 
