@@ -21,3 +21,8 @@ inference_demo copy.ipynb
 *.ipynb_checkpoints
 *.odii.egg-info
 model_configs.yaml
+# tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+uv.lock.bak

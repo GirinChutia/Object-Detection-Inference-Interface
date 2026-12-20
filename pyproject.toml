@@ -4,21 +4,47 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "odii"
-version = "0.0.1"
+version = "0.2.0.dev0"
 description = "Object Detection Inference Interface"
 readme = "README.md"
-requires-python = ">=3.8"
-dependencies = ["opencv-python==4.8.0.76","matplotlib==3.7.2",
-"tabulate==0.9.0","loguru==0.7.2",
-"pycocotools==2.0.7","tqdm==4.66.1",
-"imgaug==0.4.0","pandas==2.0.3","seaborn==0.12.2",
-"PyYAML==6.0.1"]
+license = { text = "GPL-3.0-only" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.23",
+    "opencv-python>=4.8",
+    "matplotlib>=3.7",
+    "PyYAML>=6.0",
+    "tabulate>=0.9",
+    "loguru>=0.7",
+    "tqdm>=4.66",
+    "torch>=2.1",
+    "torchvision>=0.16",
+]
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
     "Operating System :: OS Independent",
 ]
 
 [project.optional-dependencies]
-dev=['jupyter']
+dev = ["pytest>=8", "ruff>=0.5", "jupyter"]
+supervision = ["supervision>=0.20"]
+# Temporary: training-only deps of the vendored code; dropped in M6 once proven unused.
+legacy = ["pycocotools", "imgaug", "pandas", "seaborn"]
+
+# [project.scripts] is added in M5 with odii/cli.py (entry point would be broken until then).
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = [
+    "src/odii/yolox", "src/odii/yolov3", "src/odii/yolov4", "src/odii/yolov6", "src/odii/yolov7",
+    "src/odii/_vendor",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["weights: needs real checkpoints; skipped unless ODII_WEIGHTS_DIR is set"]
