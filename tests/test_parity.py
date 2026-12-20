@@ -63,7 +63,7 @@ WEIGHT_FILES = {"yolox-s": "yolox_s.pth", "yolov3": "yolov3.weights", "yolov4": 
                 "yolov6s": "yolov6s.pt", "yolov7": "yolov7.pt"}
 CFG_FILES = {"yolov3": "yolov3.cfg", "yolov4": "yolov4.cfg"}
 # model -> (box atol, score atol). Spec: identical integer boxes for v3/v4/v6/v7, YOLOX 1e-3 px.
-NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4)}  # models are added here as they are ported
+NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4), "yolov6s": (0.0, 1e-4)}  # models are added here as they are ported
 
 
 def _to_record(det, conf, iou):

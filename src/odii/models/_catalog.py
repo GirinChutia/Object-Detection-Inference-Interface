@@ -28,3 +28,9 @@ for _v, _size in (("s", 640), ("m", 640), ("l", 640), ("x", 640)):
 
 _add("yolov7", "yolov7", family="yolov7", variant="", input_size=640, weights_ext=".pt",
      weights_url="https://github.com/WongKinYiu/yolov7#performance", license="GPL-3.0")
+
+for _v in ("n", "s", "m", "l", ""):
+    _add(f"yolov6-{_v}" if _v else "yolov6", "yolov6",
+         aliases=(f"yolov6{_v}",) if _v else (), family="yolov6", variant=_v,
+         input_size=640, weights_ext=".pt", weights_url="https://github.com/meituan/YOLOv6#benchmark",
+         license="GPL-3.0")

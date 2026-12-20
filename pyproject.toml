@@ -19,6 +19,7 @@ dependencies = [
     "tqdm>=4.66",
     "torch>=2.1",
     "torchvision>=0.16",
+    "packaging>=21",
 ]
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
