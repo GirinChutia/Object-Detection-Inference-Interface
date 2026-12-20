@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("torch")
 
-import odii  # noqa: E402
+import odii
 
 
 def test_listed_without_importing_torch():

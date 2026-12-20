@@ -12,7 +12,7 @@ import numpy as np
 
 from ..detections import Detections
 from ..pipeline import Pipeline, load_coco_names
-from ..stages import ModelStage, PreprocessMeta, Postprocessor, Preprocessor
+from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
 from ..weights import check_weights_path, load_checkpoint, module_aliases
 
 _VENDOR = "odii._vendor.yolox"

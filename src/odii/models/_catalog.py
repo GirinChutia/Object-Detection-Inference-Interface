@@ -25,3 +25,6 @@ for _v, _size in (("s", 640), ("m", 640), ("l", 640), ("x", 640)):
         weights_url="https://github.com/Megvii-BaseDetection/YOLOX#benchmark",
         license="Apache-2.0",
     )
+
+_add("yolov7", "yolov7", family="yolov7", variant="", input_size=640, weights_ext=".pt",
+     weights_url="https://github.com/WongKinYiu/yolov7#performance", license="GPL-3.0")
