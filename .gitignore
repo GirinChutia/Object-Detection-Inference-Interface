@@ -26,3 +26,4 @@ model_configs.yaml
 .pytest_cache/
 .ruff_cache/
 uv.lock.bak
+.venv-legacy/
