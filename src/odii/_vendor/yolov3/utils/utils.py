@@ -2,14 +2,12 @@ from __future__ import division
 
 import time
 import platform
-import tqdm
 import torch
 import torch.nn as nn
 import torchvision
 import numpy as np
 import subprocess
 import random
-import imgaug as ia
 
 
 def provide_determinism(seed=42):
@@ -17,7 +15,6 @@ def provide_determinism(seed=42):
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-    ia.seed(seed)
 
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
@@ -122,7 +119,7 @@ def ap_per_class(tp, conf, pred_cls, target_cls):
 
     # Create Precision-Recall curve and compute AP for each class
     ap, p, r = [], [], []
-    for c in tqdm.tqdm(unique_classes, desc="Computing AP"):
+    for c in unique_classes:
         i = pred_cls == c
         n_gt = (target_cls == c).sum()  # Number of ground truth objects
         n_p = i.sum()  # Number of predicted objects

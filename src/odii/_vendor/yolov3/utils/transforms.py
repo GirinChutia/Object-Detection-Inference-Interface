@@ -1,56 +1,8 @@
 import torch
 import torch.nn.functional as F
 import numpy as np
-
-import imgaug.augmenters as iaa
-from imgaug.augmentables.bbs import BoundingBox, BoundingBoxesOnImage
-
-from .utils import xywh2xyxy_np
 import torchvision.transforms as transforms
-
-
-class ImgAug(object):
-    def __init__(self, augmentations=[]):
-        self.augmentations = augmentations
-
-    def __call__(self, data):
-        # Unpack data
-        img, boxes = data
-
-        # Convert xywh to xyxy
-        boxes = np.array(boxes)
-        boxes[:, 1:] = xywh2xyxy_np(boxes[:, 1:])
-
-        # Convert bounding boxes to imgaug
-        bounding_boxes = BoundingBoxesOnImage(
-            [BoundingBox(*box[1:], label=box[0]) for box in boxes],
-            shape=img.shape)
-
-        # Apply augmentations
-        img, bounding_boxes = self.augmentations(
-            image=img,
-            bounding_boxes=bounding_boxes)
-
-        # Clip out of image boxes
-        bounding_boxes = bounding_boxes.clip_out_of_image()
-
-        # Convert bounding boxes back to numpy
-        boxes = np.zeros((len(bounding_boxes), 5))
-        for box_idx, box in enumerate(bounding_boxes):
-            # Extract coordinates for unpadded + unscaled image
-            x1 = box.x1
-            y1 = box.y1
-            x2 = box.x2
-            y2 = box.y2
-
-            # Returns (x, y, w, h)
-            boxes[box_idx, 0] = box.label
-            boxes[box_idx, 1] = ((x1 + x2) / 2)
-            boxes[box_idx, 2] = ((y1 + y2) / 2)
-            boxes[box_idx, 3] = (x2 - x1)
-            boxes[box_idx, 4] = (y2 - y1)
-
-        return img, boxes
+# patched: imgaug removed (training-only dependency); PadSquare re-implemented below.
 
 
 class RelativeLabels(object):
@@ -77,13 +29,24 @@ class AbsoluteLabels(object):
         return img, boxes
 
 
-class PadSquare(ImgAug):
-    def __init__(self, ):
-        self.augmentations = iaa.Sequential([
-            iaa.PadToAspectRatio(
-                1.0,
-                position="center-center").to_deterministic()
-        ])
+class PadSquare(object):
+    """Zero-pad to a square, centred (same pixels as imgaug's
+    `PadToAspectRatio(1.0, position="center-center")`; the odd pixel goes bottom/right).
+    Boxes are passed through untouched (inference ignores them)."""
+
+    def __call__(self, data):
+        img, boxes = data
+        h, w = img.shape[:2]
+        if w > h:
+            diff = w - h
+            pad = ((diff // 2, diff - diff // 2), (0, 0))
+        elif h > w:
+            diff = h - w
+            pad = ((0, 0), (diff // 2, diff - diff // 2))
+        else:
+            return img, boxes
+        pad = pad + ((0, 0),) * (img.ndim - 2)
+        return np.pad(img, pad, mode="constant", constant_values=0), boxes
 
 
 class ToTensor(object):
