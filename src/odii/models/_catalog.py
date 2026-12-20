@@ -1,0 +1,27 @@
+"""Built-in model catalogue. Factories import their model module only when called,
+so listing models never imports torch or vendored code."""
+
+from ..registry import _REGISTRY, register
+
+
+def _lazy(module: str, **fixed):
+    def factory(**kw):
+        import importlib
+
+        return importlib.import_module(f"odii.models.{module}").build(**fixed, **kw)
+
+    return factory
+
+
+def _add(name, module, **meta):
+    if name not in _REGISTRY:
+        register(name, _lazy(module, variant=meta["variant"]), **meta)
+
+
+for _v, _size in (("s", 640), ("m", 640), ("l", 640), ("x", 640)):
+    _add(
+        f"yolox-{_v}", "yolox", aliases=(f"yolox_{_v}",), family="yolox", variant=_v,
+        input_size=_size, weights_ext=".pth",
+        weights_url="https://github.com/Megvii-BaseDetection/YOLOX#benchmark",
+        license="Apache-2.0",
+    )

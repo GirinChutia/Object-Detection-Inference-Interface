@@ -32,7 +32,12 @@ def unregister(name: str) -> None:
             _ALIASES.pop(a, None)
 
 
+def _load_builtins() -> None:
+    from .models import _catalog  # noqa: F401  (registers built-ins; factories import lazily)
+
+
 def _load_entry_points() -> None:
+    _load_builtins()
     global _entry_points_loaded
     if _entry_points_loaded:
         return

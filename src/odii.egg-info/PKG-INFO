@@ -30,6 +30,10 @@ Requires-Dist: pycocotools; extra == "legacy"
 Requires-Dist: imgaug; extra == "legacy"
 Requires-Dist: pandas; extra == "legacy"
 Requires-Dist: seaborn; extra == "legacy"
+Requires-Dist: psutil; extra == "legacy"
+Requires-Dist: scipy; extra == "legacy"
+Requires-Dist: thop; extra == "legacy"
+Requires-Dist: requests; extra == "legacy"
 Dynamic: license-file
 
 # Object Detection Inference Interface (ODII)

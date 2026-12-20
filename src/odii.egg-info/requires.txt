@@ -18,6 +18,10 @@ pycocotools
 imgaug
 pandas
 seaborn
+psutil
+scipy
+thop
+requests
 
 [supervision]
 supervision>=0.20

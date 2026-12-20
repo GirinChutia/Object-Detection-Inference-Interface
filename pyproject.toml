@@ -31,7 +31,7 @@ classifiers = [
 dev = ["pytest>=8", "ruff>=0.5", "jupyter"]
 supervision = ["supervision>=0.20"]
 # Temporary: training-only deps of the vendored code; dropped in M6 once proven unused.
-legacy = ["pycocotools", "imgaug", "pandas", "seaborn"]
+legacy = ["pycocotools", "imgaug", "pandas", "seaborn", "psutil", "scipy", "thop", "requests"]
 
 # [project.scripts] is added in M5 with odii/cli.py (entry point would be broken until then).
 

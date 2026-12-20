@@ -32,6 +32,9 @@ def module_aliases(aliases: dict[str, str]):
     try:
         for alias, target in aliases.items():
             sys.modules[alias] = importlib.import_module(target)
+            prefix = target + "."
+            for k in [k for k in sys.modules if k.startswith(prefix)]:
+                sys.modules[alias + k[len(target):]] = sys.modules[k]
         yield
     finally:
         prefixes = tuple(a + "." for a in aliases)

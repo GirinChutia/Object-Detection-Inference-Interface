@@ -56,3 +56,38 @@ def test_legacy_reproduces_baseline(model, weights_dir, tmp_path):
     base = _load(BASELINES / f"{model}.json")
     assert _load(tmp_path / f"{model}.json")["weights_sha256"] == base["weights_sha256"]
     assert_same(_load(tmp_path / f"{model}.json"), base)
+
+
+# ---------- new API (M3) ----------
+WEIGHT_FILES = {"yolox-s": "yolox_s.pth", "yolov3": "yolov3.weights", "yolov4": "yolov4.weights",
+                "yolov6s": "yolov6s.pt", "yolov7": "yolov7.pt"}
+CFG_FILES = {"yolov3": "yolov3.cfg", "yolov4": "yolov4.cfg"}
+# model -> (box atol, score atol). Spec: identical integer boxes for v3/v4/v6/v7, YOLOX 1e-3 px.
+NEW_API = {"yolox-s": (1e-3, 1e-4)}  # models are added here as they are ported
+
+
+def _to_record(det, conf, iou):
+    return {"conf": conf, "iou": iou, "boxes": det.xyxy.tolist(), "scores": det.scores.tolist(),
+            "classes": det.class_ids.tolist()}
+
+
+@pytest.mark.parametrize("model", list(NEW_API))
+def test_new_api_matches_baseline(model, weights_dir):
+    import cv2
+
+    import odii
+
+    base = _load(BASELINES / f"{model}.json")
+    if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
+        pytest.skip(f"baseline captured with OpenCV {base['opencv']}, have {cv2.__version__} "
+                    "(cv2.resize output differs across versions)")
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "cpu"}
+    if model in CFG_FILES:
+        kw["config"] = weights_dir / CFG_FILES[model]
+    det = odii.load(model, **kw)
+    rec = {"results": {}}
+    for key, b in base["results"].items():
+        img = ROOT / "tests" / "images" / key.split("|")[0]
+        rec["results"][key] = _to_record(det(str(img), conf=b["conf"], iou=b["iou"]), b["conf"], b["iou"])
+    box_atol, score_atol = NEW_API[model]
+    assert_same(rec, base, box_atol=box_atol, score_atol=score_atol)
