@@ -34,3 +34,6 @@ for _v in ("n", "s", "m", "l", ""):
          aliases=(f"yolov6{_v}",) if _v else (), family="yolov6", variant=_v,
          input_size=640, weights_ext=".pt", weights_url="https://github.com/meituan/YOLOv6#benchmark",
          license="GPL-3.0")
+
+_add("yolov4", "yolov4", family="yolov4", variant="", input_size=608, weights_ext=".weights",
+     weights_url="https://github.com/AlexeyAB/darknet#pre-trained-models", license="Apache-2.0")
