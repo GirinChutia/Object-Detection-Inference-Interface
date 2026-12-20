@@ -12,11 +12,11 @@ Description-Content-Type: text/markdown
 License-File: LICENSE
 Requires-Dist: numpy>=1.23
 Requires-Dist: opencv-python>=4.8
-Requires-Dist: matplotlib>=3.7
 Requires-Dist: PyYAML>=6.0
 Requires-Dist: tabulate>=0.9
 Requires-Dist: loguru>=0.7
-Requires-Dist: tqdm>=4.66
+Requires-Dist: pillow>=9
+Requires-Dist: packaging>=21
 Requires-Dist: torch>=2.1
 Requires-Dist: torchvision>=0.16
 Provides-Extra: dev
@@ -25,15 +25,8 @@ Requires-Dist: ruff>=0.5; extra == "dev"
 Requires-Dist: jupyter; extra == "dev"
 Provides-Extra: supervision
 Requires-Dist: supervision>=0.20; extra == "supervision"
-Provides-Extra: legacy
-Requires-Dist: pycocotools; extra == "legacy"
-Requires-Dist: imgaug; extra == "legacy"
-Requires-Dist: pandas; extra == "legacy"
-Requires-Dist: seaborn; extra == "legacy"
-Requires-Dist: psutil; extra == "legacy"
-Requires-Dist: scipy; extra == "legacy"
-Requires-Dist: thop; extra == "legacy"
-Requires-Dist: requests; extra == "legacy"
+Provides-Extra: plot
+Requires-Dist: matplotlib>=3.7; extra == "plot"
 Dynamic: license-file
 
 # Object Detection Inference Interface (ODII)
