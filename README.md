@@ -46,6 +46,9 @@ see *Testing*). Defaults are `conf=0.5, iou=0.45` for every model.
 **Devices** (`odii models` prints this): all five models are verified on **CPU** and **Apple Silicon
 (MPS)**; CUDA is untested. MPS can differ from CPU by a pixel or so and ~1e-3 in score.
 
+See [examples/usage_examples.ipynb](examples/usage_examples.ipynb) for a runnable tour of the API
+(inputs, `Detections`, thresholds, devices, all models, custom names, stage swapping, custom models, CLI, migration).
+
 ## CLI
 
 ```bash
