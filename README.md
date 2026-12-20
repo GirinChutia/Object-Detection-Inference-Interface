@@ -118,18 +118,6 @@ your own, register it with `odii.register`, and optionally ship it as a package 
 `odii.models` entry point. [docs/custom-models.md](docs/custom-models.md) has a complete example,
 and the code in it is run by the test suite.
 
-## Coming from 0.1
-
-The 0.1 API (`INFERENCE`, `plot_results`, `load_classes`, `load_yaml`) still works, prints a
-`DeprecationWarning`, and returns the same results as before. Things that changed:
-
-* The new API uses `conf=0.5, iou=0.45` for every model. The old `infer_<model>` methods keep
-  their own defaults (`infer_yolox` and `infer_yolov3` 0.25/0.45; `infer_yolov4`, `infer_yolov6`,
-  `infer_yolov7` 0.5/0.2), and `infer_image` still passes 0.5/0.45.
-* Python 3.10 or newer. The training-only dependencies (pycocotools, imgaug, pandas, seaborn) are gone.
-* `plot_results` needs `pip install odii[plot]`.
-* `visualize_predictions` used an attribute that did not exist; it now uses the class names you passed.
-
 ## Checkpoints are pickles
 
 Loading a PyTorch checkpoint runs code stored in the file. YOLOv6 and YOLOv7 checkpoints are
