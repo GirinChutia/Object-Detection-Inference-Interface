@@ -25,15 +25,25 @@ dets.save(image, "out.jpg")
 
 ## Install
 
-Install the PyTorch build that fits your machine first (see
-[pytorch.org](https://pytorch.org/get-started/locally/)), then:
+`odii` is not published on PyPI yet. Install the PyTorch build that fits your machine first (see
+[pytorch.org](https://pytorch.org/get-started/locally/)), then install from GitHub:
 
 ```bash
-pip install odii
+pip install git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git
 ```
 
-Needs Python 3.10 or newer and torch 2.1 or newer. Optional extras: `odii[supervision]` for
-`Detections.to_supervision()` and `odii[plot]` for the deprecated `plot_results`.
+Or clone the repository and install locally:
+
+```bash
+git clone https://github.com/GirinChutia/Object-Detection-Inference-Interface.git
+cd Object-Detection-Inference-Interface
+pip install .          # use `pip install -e .` for an editable install
+```
+
+Needs Python 3.10 or newer and torch 2.1 or newer. Optional extras:
+
+- `supervision` for `Detections.to_supervision()` — e.g. `pip install ".[supervision]"` (or `pip install "odii[supervision] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"`)
+- `plot` for the deprecated `plot_results` — e.g. `pip install ".[plot]"`
 
 ODII does not download weights. Get the COCO checkpoint for the model you want from the links
 below and pass its path as `weights=`. The Darknet `.cfg` files and the YOLOX experiment files for
