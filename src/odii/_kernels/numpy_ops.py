@@ -413,6 +413,8 @@ def wbf(
         if len(weights) != k:
             raise ValueError(f"weights length ({len(weights)}) must match boxes_list length ({k}).")
         w = np.asarray(weights, dtype=np.float64)
+        if np.any(w < 0):
+            raise ValueError("weights must be non-negative.")
 
     if k == 0:
         return (
@@ -536,7 +538,7 @@ def wbf(
             disagree = float(np.clip(0.5 * (1.0 - m / k) + 0.5 * (1.0 - mean_iou), 0.0, 1.0))
 
             if conf_type == "avg":
-                score = float(sum_w_score[c] / total_weight) if total_weight > 0.0 else 0.0
+                score = float(np.clip(sum_w_score[c] / total_weight, 0.0, 1.0)) if total_weight > 0.0 else 0.0
             else:
                 score = float(max_w_score[c] / max_weight) if max_weight > 0.0 else 0.0
 

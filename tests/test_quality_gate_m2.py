@@ -90,6 +90,41 @@ def test_input_quality_gate_dtypes_and_channels():
         gate(np.zeros((10, 10, 2), dtype=np.uint8))
 
 
+def test_input_quality_gate_12bit_int16_and_nan_inf_float():
+    rng = np.random.default_rng(123)
+    gate = InputQualityGate(
+        min_blur=50.0,
+        max_dark_ratio=0.5,
+        max_bright_ratio=0.5,
+        min_std=5.0,
+        max_dim=320,
+    )
+
+    # 12-bit uint16 in [0, 4095] (would collapse to <= 15 if right-shifted by 8)
+    img_12bit = rng.integers(640, 3440, (480, 640), dtype=np.uint16)
+    res_12bit = gate(img_12bit)
+    assert res_12bit.passed
+    assert res_12bit.dark_ratio < 0.1
+    assert res_12bit.std_dev > 10.0
+
+    # Signed int16 CT/medical range [-1000, 3000]
+    img_i16 = rng.integers(-1000, 3001, (480, 640), dtype=np.int16)
+    res_i16 = gate(img_i16)
+    assert res_i16.passed
+    assert res_i16.std_dev > 10.0
+    assert res_i16.dark_ratio < 0.2 and res_i16.bright_ratio < 0.2
+
+    # Float32 containing NaN / +Inf / -Inf (normalized before cv2.resize)
+    img_nan = rng.uniform(40.0, 215.0, (480, 640)).astype(np.float32)
+    img_nan[0, 0] = np.nan
+    img_nan[0, 1] = np.inf
+    img_nan[0, 2] = -np.inf
+    res_nan = gate(img_nan)
+    assert res_nan.passed
+    assert np.isfinite(res_nan.blur_score)
+    assert np.isfinite(res_nan.std_dev)
+
+
 def test_input_quality_gate_to_config_and_torch_free():
     gate = InputQualityGate(
         min_blur=40.0,

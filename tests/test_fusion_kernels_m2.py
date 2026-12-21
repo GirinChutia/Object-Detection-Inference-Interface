@@ -185,5 +185,18 @@ def test_empty_and_zero_area_and_validation():
         wbf([zero_b], [], [zero_c])
     with pytest.raises(ValueError, match="weights"):
         wbf([zero_b], [zero_s], [zero_c], weights=[1.0, 2.0])
+    with pytest.raises(ValueError, match="non-negative"):
+        wbf([zero_b], [zero_s], [zero_c], weights=[-1.0])
     with pytest.raises(ValueError, match="sigma"):
         soft_nms(zero_b, zero_s, sigma=0.0, method="gaussian")
+
+
+def test_wbf_avg_caps_score_at_one_with_duplicate_source_boxes():
+    # Single source with two identical high-score boxes would sum to 1.8 / 1.0 without capping
+    b = np.array([[10, 10, 50, 50], [10, 10, 50, 50]], np.float32)
+    s = np.array([0.9, 0.9], np.float32)
+    lbl = np.array([0, 0], np.int64)
+    _, scores, _, _ = wbf([b], [s], [lbl], conf_type="avg")
+    assert len(scores) == 1
+    assert scores[0] <= 1.0
+    assert scores[0] == pytest.approx(1.0)

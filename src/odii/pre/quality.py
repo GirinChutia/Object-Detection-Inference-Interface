@@ -36,9 +36,29 @@ def _normalize_to_uint8(image: np.ndarray) -> np.ndarray:
     if image.dtype == np.uint8:
         return image
     if image.dtype == np.uint16:
+        if image.size == 0:
+            return np.empty(image.shape, dtype=np.uint8)
+        hi = int(image.max())
+        if hi <= 255:
+            return image.astype(np.uint8)
+        if hi <= 4095:
+            return (image >> 4).astype(np.uint8)
         return (image >> 8).astype(np.uint8)
+    if image.dtype == np.int16:
+        if image.size == 0:
+            return np.empty(image.shape, dtype=np.uint8)
+        arr = image.astype(np.float32)
+        lo = float(arr.min())
+        hi = float(arr.max())
+        if lo >= 0.0 and hi <= 255.0:
+            return arr.astype(np.uint8)
+        if hi == lo:
+            return np.full(image.shape, int(np.clip(lo, 0.0, 255.0)), dtype=np.uint8)
+        return np.clip((arr - lo) * (255.0 / (hi - lo)), 0.0, 255.0).astype(np.uint8)
     if np.issubdtype(image.dtype, np.floating):
-        arr = np.nan_to_num(image, nan=0.0, posinf=255.0, neginf=0.0)
+        arr = np.nan_to_num(
+            image.astype(np.float32, copy=False), nan=0.0, posinf=255.0, neginf=0.0
+        )
         if arr.size > 0:
             lo = float(arr.min())
             hi = float(arr.max())
@@ -49,7 +69,7 @@ def _normalize_to_uint8(image: np.ndarray) -> np.ndarray:
 
 
 def _prepare_gray_uint8(image: np.ndarray, max_dim: int) -> np.ndarray:
-    """Validate, downsample to ``max_dim``, normalize dtype, and convert to grayscale."""
+    """Validate, normalize dtype, downsample to ``max_dim``, and convert to grayscale."""
     if image.ndim == 2:
         channels = 1
     elif image.ndim == 3 and image.shape[2] in (1, 3, 4):
@@ -59,15 +79,13 @@ def _prepare_gray_uint8(image: np.ndarray, max_dim: int) -> np.ndarray:
             f"Expected 2D or HxWx{{1,3,4}} image array, got shape {image.shape}"
         )
 
-    arr = image
+    arr = _normalize_to_uint8(image)
     h, w = arr.shape[:2]
     if max_dim > 0 and max(h, w) > max_dim:
         scale = max_dim / float(max(h, w))
         new_w = max(1, round(w * scale))
         new_h = max(1, round(h * scale))
         arr = cv2.resize(arr, (new_w, new_h), interpolation=cv2.INTER_AREA)
-
-    arr = _normalize_to_uint8(arr)
 
     if arr.ndim == 2:
         return arr

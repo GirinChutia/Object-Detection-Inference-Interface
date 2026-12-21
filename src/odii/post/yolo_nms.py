@@ -62,6 +62,7 @@ class YoloNMS(Postprocessor):
             iou_threshold=iou,
             method=self.merger,
             agnostic=self.agnostic,
+            score_threshold=conf,
         )
         b = boxes[idx].astype(np.float32, copy=True)
         b[:, [0, 2]] = (b[:, [0, 2]] - meta.pad[0]) / meta.ratio[0]

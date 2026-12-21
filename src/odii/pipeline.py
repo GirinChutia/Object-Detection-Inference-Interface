@@ -49,15 +49,35 @@ def _check_requires_windowing(arr: np.ndarray) -> None:
 
 
 def _load_image(image, has_windowing: bool) -> np.ndarray:
-    img = read_image(image, preserve_depth=True)
     if has_windowing:
-        return img
-    _check_requires_windowing(img)
-    if img.ndim == 2:
-        return np.stack([img] * 3, axis=-1)
-    if img.ndim != 3 or img.shape[2] != 3:
-        raise ValueError(f"Expected an HxWx3 array, got shape {img.shape}")
-    return img
+        return read_image(image, preserve_depth=True)
+    if isinstance(image, np.ndarray):
+        _check_requires_windowing(image)
+        return read_image(image, preserve_depth=False)
+    if hasattr(image, "convert") and hasattr(image, "size"):  # PIL.Image
+        mode = getattr(image, "mode", "")
+        if mode.startswith("I") or mode == "F":
+            raise ValueError(
+                f"PIL image with mode {mode!r} requires Windowing() in pre_hooks "
+                "to convert high-bit-depth or float inputs to 8-bit BGR."
+            )
+        return read_image(image, preserve_depth=False)
+    if isinstance(image, (str, Path)):
+        import cv2
+
+        p = Path(image)
+        if not p.is_file():
+            raise FileNotFoundError(f"Image not found: {p}")
+        peek = cv2.imread(str(p), cv2.IMREAD_ANYDEPTH)
+        if peek is None:
+            raise ValueError(f"Could not decode image: {p}")
+        if peek.dtype != np.uint8:
+            raise ValueError(
+                f"Image with dtype {peek.dtype} requires Windowing() in pre_hooks "
+                "to convert high-bit-depth or float inputs to 8-bit BGR."
+            )
+        return read_image(p, preserve_depth=False)
+    return read_image(image, preserve_depth=False)
 
 
 def read_image(image, preserve_depth: bool = False) -> np.ndarray:
@@ -91,6 +111,8 @@ def read_image(image, preserve_depth: bool = False) -> np.ndarray:
             arr = np.asarray(image)
             if arr.ndim == 3 and arr.shape[2] == 3:
                 return np.ascontiguousarray(arr[:, :, ::-1])
+            if arr.ndim == 3 and arr.shape[2] == 4:
+                return np.ascontiguousarray(arr[:, :, [2, 1, 0, 3]])
             return np.ascontiguousarray(arr)
         return np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
     raise TypeError(f"Unsupported image type: {type(image).__name__}")

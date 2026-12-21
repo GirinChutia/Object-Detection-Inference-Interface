@@ -201,6 +201,44 @@ def test_pipeline_zone_filter_uses_original_coords_after_roi_crop():
     assert d.labels() == ["defect"]
 
 
+def test_pipeline_standard_pil_palette_and_rgba_png_without_windowing(tmp_path):
+    import cv2
+    from PIL import Image
+
+    mod = _BatchTrackerModel()
+    p_no_win = Pipeline(
+        Letterbox(640), mod, YoloNMS(), class_names=["defect", "scratch"],
+        device="cpu", model_output_format="yolo_xywh_obj_cls", conf=0.3,
+    )
+
+    # PIL palette ("P") image works without Windowing()
+    pil_p = Image.fromarray(np.full((64, 64, 3), 120, dtype=np.uint8)).convert("P")
+    assert len(p_no_win(pil_p)) == 2
+
+    # 8-bit RGBA PNG file path works without Windowing()
+    rgba_arr = np.zeros((64, 64, 4), dtype=np.uint8)
+    rgba_arr[:, :, :3] = [10, 20, 30]
+    rgba_arr[:, :, 3] = 255
+    rgba_png = tmp_path / "rgba8.png"
+    cv2.imwrite(str(rgba_png), rgba_arr)
+    assert len(p_no_win(rgba_png)) == 2
+
+    # read_image(..., preserve_depth=True) converts PIL RGBA -> BGRA
+    pil_rgba = Image.fromarray(
+        np.array([[[10, 20, 30, 200]]], dtype=np.uint8), mode="RGBA"
+    )
+    bgra = odii.pipeline.read_image(pil_rgba, preserve_depth=True)
+    np.testing.assert_array_equal(bgra[0, 0], [30, 20, 10, 200])
+
+    # PIL high-bit-depth / float modes still require Windowing()
+    pil_i = Image.fromarray(np.full((32, 32), 1000, dtype=np.int32), mode="I")
+    pil_f = Image.fromarray(np.full((32, 32), 0.5, dtype=np.float32), mode="F")
+    with pytest.raises(ValueError, match="Windowing"):
+        p_no_win(pil_i)
+    with pytest.raises(ValueError, match="Windowing"):
+        p_no_win(pil_f)
+
+
 def test_yolo_nms_merger_validation_and_soft_nms_scores():
     with pytest.raises(ValueError, match="merger"):
         YoloNMS(merger="invalid_merger")
@@ -208,9 +246,14 @@ def test_yolo_nms_merger_validation_and_soft_nms_scores():
     p_nms = Pipeline(
         Letterbox(640), _OverlapModel(), YoloNMS(merger="nms"),
         class_names=["defect", "scratch"], device="cpu",
-        model_output_format="yolo_xywh_obj_cls", conf=0.3, iou=0.45,
+        model_output_format="yolo_xywh_obj_cls", conf=0.15, iou=0.45,
     )
     p_soft = Pipeline(
+        Letterbox(640), _OverlapModel(), YoloNMS(merger="soft_nms"),
+        class_names=["defect", "scratch"], device="cpu",
+        model_output_format="yolo_xywh_obj_cls", conf=0.15, iou=0.45,
+    )
+    p_soft_high_conf = Pipeline(
         Letterbox(640), _OverlapModel(), YoloNMS(merger="soft_nms"),
         class_names=["defect", "scratch"], device="cpu",
         model_output_format="yolo_xywh_obj_cls", conf=0.3, iou=0.45,
@@ -218,11 +261,15 @@ def test_yolo_nms_merger_validation_and_soft_nms_scores():
     img = np.zeros((640, 640, 3), np.uint8)
     d_nms = p_nms(img)
     d_soft = p_soft(img)
+    d_soft_hi = p_soft_high_conf(img)
     assert len(d_nms) == 1
     assert len(d_soft) == 2
     assert d_soft.scores[0] == pytest.approx(0.9, abs=1e-4)
-    # Soft-NMS decays the overlapping box score below its original 0.8
-    assert 0.0 < d_soft.scores[1] < 0.8
+    # Soft-NMS decays the overlapping box score below its original 0.8 while staying >= conf
+    assert 0.15 <= d_soft.scores[1] < 0.8
+    # When decayed score drops below conf (0.3), Soft-NMS filters it out
+    assert len(d_soft_hi) == 1
+    assert d_soft_hi.scores[0] == pytest.approx(0.9, abs=1e-4)
 
 
 def test_odii_load_wires_m2_options_and_keeps_minimal_factory_compatible(monkeypatch):
