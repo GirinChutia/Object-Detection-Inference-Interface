@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from . import registry
+from . import weights as _weights
 from .registry import register
 
 
@@ -16,6 +19,7 @@ def load(
     classes=None,
     exclude_classes=None,
     post_filters=None,
+    provenance: bool = False,
     **kwargs,
 ):
     """Build a Pipeline for a registered model."""
@@ -40,6 +44,13 @@ def load(
         pipeline.exclude_classes = list(exclude_classes)
     if post_filters is not None:
         pipeline.post_filters = tuple(post_filters)
+    if provenance:
+        sha = None
+        if isinstance(weights, (str, Path)) and Path(weights).is_file():
+            sha = _weights.file_sha256(weights)
+        pipeline.provenance = True
+        pipeline.model_name = name
+        pipeline.weights_sha256 = sha
     return pipeline
 
 

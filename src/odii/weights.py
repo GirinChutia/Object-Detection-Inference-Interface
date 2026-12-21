@@ -1,9 +1,19 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib
 import sys
 from pathlib import Path
+
+
+def file_sha256(path: str | Path, chunk_size: int = 1 << 20) -> str:
+    """Compute hex SHA-256 of a file using streaming reads (torch-free)."""
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        while chunk := f.read(chunk_size):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def check_weights_path(path, expected_ext: str | tuple[str, ...], url: str | None = None) -> Path:

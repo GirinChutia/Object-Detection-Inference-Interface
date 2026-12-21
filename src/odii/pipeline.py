@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -155,6 +156,9 @@ class Pipeline:
         classes=None,
         exclude_classes=None,
         post_filters=(),
+        provenance: bool = False,
+        model_name: str | None = None,
+        weights_sha256: str | None = None,
     ):
         self.conf = conf
         self.iou = iou
@@ -164,6 +168,9 @@ class Pipeline:
         self.classes = list(classes) if classes is not None else None
         self.exclude_classes = list(exclude_classes) if exclude_classes is not None else None
         self.post_filters = tuple(post_filters) if post_filters is not None else ()
+        self.provenance = bool(provenance)
+        self.model_name = model_name
+        self.weights_sha256 = weights_sha256
         if not isinstance(model, ModelStage):
             model = ModelStage(
                 model,
@@ -284,6 +291,24 @@ class Pipeline:
                 return img, (ox, oy), quality_meta, True
         return img, (ox, oy), quality_meta, False
 
+    def _build_provenance(self, eff_conf, eff_iou: float, meta, elapsed_ms: float) -> dict:
+        runtime = "torch" if self._model.is_torch else getattr(self._model, "runtime_name", "custom")
+        input_size = (
+            list(meta.input_size)
+            if meta is not None and getattr(meta, "input_size", None) is not None
+            else None
+        )
+        return {
+            "model": self.model_name,
+            "runtime": runtime,
+            "weights_sha256": self.weights_sha256,
+            "conf": eff_conf,
+            "iou": eff_iou,
+            "input_size": input_size,
+            "pre_hooks": [h.to_config() for h in self._pre_hooks.hooks if hasattr(h, "to_config")],
+            "latency_ms": elapsed_ms,
+        }
+
     def _finalize_detection(
         self,
         det: Detections,
@@ -295,6 +320,8 @@ class Pipeline:
         default_scalar_conf: float,
         eff_classes,
         eff_exclude,
+        eff_iou: float = 0.0,
+        elapsed_ms: float | None = None,
     ) -> Detections:
         det.class_names = self.class_names
         ox = roi_offset[0] + meta.roi_offset[0]
@@ -304,6 +331,8 @@ class Pipeline:
             det.xyxy[:, [1, 3]] += oy
         if quality_meta is not None:
             det.meta["quality"] = quality_meta
+        if self.provenance and elapsed_ms is not None:
+            det.meta["provenance"] = self._build_provenance(eff_conf, eff_iou, meta, elapsed_ms)
         if is_per_class_conf:
             det = apply_per_class_conf(det, eff_conf, default=default_scalar_conf)
         if eff_classes is not None or eff_exclude is not None:
@@ -352,18 +381,24 @@ class Pipeline:
                 other_hooks,
             )
 
+        t0 = time.perf_counter() if self.provenance else 0.0
         img, roi_offset, quality_meta, rejected = self._prepare_image(
             image, has_windowing, roi_hooks
         )
         if rejected:
             det = Detections.empty(self.class_names)
             det.meta["quality"] = quality_meta
+            if self.provenance:
+                det.meta["provenance"] = self._build_provenance(
+                    eff_conf, iou, None, (time.perf_counter() - t0) * 1000.0
+                )
             return det
         for hook in other_hooks:
             img = hook(img)
         x, meta = self._pre(img, self.device)
         raw = self._model(x)
         det = self._post(raw, meta, post_conf, iou)
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0 if self.provenance else None
         return self._finalize_detection(
             det,
             meta,
@@ -374,6 +409,8 @@ class Pipeline:
             default_scalar_conf,
             eff_classes,
             eff_exclude,
+            eff_iou=iou,
+            elapsed_ms=elapsed_ms,
         )
 
     def _call_batch(
@@ -399,12 +436,17 @@ class Pipeline:
         active_quality: list[dict | None] = []
 
         for idx, im in enumerate(images):
+            t_q = time.perf_counter() if self.provenance else 0.0
             img, roi_offset, quality_meta, rejected = self._prepare_image(
                 im, has_windowing, roi_hooks
             )
             if rejected:
                 det = Detections.empty(self.class_names)
                 det.meta["quality"] = quality_meta
+                if self.provenance:
+                    det.meta["provenance"] = self._build_provenance(
+                        eff_conf, iou, None, (time.perf_counter() - t_q) * 1000.0
+                    )
                 results[idx] = det
                 continue
             for hook in other_hooks:
@@ -423,9 +465,11 @@ class Pipeline:
         if same_raw_shape or fixed_size:
             for start in range(0, len(active_indices), batch_size):
                 end = min(start + batch_size, len(active_indices))
+                t_chunk = time.perf_counter() if self.provenance else 0.0
                 batch, metas = self._pre.pre_batch(active_imgs[start:end], self.device)
                 raw = self._model(batch)
                 dets = self._post.post_batch(raw, metas, post_conf, iou)
+                elapsed_ms = (time.perf_counter() - t_chunk) * 1000.0 if self.provenance else None
                 for offset, det in enumerate(dets):
                     pos = start + offset
                     results[active_indices[pos]] = self._finalize_detection(
@@ -438,6 +482,8 @@ class Pipeline:
                         default_scalar_conf,
                         eff_classes,
                         eff_exclude,
+                        eff_iou=iou,
+                        elapsed_ms=elapsed_ms,
                     )
             return results  # type: ignore[return-value]
 
@@ -449,12 +495,14 @@ class Pipeline:
 
         for positions in groups.values():
             for start in range(0, len(positions), batch_size):
+                t_chunk = time.perf_counter() if self.provenance else 0.0
                 chunk_pos = positions[start : start + batch_size]
                 xs = [items[pos][0] for pos in chunk_pos]
                 metas = [items[pos][1] for pos in chunk_pos]
                 batch = xs[0] if len(xs) == 1 else _concat_batch(xs)
                 raw = self._model(batch)
                 dets = self._post.post_batch(raw, metas, post_conf, iou)
+                elapsed_ms = (time.perf_counter() - t_chunk) * 1000.0 if self.provenance else None
                 for pos, meta, det in zip(chunk_pos, metas, dets):
                     results[active_indices[pos]] = self._finalize_detection(
                         det,
@@ -466,6 +514,8 @@ class Pipeline:
                         default_scalar_conf,
                         eff_classes,
                         eff_exclude,
+                        eff_iou=iou,
+                        elapsed_ms=elapsed_ms,
                     )
         return results  # type: ignore[return-value]
 
