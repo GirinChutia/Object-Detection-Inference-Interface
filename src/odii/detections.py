@@ -107,3 +107,33 @@ class Detections:
         except ImportError as e:
             raise ImportError("to_supervision() needs `pip install odii[supervision]`") from e
         return sv.Detections(xyxy=self.xyxy, confidence=self.scores, class_id=self.class_ids)
+
+    def filter(
+        self,
+        *,
+        min_score=None,
+        classes=None,
+        exclude_classes=None,
+        min_area=None,
+        max_area=None,
+        zones=None,
+        zone_mode: str = "center",
+    ) -> Detections:
+        """Apply composable post-detection filters and return a new ``Detections``."""
+        from odii.post.filters import (
+            ClassFilter,
+            SizeFilter,
+            ZoneFilter,
+            apply_per_class_conf,
+        )
+
+        out = self
+        if min_score is not None:
+            out = apply_per_class_conf(out, min_score)
+        if classes is not None or exclude_classes is not None:
+            out = ClassFilter(classes=classes, exclude_classes=exclude_classes)(out)
+        if min_area is not None or max_area is not None:
+            out = SizeFilter(min_area=min_area, max_area=max_area)(out)
+        if zones is not None:
+            out = ZoneFilter(polygons=zones, mode=zone_mode)(out)
+        return out
