@@ -9,25 +9,38 @@ from .detections import Detections
 from .stages import ModelStage, Postprocessor, Preprocessor, check_compatible
 
 
-def read_image(image) -> np.ndarray:
-    """Normalise path / ndarray (BGR) / PIL image to a BGR uint8 ndarray."""
+def read_image(image, preserve_depth: bool = False) -> np.ndarray:
+    """Normalise path / ndarray (BGR) / PIL image to a ndarray.
+
+    When ``preserve_depth=False`` (default), matches Phase A behavior and returns
+    a 3-channel uint8 BGR array. When ``preserve_depth=True``, file paths are read
+    with ``cv2.IMREAD_UNCHANGED`` and ndarray inputs are passed through unchanged.
+    """
     if isinstance(image, (str, Path)):
         import cv2
 
         p = Path(image)
         if not p.is_file():
             raise FileNotFoundError(f"Image not found: {p}")
-        arr = cv2.imread(str(p))
+        flags = cv2.IMREAD_UNCHANGED if preserve_depth else cv2.IMREAD_COLOR
+        arr = cv2.imread(str(p), flags)
         if arr is None:
             raise ValueError(f"Could not decode image: {p}")
         return arr
     if isinstance(image, np.ndarray):
+        if preserve_depth:
+            return image
         if image.ndim == 2:
             return np.stack([image] * 3, axis=-1)
         if image.ndim != 3 or image.shape[2] != 3:
             raise ValueError(f"Expected an HxWx3 array, got shape {image.shape}")
         return image
     if hasattr(image, "convert") and hasattr(image, "size"):  # PIL.Image
+        if preserve_depth:
+            arr = np.asarray(image)
+            if arr.ndim == 3 and arr.shape[2] == 3:
+                return np.ascontiguousarray(arr[:, :, ::-1])
+            return np.ascontiguousarray(arr)
         return np.ascontiguousarray(np.asarray(image.convert("RGB"))[:, :, ::-1])
     raise TypeError(f"Unsupported image type: {type(image).__name__}")
 
