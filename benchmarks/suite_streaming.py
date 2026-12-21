@@ -42,8 +42,8 @@ def _sync_device(device) -> None:
         torch.mps.synchronize()
 
 
-def _rss_mb() -> float:
-    """Return process peak RSS in MiB (resource.getrusage uses bytes on macOS, KiB on Linux)."""
+def _peak_rss_mib() -> float:
+    """Return cumulative process high-water mark RSS (ru_maxrss) in MiB."""
     ru_maxrss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     if sys.platform == "darwin":
         return ru_maxrss / (1024.0 * 1024.0)
@@ -73,14 +73,14 @@ def _print_env(env: dict[str, str]) -> None:
 def _print_markdown_table(rows: list[dict]) -> None:
     print(
         "| method | batch_size | prefetch | frames | FPS | p50 (ms) | p95 (ms) "
-        "| steady RSS (MB) | peak RSS (MB) |"
+        "| peak RSS (MiB, cumulative) |"
     )
-    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
     for r in rows:
         print(
             f"| {r['method']} | {r['batch_size']} | {r['prefetch']} | {r['frames']} | "
             f"{r['fps']:.2f} | {r['p50_ms']:.2f} | {r['p95_ms']:.2f} | "
-            f"{r['steady_rss_mb']:.1f} | {r['peak_rss_mb']:.1f} |"
+            f"{r['peak_rss_mib']:.1f} |"
         )
 
 
@@ -132,7 +132,6 @@ def _iter_naive_frames(source: Path, max_frames: int):
 
 def _bench_naive(det, source: Path, max_frames: int) -> dict:
     latencies_ms: list[float] = []
-    rss_samples: list[float] = []
 
     _sync_device(det.device)
     t_start = time.perf_counter()
@@ -141,7 +140,6 @@ def _bench_naive(det, source: Path, max_frames: int) -> dict:
         det(frame)
         _sync_device(det.device)
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
-        rss_samples.append(_rss_mb())
     _sync_device(det.device)
     elapsed_s = time.perf_counter() - t_start
 
@@ -150,20 +148,18 @@ def _bench_naive(det, source: Path, max_frames: int) -> dict:
         batch_size=1,
         prefetch=0,
         latencies_ms=latencies_ms,
-        rss_samples=rss_samples,
+        peak_rss_mib=_peak_rss_mib(),
         elapsed_s=elapsed_s,
     )
 
 
 def _bench_stream(det, source: Path, max_frames: int, prefetch: int, batch_size: int) -> dict:
     latencies_ms: list[float] = []
-    rss_samples: list[float] = []
 
     _sync_device(det.device)
     t_start = time.perf_counter()
     for fr in det.stream(source, prefetch=prefetch, batch_size=batch_size, max_frames=max_frames):
         latencies_ms.append(fr.latency_ms)
-        rss_samples.append(_rss_mb())
     _sync_device(det.device)
     elapsed_s = time.perf_counter() - t_start
 
@@ -172,7 +168,7 @@ def _bench_stream(det, source: Path, max_frames: int, prefetch: int, batch_size:
         batch_size=batch_size,
         prefetch=prefetch,
         latencies_ms=latencies_ms,
-        rss_samples=rss_samples,
+        peak_rss_mib=_peak_rss_mib(),
         elapsed_s=elapsed_s,
     )
 
@@ -183,7 +179,7 @@ def _summarize_run(
     batch_size: int,
     prefetch: int,
     latencies_ms: list[float],
-    rss_samples: list[float],
+    peak_rss_mib: float,
     elapsed_s: float,
 ) -> dict:
     n = len(latencies_ms)
@@ -197,14 +193,10 @@ def _summarize_run(
             "fps": 0.0,
             "p50_ms": 0.0,
             "p95_ms": 0.0,
-            "steady_rss_mb": round(_rss_mb(), 2),
-            "peak_rss_mb": round(_rss_mb(), 2),
+            "peak_rss_mib": round(peak_rss_mib, 2),
         }
 
     arr = np.asarray(latencies_ms, dtype=np.float64)
-    tail_start = n // 2
-    steady_rss = float(np.median(rss_samples[tail_start:])) if rss_samples else _rss_mb()
-    peak_rss = float(max(rss_samples)) if rss_samples else _rss_mb()
     fps = (n / elapsed_s) if elapsed_s > 0 else 0.0
     return {
         "method": method,
@@ -215,8 +207,7 @@ def _summarize_run(
         "fps": round(fps, 4),
         "p50_ms": round(float(np.percentile(arr, 50)), 4),
         "p95_ms": round(float(np.percentile(arr, 95)), 4),
-        "steady_rss_mb": round(steady_rss, 2),
-        "peak_rss_mb": round(peak_rss, 2),
+        "peak_rss_mib": round(peak_rss_mib, 2),
     }
 
 

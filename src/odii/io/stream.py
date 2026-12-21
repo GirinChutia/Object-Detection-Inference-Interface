@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from odii.detections import Detections
-from odii.pipeline import read_image
+from odii.pipeline import _load_image
 
 _LIVE_PREFIXES = ("rtsp://", "http://", "https://")
 _VIDEO_EXTS = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"})
@@ -79,12 +79,37 @@ def _validate_params(
         )
 
 
+def _detector_has_windowing(detector: Any) -> bool:
+    if detector is None:
+        return False
+    if getattr(detector, "_has_windowing", False):
+        return True
+    pre_hooks = getattr(detector, "pre_hooks", None)
+    if pre_hooks is not None:
+        from odii.pre.hooks import Windowing
+
+        if isinstance(pre_hooks, Windowing):
+            return True
+        hooks = getattr(pre_hooks, "hooks", pre_hooks)
+        if isinstance(hooks, (list, tuple)) and any(isinstance(h, Windowing) for h in hooks):
+            return True
+    inner = getattr(detector, "detector", None)
+    if inner is not None and inner is not detector:
+        return _detector_has_windowing(inner)
+    inners = getattr(detector, "detectors", None)
+    if isinstance(inners, (list, tuple)) and inners:
+        return all(_detector_has_windowing(d) for d in inners)
+    return False
+
+
 def _classify_source(source: Any) -> str:
     if _is_int(source):
         return "live"
     if isinstance(source, str):
         if source.lower().startswith(_LIVE_PREFIXES):
             return "live"
+        if Path(source).exists():
+            return "path"
         if any(ch in source for ch in _GLOB_CHARS):
             return "glob"
         return "path"
@@ -147,6 +172,7 @@ def _iter_source(
     source: Any,
     kind: str,
     *,
+    has_windowing: bool,
     reconnect: bool,
     max_reconnects: int,
     reconnect_delay: float,
@@ -168,7 +194,7 @@ def _iter_source(
         for p in paths:
             if stop_event.is_set():
                 return
-            yield p, read_image(p)
+            yield p, _load_image(p, has_windowing=has_windowing)
         return
 
     if kind == "path":
@@ -182,7 +208,7 @@ def _iter_source(
             for child in img_paths:
                 if stop_event.is_set():
                     return
-                yield str(child), read_image(child)
+                yield str(child), _load_image(child, has_windowing=has_windowing)
             return
         if p.is_file():
             if p.suffix.lower() in _VIDEO_EXTS:
@@ -195,7 +221,7 @@ def _iter_source(
                     stop_event=stop_event,
                 )
             else:
-                yield str(p), read_image(p)
+                yield str(p), _load_image(p, has_windowing=has_windowing)
             return
         raise FileNotFoundError(f"Stream source not found: {source!r}")
 
@@ -204,9 +230,9 @@ def _iter_source(
         if stop_event.is_set():
             return
         if isinstance(item, np.ndarray):
-            yield f"frame_{idx}", item
+            yield f"frame_{idx}", _load_image(item, has_windowing=has_windowing)
         else:
-            yield str(item), read_image(item)
+            yield str(item), _load_image(item, has_windowing=has_windowing)
 
 
 def _quality_from_det(det: Detections) -> dict[str, Any] | None:
@@ -288,6 +314,7 @@ def _stream_drop_frames(
     source: Any,
     kind: str,
     *,
+    has_windowing: bool,
     call_kwargs: dict[str, Any],
     iou: float | None,
     reconnect: bool,
@@ -310,6 +337,7 @@ def _stream_drop_frames(
                 _iter_source(
                     source,
                     kind,
+                    has_windowing=has_windowing,
                     reconnect=reconnect,
                     max_reconnects=max_reconnects,
                     reconnect_delay=reconnect_delay,
@@ -368,6 +396,7 @@ def _stream_queued(
     source: Any,
     kind: str,
     *,
+    has_windowing: bool,
     call_kwargs: dict[str, Any],
     iou: float | None,
     batch_size: int,
@@ -396,6 +425,7 @@ def _stream_queued(
                 _iter_source(
                     source,
                     kind,
+                    has_windowing=has_windowing,
                     reconnect=reconnect,
                     max_reconnects=max_reconnects,
                     reconnect_delay=reconnect_delay,
@@ -494,11 +524,14 @@ def stream(
     if iou is not None:
         call_kwargs["iou"] = iou
 
+    has_windowing = _detector_has_windowing(detector)
+
     if drop_frames:
         return _stream_drop_frames(
             detector,
             source,
             kind,
+            has_windowing=has_windowing,
             call_kwargs=call_kwargs,
             iou=iou,
             reconnect=bool(reconnect),
@@ -512,6 +545,7 @@ def stream(
         detector,
         source,
         kind,
+        has_windowing=has_windowing,
         call_kwargs=call_kwargs,
         iou=iou,
         batch_size=batch_size,

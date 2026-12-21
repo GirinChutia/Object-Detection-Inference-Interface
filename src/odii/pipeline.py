@@ -302,7 +302,7 @@ class Pipeline:
             "model": self.model_name,
             "runtime": runtime,
             "weights_sha256": self.weights_sha256,
-            "conf": eff_conf,
+            "conf": dict(eff_conf) if isinstance(eff_conf, dict) else eff_conf,
             "iou": eff_iou,
             "input_size": input_size,
             "pre_hooks": [h.to_config() for h in self._pre_hooks.hooks if hasattr(h, "to_config")],

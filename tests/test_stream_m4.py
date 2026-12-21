@@ -331,3 +331,46 @@ def test_stream_module_does_not_import_torch():
         text=True,
     )
     assert proc.returncode == 0
+
+
+def test_stream_16bit_windowing_contract(tmp_path):
+    from odii.pre.hooks import Windowing
+
+    img16 = np.full((32, 32), 40000, dtype=np.uint16)
+    p16 = tmp_path / "sample_16bit.png"
+    assert cv2.imwrite(str(p16), img16)
+
+    seen_dtypes: list[np.dtype] = []
+
+    class _SpyWindowing(Windowing):
+        def __call__(self, image):
+            seen_dtypes.append(image.dtype)
+            return super().__call__(image)
+
+    # WITH Windowing(): succeeds and preserves uint16 into Windowing
+    pipe_with = Pipeline(
+        _StubPre(),
+        _StubModel(),
+        _StubPost(),
+        class_names=["obj"],
+        pre_hooks=[_SpyWindowing()],
+    )
+    res = list(pipe_with.stream(tmp_path))
+    assert len(res) == 1
+    assert res[0].image.dtype == np.uint16
+    assert seen_dtypes == [np.uint16]
+
+    # WITHOUT Windowing(): raises ValueError mentioning Windowing
+    pipe_without = Pipeline(_StubPre(), _StubModel(), _StubPost(), class_names=["obj"])
+    with pytest.raises(ValueError, match="Windowing"):
+        list(pipe_without.stream(tmp_path))
+
+
+def test_stream_literal_bracket_filename_not_glob(tmp_path):
+    p = tmp_path / "clip[1].png"
+    cv2.imwrite(str(p), np.full((16, 16, 3), 50, np.uint8))
+
+    det = _StubStreamDet()
+    res = list(stream(det, str(p)))
+    assert len(res) == 1
+    assert res[0].source == str(p)

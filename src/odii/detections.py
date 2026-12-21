@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -182,11 +183,17 @@ class Detections:
             List of contiguous image copies. Degenerate boxes that clamp to zero
             width or height within ``image`` are skipped.
         """
-        if isinstance(pad, bool) or pad < 0:
-            raise ValueError(f"pad must be a non-negative int or float, got {pad!r}")
+        if (
+            isinstance(pad, bool)
+            or not isinstance(pad, (int, float, np.integer, np.floating))
+            or not math.isfinite(float(pad))
+            or float(pad) < 0.0
+        ):
+            raise ValueError(f"pad must be a finite non-negative int or float, got {pad!r}")
 
         height, width = image.shape[:2]
-        is_fractional = isinstance(pad, float) and 0.0 < pad < 1.0
+        pad_f = float(pad)
+        is_fractional = isinstance(pad, (float, np.floating)) and 0.0 < pad_f < 1.0
         out: list[np.ndarray] = []
 
         for box in self.xyxy:
@@ -197,11 +204,11 @@ class Detections:
                 continue
 
             if is_fractional:
-                pad_x = bw * pad
-                pad_y = bh * pad
+                pad_x = bw * pad_f
+                pad_y = bh * pad_f
             else:
-                pad_x = float(pad)
-                pad_y = float(pad)
+                pad_x = pad_f
+                pad_y = pad_f
 
             x1 -= pad_x
             x2 += pad_x
