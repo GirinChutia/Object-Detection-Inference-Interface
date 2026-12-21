@@ -7,6 +7,7 @@ _LAZY = {
     "Pipeline": "pipeline",
     "Detections": "detections",
     "set_num_threads": "device",
+    "diff": "eval.diff",
     # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
     "INFERENCE": "legacy",
     "load_yaml": "legacy",
