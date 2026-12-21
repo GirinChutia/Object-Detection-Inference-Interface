@@ -1,0 +1,279 @@
+"""Native multi-model ensembling enhancer with class alignment (torch-free)."""
+
+from __future__ import annotations
+
+import inspect
+import math
+from collections.abc import Sequence
+
+import numpy as np
+
+from odii._kernels import wbf
+from odii.detections import Detections
+from odii.post import apply_per_class_conf, merge_boxes, resolve_per_class_conf
+
+_VALID_MERGERS = ("wbf", "nms", "soft_nms", "diou_nms")
+
+
+def _validate_weights(
+    weights: Sequence[float] | None, n_detectors: int
+) -> list[float] | None:
+    if weights is None:
+        return None
+    out: list[float] = []
+    for w in weights:
+        if isinstance(w, bool) or not isinstance(
+            w, (int, float, np.integer, np.floating)
+        ):
+            raise TypeError(
+                f"weights entries must be real numbers, got {type(w).__name__}"
+            )
+        wf = float(w)
+        if not math.isfinite(wf) or wf < 0.0:
+            raise ValueError(
+                f"weights entries must be finite and >= 0, got {w!r}"
+            )
+        out.append(wf)
+    if len(out) != n_detectors:
+        raise ValueError(
+            f"weights length ({len(out)}) must match number of detectors ({n_detectors})."
+        )
+    if sum(out) <= 0.0:
+        raise ValueError("weights sum must be > 0.")
+    return out
+
+
+def _validate_inner_conf(inner_conf: float | None) -> float | None:
+    if inner_conf is None:
+        return None
+    if isinstance(inner_conf, bool) or not isinstance(
+        inner_conf, (int, float, np.integer, np.floating)
+    ):
+        raise TypeError(
+            f"inner_conf must be a real number, got {type(inner_conf).__name__}"
+        )
+    val = float(inner_conf)
+    if not (0.0 <= val <= 1.0):
+        raise ValueError(f"inner_conf must be in [0.0, 1.0], got {inner_conf!r}")
+    return val
+
+
+def _supports_inner_conf(detector) -> bool:
+    try:
+        sig = inspect.signature(detector.__call__)
+    except (TypeError, ValueError):
+        return False
+    return "_inner_conf" in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
+def _align_class_names(detectors: Sequence) -> tuple[list[str], dict[str, int]]:
+    unified: list[str] = []
+    name_to_id: dict[str, int] = {}
+    for det in detectors:
+        for name in getattr(det, "class_names", ()):
+            if name not in name_to_id:
+                name_to_id[name] = len(unified)
+                unified.append(name)
+    return unified, name_to_id
+
+
+def _remap_detections(
+    det: Detections,
+    source_names: Sequence[str],
+    unified_names: list[str],
+    name_to_id: dict[str, int],
+) -> Detections:
+    if len(det) == 0:
+        return Detections.empty(unified_names)
+    src = list(det.class_names) if det.class_names else list(source_names)
+    if not src:
+        return Detections(det.xyxy, det.scores, det.class_ids, unified_names)
+    remapped = np.empty(len(det.class_ids), dtype=np.int64)
+    for i, cid in enumerate(det.class_ids):
+        cid_i = int(cid)
+        if 0 <= cid_i < len(src):
+            name = src[cid_i]
+            if name not in name_to_id:
+                name_to_id[name] = len(unified_names)
+                unified_names.append(name)
+            remapped[i] = name_to_id[name]
+        else:
+            remapped[i] = cid_i
+    return Detections(det.xyxy, det.scores, remapped, unified_names)
+
+
+class EnsemblePipeline:
+    """Combine multiple detectors with class-name alignment and WBF/NMS fusion."""
+
+    def __init__(
+        self,
+        detectors: Sequence,
+        weights: Sequence[float] | None = None,
+        merge: str = "wbf",
+        inner_conf: float | None = None,
+    ) -> None:
+        dets = list(detectors)
+        if not dets:
+            raise ValueError("EnsemblePipeline requires at least one detector.")
+        if merge not in _VALID_MERGERS:
+            raise ValueError(
+                f"Invalid merge method {merge!r}. Expected one of {_VALID_MERGERS}."
+            )
+        self.detectors = dets
+        self.weights = _validate_weights(weights, len(dets))
+        self.merge = merge
+        self.inner_conf = _validate_inner_conf(inner_conf)
+        self._class_names, self._name_to_id = _align_class_names(dets)
+        self._supports_inner = [_supports_inner_conf(d) for d in dets]
+
+    @property
+    def class_names(self) -> list[str]:
+        return list(self._class_names)
+
+    def warmup(self, n: int = 2, shape: tuple[int, int] | None = None) -> EnsemblePipeline:
+        for det in self.detectors:
+            if hasattr(det, "warmup"):
+                det.warmup(n=n, shape=shape)
+        return self
+
+    def _resolve_params(
+        self,
+        conf: float | dict | None,
+        iou: float | None,
+        inner_conf_override: float | None,
+    ) -> tuple[float | dict, float, float, float]:
+        first = self.detectors[0]
+        default_conf = getattr(first, "conf", 0.5)
+        eff_conf = default_conf if conf is None else conf
+        default_scalar_conf = (
+            float(default_conf)
+            if isinstance(default_conf, (int, float, np.integer, np.floating))
+            and not isinstance(default_conf, bool)
+            else 0.5
+        )
+        eff_iou = float(getattr(first, "iou", 0.45) if iou is None else iou)
+
+        if inner_conf_override is not None:
+            eff_inner_conf = float(inner_conf_override)
+        elif self.inner_conf is not None:
+            eff_inner_conf = self.inner_conf
+        else:
+            if isinstance(eff_conf, dict):
+                conf_min, _, _ = resolve_per_class_conf(
+                    eff_conf, self._class_names, default=default_scalar_conf
+                )
+            else:
+                conf_min = float(eff_conf)
+            eff_inner_conf = min(conf_min, 0.1)
+
+        return eff_conf, default_scalar_conf, eff_iou, eff_inner_conf
+
+    def _fuse(
+        self,
+        passes: list[Detections],
+        iou_threshold: float,
+    ) -> Detections:
+        names = list(self._class_names)
+        if self.merge == "wbf":
+            boxes_list = [d.xyxy for d in passes]
+            scores_list = [d.scores for d in passes]
+            labels_list = [d.class_ids for d in passes]
+            boxes, scores, labels, disagreement = wbf(
+                boxes_list,
+                scores_list,
+                labels_list,
+                weights=self.weights,
+                iou_threshold=iou_threshold,
+                skip_box_thr=0.0,
+                conf_type="avg",
+            )
+            return Detections(boxes, scores, labels, names, disagreement=disagreement)
+
+        non_empty = [d for d in passes if len(d) > 0]
+        if not non_empty:
+            return Detections.empty(names)
+        boxes = np.concatenate([d.xyxy for d in non_empty], axis=0)
+        scores = np.concatenate([d.scores for d in non_empty], axis=0)
+        class_ids = np.concatenate([d.class_ids for d in non_empty], axis=0)
+        idx, final_scores = merge_boxes(
+            boxes, scores, class_ids, iou_threshold=iou_threshold, method=self.merge
+        )
+        return Detections(boxes[idx], final_scores, class_ids[idx], names)
+
+    def _call_member(
+        self,
+        idx: int,
+        image,
+        eff_inner_conf: float,
+        eff_iou: float,
+        batch_size: int | None,
+    ):
+        det = self.detectors[idx]
+        kwargs: dict = {"conf": eff_inner_conf, "iou": eff_iou}
+        if batch_size is not None:
+            kwargs["batch_size"] = batch_size
+        if self._supports_inner[idx]:
+            kwargs["_inner_conf"] = eff_inner_conf
+        return det(image, **kwargs)
+
+    def _fuse_and_filter(
+        self,
+        member_dets: list[Detections],
+        eff_conf: float | dict,
+        default_scalar_conf: float,
+        eff_iou: float,
+    ) -> Detections:
+        aligned = [
+            _remap_detections(
+                d,
+                getattr(self.detectors[i], "class_names", ()),
+                self._class_names,
+                self._name_to_id,
+            )
+            for i, d in enumerate(member_dets)
+        ]
+        fused = self._fuse(aligned, iou_threshold=eff_iou)
+        return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+
+    def __call__(
+        self,
+        image,
+        conf: float | dict | None = None,
+        iou: float | None = None,
+        batch_size: int | None = None,
+        _inner_conf: float | None = None,
+    ):
+        eff_conf, default_scalar_conf, eff_iou, eff_inner_conf = self._resolve_params(
+            conf, iou, _inner_conf
+        )
+        if isinstance(image, (list, tuple)):
+            if not image:
+                return []
+            per_member = [
+                self._call_member(i, image, eff_inner_conf, eff_iou, batch_size)
+                for i in range(len(self.detectors))
+            ]
+            return [
+                self._fuse_and_filter(
+                    [per_member[i][j] for i in range(len(self.detectors))],
+                    eff_conf,
+                    default_scalar_conf,
+                    eff_iou,
+                )
+                for j in range(len(image))
+            ]
+        member_dets = [
+            self._call_member(i, image, eff_inner_conf, eff_iou, batch_size)
+            for i in range(len(self.detectors))
+        ]
+        return self._fuse_and_filter(member_dets, eff_conf, default_scalar_conf, eff_iou)
+
+
+def ensemble(detectors: Sequence, **kwargs) -> EnsemblePipeline:
+    """Wrap multiple detectors in an :class:`EnsemblePipeline`."""
+    return EnsemblePipeline(detectors, **kwargs)
+
+
+__all__ = ["EnsemblePipeline", "ensemble"]

@@ -10,6 +10,7 @@ _LAZY = {
     "diff": "eval.diff",
     "tiled": "enhancers.tiled",
     "tta": "enhancers.tta",
+    "ensemble": "enhancers.ensemble",
     # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
     "INFERENCE": "legacy",
     "load_yaml": "legacy",
