@@ -6,6 +6,7 @@ _LAZY = {
     "register": "api",
     "Pipeline": "pipeline",
     "Detections": "detections",
+    "set_num_threads": "device",
     # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
     "INFERENCE": "legacy",
     "load_yaml": "legacy",

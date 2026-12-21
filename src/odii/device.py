@@ -1,5 +1,19 @@
 from __future__ import annotations
 
+import sys
+
+
+def set_num_threads(n: int) -> None:
+    """Configure thread count for OpenCV and (if already imported) PyTorch."""
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise ValueError(f"num_threads must be a positive int, got {n!r}")
+    import cv2
+
+    cv2.setNumThreads(n)
+    torch = sys.modules.get("torch")
+    if torch is not None:
+        torch.set_num_threads(n)
+
 
 def resolve_device(device: str = "auto"):
     """'auto' -> cuda -> mps -> cpu; any other torch device string is passed through."""

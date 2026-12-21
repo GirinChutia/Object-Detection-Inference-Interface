@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -13,6 +14,9 @@ class Detections:
     scores: np.ndarray = field(default_factory=lambda: np.zeros((0,), np.float32))
     class_ids: np.ndarray = field(default_factory=lambda: np.zeros((0,), np.int64))
     class_names: list[str] = field(default_factory=list)
+    disagreement: np.ndarray | None = None
+    near_misses: Detections | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         self.xyxy = np.asarray(self.xyxy, dtype=np.float32).reshape(-1, 4)
@@ -24,6 +28,14 @@ class Detections:
                 f"xyxy ({n}), scores ({len(self.scores)}) and class_ids "
                 f"({len(self.class_ids)}) must have the same length"
             )
+        if self.disagreement is not None:
+            self.disagreement = np.asarray(self.disagreement, dtype=np.float32).reshape(-1)
+            if len(self.disagreement) != n:
+                raise ValueError(
+                    f"disagreement ({len(self.disagreement)}) must match xyxy ({n}) length"
+                )
+        if self.meta is None:
+            self.meta = {}
 
     @classmethod
     def empty(cls, names: list[str] | None = None) -> Detections:
@@ -36,7 +48,15 @@ class Detections:
         """Boolean-mask, index-array or slice selection. A single int keeps 1 row."""
         if isinstance(idx, (int, np.integer)):
             idx = [idx]
-        return Detections(self.xyxy[idx], self.scores[idx], self.class_ids[idx], self.class_names)
+        dis = self.disagreement[idx] if self.disagreement is not None else None
+        return Detections(
+            self.xyxy[idx],
+            self.scores[idx],
+            self.class_ids[idx],
+            self.class_names,
+            disagreement=dis,
+            meta=dict(self.meta),
+        )
 
     def labels(self) -> list[str]:
         return [self._name(c) for c in self.class_ids]
@@ -47,12 +67,17 @@ class Detections:
         return f"class_{class_id}"
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "boxes": self.xyxy.tolist(),
             "scores": self.scores.tolist(),
             "class_ids": self.class_ids.tolist(),
             "class_names": self.labels(),
         }
+        if self.disagreement is not None:
+            out["disagreement"] = self.disagreement.tolist()
+        if self.meta:
+            out["meta"] = dict(self.meta)
+        return out
 
     def plot(self, image: np.ndarray) -> np.ndarray:
         """Return a copy of a BGR image with boxes and labels drawn."""
