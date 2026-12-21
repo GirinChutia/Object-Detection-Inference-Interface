@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sys
 import warnings
 from importlib.resources import as_file, files
 from pathlib import Path
 
+import cv2
 import numpy as np
 
+from .._kernels import batched_nms
 from ..detections import Detections
 from ..pipeline import Pipeline, _resolve_names, load_coco_names
 from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
@@ -20,19 +23,40 @@ class StretchResize(Preprocessor):
     """cv2.resize to (width, height), BGR -> RGB, /255, NCHW float. Boxes come back normalised."""
 
     output_format = "rgb_float01_nchw"
+    fixed_size = True
 
     def __init__(self, width: int, height: int):
         self.width, self.height = width, height
+        self.size = (height, width)
 
-    def __call__(self, image: np.ndarray, device):
-        import cv2
-        import torch
-
+    def _fill_one(self, image: np.ndarray, dst: np.ndarray) -> PreprocessMeta:
         h, w = image.shape[:2]
-        img = cv2.cvtColor(cv2.resize(image, (self.width, self.height)), cv2.COLOR_BGR2RGB)
-        x = torch.from_numpy(img.transpose(2, 0, 1)).float().div(255.0).unsqueeze(0).to(device)
-        return x, PreprocessMeta((h, w), (self.height, self.width),
-                                 (self.width / w, self.height / h))
+        resized = (
+            cv2.resize(image, (self.width, self.height))
+            if (w, h) != (self.width, self.height)
+            else image
+        )
+        dst[:] = resized[:, :, ::-1].transpose(2, 0, 1)
+        return PreprocessMeta(
+            (h, w), (self.height, self.width), (self.width / w, self.height / h)
+        )
+
+    def __call__(self, image: np.ndarray, device=None) -> tuple[np.ndarray, PreprocessMeta]:
+        out = np.empty((1, 3, self.height, self.width), dtype=np.float32)
+        meta = self._fill_one(image, out[0])
+        out /= 255.0
+        return out, meta
+
+    def pre_batch(self, images, device=None) -> tuple[np.ndarray, list[PreprocessMeta]]:
+        imgs = list(images)
+        if not imgs:
+            return np.empty((0, 3, self.height, self.width), dtype=np.float32), []
+        batch = np.empty((len(imgs), 3, self.height, self.width), dtype=np.float32)
+        metas: list[PreprocessMeta] = []
+        for i, image in enumerate(imgs):
+            metas.append(self._fill_one(image, batch[i]))
+        batch /= 255.0
+        return batch, metas
 
 
 class DarknetPostprocessor(Postprocessor):
@@ -44,32 +68,63 @@ class DarknetPostprocessor(Postprocessor):
     def __init__(self, truncate: bool = True):
         self.truncate = truncate
 
-    def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
-        from .._vendor.yolov4 import utils
+    def _post_single(
+        self, box_array, confs, i: int, meta: PreprocessMeta, conf: float, iou: float
+    ) -> Detections:
+        torch = sys.modules.get("torch")
+        if torch is not None and isinstance(box_array, torch.Tensor) and isinstance(confs, torch.Tensor):
+            boxes_i = box_array[i, :, 0]
+            confs_i = confs[i]
+            if boxes_i.shape[0] == 0:
+                return Detections.empty()
+            max_conf, max_id = confs_i.max(dim=1)
+            keep = max_conf > conf
+            if not bool(keep.any()):
+                return Detections.empty()
+            boxes_np = boxes_i[keep].float().cpu().numpy()
+            scores_np = max_conf[keep].float().cpu().numpy()
+            cls_np = max_id[keep].cpu().numpy()
+        else:
+            boxes_i = np.asarray(box_array[i, :, 0], dtype=np.float32)
+            confs_i = np.asarray(confs[i], dtype=np.float32)
+            if boxes_i.shape[0] == 0:
+                return Detections.empty()
+            max_id = confs_i.argmax(axis=1)
+            max_conf = confs_i[np.arange(confs_i.shape[0]), max_id]
+            keep = max_conf > conf
+            if not np.any(keep):
+                return Detections.empty()
+            boxes_np = boxes_i[keep]
+            scores_np = max_conf[keep]
+            cls_np = max_id[keep]
 
-        preds = utils.post_processing(None, conf, iou, raw)[0]
+        idx = batched_nms(boxes_np, scores_np, cls_np, iou)
+        # Preserve upstream per-class ordering: (class_id ASC, score DESC)
+        idx = idx[np.argsort(cls_np[idx], kind="stable")]
+
         h, w = meta.orig_size
-        boxes, scores, classes = [], [], []
-        for b in preds:
-            if float(b[5]) > conf:
-                boxes.append([b[0] * w, b[1] * h, b[2] * w, b[3] * h])
-                scores.append(float(b[5]))
-                classes.append(int(b[6]))
-        if not boxes:
-            return Detections.empty()
-        arr = np.asarray(boxes, dtype=np.float64)
+        arr = boxes_np[idx].astype(np.float64, copy=True)
+        arr[:, [0, 2]] *= w
+        arr[:, [1, 3]] *= h
         if self.truncate:
             arr = np.trunc(arr)
-        return Detections(arr, scores, classes)
+        return Detections(arr, scores_np[idx], cls_np[idx])
+
+    def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
+        return self._post_single(raw[0], raw[1], 0, meta, conf, iou)
+
+    def post_batch(
+        self, raw, metas: list[PreprocessMeta], conf: float, iou: float
+    ) -> list[Detections]:
+        box_array, confs = raw[0], raw[1]
+        return [
+            self._post_single(box_array, confs, i, meta, conf, iou)
+            for i, meta in enumerate(metas)
+        ]
 
 
 class _DarknetStage(ModelStage):
-    def __call__(self, x):
-        import torch
-
-        self.module.eval()
-        with torch.no_grad():
-            return self.module(x)
+    """Inherits ModelStage inference_mode(), device transfer, and dtype autocast handling."""
 
 
 def _bundled_cfg(name: str):
@@ -89,7 +144,8 @@ def darknet_names(class_names, num_classes):
     return names
 
 
-def build(variant: str = "", *, weights=None, device="auto", class_names=None, config=None, **_):
+def build(variant: str = "", *, weights=None, device="auto", class_names=None, config=None,
+          dtype: str = "fp32", **_):
     from .._vendor.yolov4.darknet2pytorch import Darknet
 
     p = check_weights_path(weights, ".weights", WEIGHTS_URL)
@@ -104,6 +160,7 @@ def build(variant: str = "", *, weights=None, device="auto", class_names=None, c
     names = darknet_names(class_names, model.num_classes)
     model.load_weights(str(p))
     stage = _DarknetStage(model, input_format="rgb_float01_nchw",
-                          output_format="darknet_boxes_confs", num_classes=model.num_classes)
+                          output_format="darknet_boxes_confs", num_classes=model.num_classes,
+                          dtype=dtype)
     return Pipeline(StretchResize(model.width, model.height), stage, DarknetPostprocessor(),
-                    class_names=names, device=device)
+                    class_names=names, device=device, dtype=dtype)

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import importlib.util
 import itertools
+import sys
 import warnings
 from importlib.resources import as_file, files
 from pathlib import Path
 
+import cv2
 import numpy as np
 
+from .._kernels import nms
 from ..detections import Detections
 from ..pipeline import Pipeline, load_coco_names
 from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
@@ -24,20 +27,49 @@ class YoloxPreprocessor(Preprocessor):
     """Upstream `ValTransform(legacy=False)`: top-left aligned resize + 114 padding, BGR 0-255."""
 
     output_format = "yolox_bgr255_nchw"
+    fixed_size = True
 
     def __init__(self, size: int = 640):
         self.size = (size, size)
 
-    def __call__(self, image: np.ndarray, device):
-        import torch
-
-        from .._vendor.yolox.data.data_augment import ValTransform
-
+    def _fill_one(
+        self, image: np.ndarray, dst: np.ndarray, padded: np.ndarray
+    ) -> PreprocessMeta:
         h, w = image.shape[:2]
-        ratio = min(self.size[0] / h, self.size[1] / w)
-        arr, _ = ValTransform(legacy=False)(image, None, self.size)
-        x = torch.from_numpy(arr).unsqueeze(0).float().to(device)
-        return x, PreprocessMeta((h, w), self.size, (ratio, ratio))
+        in_h, in_w = self.size
+        ratio = min(in_h / h, in_w / w)
+        nh, nw = int(h * ratio), int(w * ratio)
+        resized = (
+            cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
+            if (nw, nh) != (w, h)
+            else image
+        )
+        padded[:nh, :nw] = resized
+        if nh < in_h:
+            padded[nh:, :] = 114
+        if nw < in_w:
+            padded[:nh, nw:] = 114
+        dst[:] = padded.transpose(2, 0, 1)
+        return PreprocessMeta((h, w), self.size, (ratio, ratio))
+
+    def __call__(self, image: np.ndarray, device=None) -> tuple[np.ndarray, PreprocessMeta]:
+        in_h, in_w = self.size
+        padded = np.empty((in_h, in_w, 3), dtype=np.uint8)
+        out = np.empty((1, 3, in_h, in_w), dtype=np.float32)
+        meta = self._fill_one(image, out[0], padded)
+        return out, meta
+
+    def pre_batch(self, images, device=None) -> tuple[np.ndarray, list[PreprocessMeta]]:
+        imgs = list(images)
+        in_h, in_w = self.size
+        if not imgs:
+            return np.empty((0, 3, in_h, in_w), dtype=np.float32), []
+        padded = np.empty((in_h, in_w, 3), dtype=np.uint8)
+        batch = np.empty((len(imgs), 3, in_h, in_w), dtype=np.float32)
+        metas: list[PreprocessMeta] = []
+        for i, image in enumerate(imgs):
+            metas.append(self._fill_one(image, batch[i], padded))
+        return batch, metas
 
 
 class YoloxPostprocessor(Postprocessor):
@@ -46,18 +78,45 @@ class YoloxPostprocessor(Postprocessor):
     def __init__(self, num_classes: int = 80):
         self.num_classes = num_classes
 
-    def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
-        from .._vendor.yolox.utils import postprocess
-
-        out = postprocess(raw, self.num_classes, conf, iou, class_agnostic=True)[0]
-        if out is None:
+    def _post_single(self, pred, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
+        if pred.shape[0] == 0:
             return Detections.empty()
-        out = out.cpu()
-        boxes = out[:, :4] / meta.ratio[0]
-        classes = out[:, 6]
-        scores = out[:, 4] * out[:, 5]
-        keep = scores >= conf
-        return Detections(boxes[keep].numpy(), scores[keep].numpy(), classes[keep].numpy())
+
+        torch = sys.modules.get("torch")
+        if torch is not None and isinstance(pred, torch.Tensor):
+            class_conf, class_pred = pred[:, 5 : 5 + self.num_classes].max(dim=1)
+            scores = pred[:, 4] * class_conf
+            keep = scores >= conf
+            if not bool(keep.any()):
+                return Detections.empty()
+            boxes_np = pred[keep, :4].float().cpu().numpy()
+            scores_np = scores[keep].float().cpu().numpy()
+            cls_np = class_pred[keep].cpu().numpy()
+        else:
+            pred_arr = np.asarray(pred, dtype=np.float32)
+            cls_scores = pred_arr[:, 5 : 5 + self.num_classes]
+            cls_all = cls_scores.argmax(axis=1)
+            class_conf = cls_scores[np.arange(pred_arr.shape[0]), cls_all]
+            scores_all = pred_arr[:, 4] * class_conf
+            keep = scores_all >= conf
+            if not np.any(keep):
+                return Detections.empty()
+            boxes_np = pred_arr[keep, :4]
+            scores_np = scores_all[keep]
+            cls_np = cls_all[keep]
+
+        xy, half_wh = boxes_np[:, :2], boxes_np[:, 2:4] * 0.5
+        xyxy = np.concatenate([xy - half_wh, xy + half_wh], axis=1)
+        idx = nms(xyxy, scores_np, iou)
+        return Detections(xyxy[idx] / meta.ratio[0], scores_np[idx], cls_np[idx])
+
+    def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
+        return self._post_single(raw[0], meta, conf, iou)
+
+    def post_batch(
+        self, raw, metas: list[PreprocessMeta], conf: float, iou: float
+    ) -> list[Detections]:
+        return [self._post_single(raw[i], meta, conf, iou) for i, meta in enumerate(metas)]
 
 
 def load_exp_file(path):
@@ -80,7 +139,7 @@ def load_exp_file(path):
 
 
 def build(variant: str = "s", *, weights=None, device="auto", class_names=None, exp=None,
-          size: int = 640, **_):
+          size: int = 640, dtype: str = "fp32", **_):
     p = check_weights_path(weights, ".pth", WEIGHTS_URL)
     if exp is None:
         with as_file(files("odii").joinpath(f"data/yolox_exps/yolox_{variant}.py")) as f:
@@ -109,6 +168,7 @@ def build(variant: str = "s", *, weights=None, device="auto", class_names=None, 
     ckpt = load_checkpoint(p)
     model.load_state_dict(ckpt["model"])
     stage = ModelStage(model, input_format="yolox_bgr255_nchw",
-                       output_format="yolox_decoded_xywh_obj_cls", num_classes=num_classes)
+                       output_format="yolox_decoded_xywh_obj_cls", num_classes=num_classes,
+                       dtype=dtype)
     return Pipeline(YoloxPreprocessor(size), stage, YoloxPostprocessor(num_classes),
-                    class_names=names, device=device)
+                    class_names=names, device=device, dtype=dtype)
