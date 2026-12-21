@@ -1,0 +1,527 @@
+"""Prefetched streaming inference engine with bounded queue and latest-frame drop mode.
+
+numpy-only at import time: importing this module never imports torch.
+"""
+
+from __future__ import annotations
+
+import glob
+import math
+import queue
+import threading
+import time
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from odii.detections import Detections
+from odii.pipeline import read_image
+
+_LIVE_PREFIXES = ("rtsp://", "http://", "https://")
+_VIDEO_EXTS = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"})
+_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"})
+_GLOB_CHARS = ("*", "?", "[")
+
+_EOF = object()
+
+
+@dataclass
+class _ErrorItem:
+    exc: BaseException
+
+
+@dataclass
+class FrameResult:
+    """Result yielded for each processed frame from :func:`stream`."""
+
+    index: int
+    source: str
+    image: np.ndarray
+    detections: Detections
+    latency_ms: float
+    quality: dict[str, Any] | None = None
+    triage_state: str | None = None
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _validate_params(
+    *,
+    batch_size: int,
+    prefetch: int,
+    max_reconnects: int,
+    reconnect_delay: float,
+    max_frames: int | None,
+) -> None:
+    if not _is_int(batch_size) or batch_size < 1:
+        raise ValueError(f"batch_size must be an integer >= 1, got {batch_size!r}")
+    if not _is_int(prefetch) or prefetch < 1:
+        raise ValueError(f"prefetch must be an integer >= 1, got {prefetch!r}")
+    if not _is_int(max_reconnects) or max_reconnects < 0:
+        raise ValueError(f"max_reconnects must be an integer >= 0, got {max_reconnects!r}")
+    if (
+        isinstance(reconnect_delay, bool)
+        or not isinstance(reconnect_delay, (int, float, np.integer, np.floating))
+        or not math.isfinite(float(reconnect_delay))
+        or float(reconnect_delay) < 0.0
+    ):
+        raise ValueError(
+            f"reconnect_delay must be a finite number >= 0, got {reconnect_delay!r}"
+        )
+    if max_frames is not None and (not _is_int(max_frames) or max_frames < 0):
+        raise ValueError(
+            f"max_frames must be an integer >= 0 or None, got {max_frames!r}"
+        )
+
+
+def _classify_source(source: Any) -> str:
+    if _is_int(source):
+        return "live"
+    if isinstance(source, str):
+        if source.lower().startswith(_LIVE_PREFIXES):
+            return "live"
+        if any(ch in source for ch in _GLOB_CHARS):
+            return "glob"
+        return "path"
+    if isinstance(source, Path):
+        return "path"
+    if isinstance(source, Sequence) and not isinstance(source, (bytes, bytearray)):
+        return "sequence"
+    raise TypeError(f"Unsupported stream source type: {type(source).__name__}")
+
+
+def _iter_video_capture(
+    source: Any,
+    *,
+    is_live: bool,
+    reconnect: bool,
+    max_reconnects: int,
+    reconnect_delay: float,
+    stop_event: threading.Event,
+) -> Iterator[tuple[str, np.ndarray]]:
+    import cv2
+
+    src_label = str(source)
+    cap = cv2.VideoCapture(source)
+    attempt = 0
+    try:
+        if not is_live and not cap.isOpened():
+            raise ValueError(f"Could not open video source: {source!r}")
+
+        while not stop_event.is_set():
+            if not cap.isOpened():
+                if not is_live or not reconnect or attempt >= max_reconnects:
+                    break
+                delay = reconnect_delay * (2**attempt)
+                attempt += 1
+                if stop_event.wait(delay):
+                    break
+                cap.release()
+                cap = cv2.VideoCapture(source)
+                continue
+
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                if not is_live or not reconnect or attempt >= max_reconnects:
+                    break
+                delay = reconnect_delay * (2**attempt)
+                attempt += 1
+                if stop_event.wait(delay):
+                    break
+                cap.release()
+                cap = cv2.VideoCapture(source)
+                continue
+
+            attempt = 0
+            yield src_label, frame
+    finally:
+        cap.release()
+
+
+def _iter_source(
+    source: Any,
+    kind: str,
+    *,
+    reconnect: bool,
+    max_reconnects: int,
+    reconnect_delay: float,
+    stop_event: threading.Event,
+) -> Iterator[tuple[str, np.ndarray]]:
+    if kind == "live":
+        yield from _iter_video_capture(
+            source,
+            is_live=True,
+            reconnect=reconnect,
+            max_reconnects=max_reconnects,
+            reconnect_delay=reconnect_delay,
+            stop_event=stop_event,
+        )
+        return
+
+    if kind == "glob":
+        paths = sorted(p for p in glob.glob(source) if Path(p).is_file())
+        for p in paths:
+            if stop_event.is_set():
+                return
+            yield p, read_image(p)
+        return
+
+    if kind == "path":
+        p = Path(source)
+        if p.is_dir():
+            img_paths = sorted(
+                child
+                for child in p.iterdir()
+                if child.is_file() and child.suffix.lower() in _IMAGE_EXTS
+            )
+            for child in img_paths:
+                if stop_event.is_set():
+                    return
+                yield str(child), read_image(child)
+            return
+        if p.is_file():
+            if p.suffix.lower() in _VIDEO_EXTS:
+                yield from _iter_video_capture(
+                    str(p),
+                    is_live=False,
+                    reconnect=False,
+                    max_reconnects=0,
+                    reconnect_delay=0.0,
+                    stop_event=stop_event,
+                )
+            else:
+                yield str(p), read_image(p)
+            return
+        raise FileNotFoundError(f"Stream source not found: {source!r}")
+
+    # kind == "sequence"
+    for idx, item in enumerate(source):
+        if stop_event.is_set():
+            return
+        if isinstance(item, np.ndarray):
+            yield f"frame_{idx}", item
+        else:
+            yield str(item), read_image(item)
+
+
+def _quality_from_det(det: Detections) -> dict[str, Any] | None:
+    if not det.meta:
+        return None
+    q = det.meta.get("quality")
+    return q if isinstance(q, dict) else None
+
+
+def _run_triage(
+    triage_gate: Any,
+    detector: Any,
+    idx: int,
+    src: str,
+    img: np.ndarray,
+    iou: float | None,
+) -> FrameResult:
+    t0 = time.perf_counter()
+    res = triage_gate.evaluate(detector, img, iou=iou, frame_id=f"frame_{idx:06d}")
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+    return FrameResult(
+        index=idx,
+        source=src,
+        image=img,
+        detections=res.detections,
+        latency_ms=latency_ms,
+        quality=_quality_from_det(res.detections),
+        triage_state=res.state,
+    )
+
+
+def _run_single(
+    detector: Any,
+    idx: int,
+    src: str,
+    img: np.ndarray,
+    call_kwargs: dict[str, Any],
+) -> FrameResult:
+    t0 = time.perf_counter()
+    det = detector(img, **call_kwargs)
+    latency_ms = (time.perf_counter() - t0) * 1000.0
+    return FrameResult(
+        index=idx,
+        source=src,
+        image=img,
+        detections=det,
+        latency_ms=latency_ms,
+        quality=_quality_from_det(det),
+        triage_state=None,
+    )
+
+
+def _run_batch(
+    detector: Any,
+    batch: list[tuple[int, str, np.ndarray]],
+    batch_size: int,
+    call_kwargs: dict[str, Any],
+) -> list[FrameResult]:
+    imgs = [item[2] for item in batch]
+    t0 = time.perf_counter()
+    dets = detector(imgs, batch_size=batch_size, **call_kwargs)
+    per_frame_ms = ((time.perf_counter() - t0) * 1000.0) / len(batch)
+    return [
+        FrameResult(
+            index=idx,
+            source=src,
+            image=img,
+            detections=det,
+            latency_ms=per_frame_ms,
+            quality=_quality_from_det(det),
+            triage_state=None,
+        )
+        for (idx, src, img), det in zip(batch, dets)
+    ]
+
+
+def _stream_drop_frames(
+    detector: Any,
+    source: Any,
+    kind: str,
+    *,
+    call_kwargs: dict[str, Any],
+    iou: float | None,
+    reconnect: bool,
+    max_reconnects: int,
+    reconnect_delay: float,
+    max_frames: int | None,
+    triage_gate: Any,
+) -> Iterator[FrameResult]:
+    stop_event = threading.Event()
+    cond = threading.Condition()
+    latest_item: tuple[int, str, np.ndarray] | None = None
+    has_item = False
+    done = False
+    error: BaseException | None = None
+
+    def _producer() -> None:
+        nonlocal latest_item, has_item, done, error
+        try:
+            for idx, (src, img) in enumerate(
+                _iter_source(
+                    source,
+                    kind,
+                    reconnect=reconnect,
+                    max_reconnects=max_reconnects,
+                    reconnect_delay=reconnect_delay,
+                    stop_event=stop_event,
+                )
+            ):
+                if stop_event.is_set():
+                    break
+                with cond:
+                    latest_item = (idx, src, img)
+                    has_item = True
+                    cond.notify_all()
+                if max_frames is not None and idx + 1 >= max_frames:
+                    break
+        except Exception as exc:  # noqa: BLE001 - forwarded to consumer thread
+            with cond:
+                if not stop_event.is_set():
+                    error = exc
+        finally:
+            with cond:
+                done = True
+                cond.notify_all()
+
+    thread = threading.Thread(target=_producer, name="odii-stream-reader", daemon=True)
+    thread.start()
+    try:
+        while True:
+            with cond:
+                while not has_item and not done and error is None and not stop_event.is_set():
+                    cond.wait(timeout=0.1)
+                if has_item:
+                    assert latest_item is not None
+                    idx, src, img = latest_item
+                    latest_item = None
+                    has_item = False
+                elif error is not None:
+                    raise error
+                elif done or stop_event.is_set():
+                    break
+                else:
+                    continue
+
+            if triage_gate is not None:
+                yield _run_triage(triage_gate, detector, idx, src, img, iou)
+            else:
+                yield _run_single(detector, idx, src, img, call_kwargs)
+    finally:
+        stop_event.set()
+        with cond:
+            cond.notify_all()
+        thread.join(timeout=2.0)
+
+
+def _stream_queued(
+    detector: Any,
+    source: Any,
+    kind: str,
+    *,
+    call_kwargs: dict[str, Any],
+    iou: float | None,
+    batch_size: int,
+    prefetch: int,
+    reconnect: bool,
+    max_reconnects: int,
+    reconnect_delay: float,
+    max_frames: int | None,
+    triage_gate: Any,
+) -> Iterator[FrameResult]:
+    stop_event = threading.Event()
+    q: queue.Queue[Any] = queue.Queue(maxsize=prefetch)
+
+    def _put(item: Any) -> bool:
+        while not stop_event.is_set():
+            try:
+                q.put(item, timeout=0.05)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _producer() -> None:
+        try:
+            for idx, (src, img) in enumerate(
+                _iter_source(
+                    source,
+                    kind,
+                    reconnect=reconnect,
+                    max_reconnects=max_reconnects,
+                    reconnect_delay=reconnect_delay,
+                    stop_event=stop_event,
+                )
+            ):
+                if stop_event.is_set():
+                    return
+                if not _put((idx, src, img)):
+                    return
+                if max_frames is not None and idx + 1 >= max_frames:
+                    break
+        except Exception as exc:  # noqa: BLE001 - forwarded to consumer thread
+            if not stop_event.is_set():
+                _put(_ErrorItem(exc))
+        finally:
+            if not stop_event.is_set():
+                _put(_EOF)
+
+    thread = threading.Thread(target=_producer, name="odii-stream-reader", daemon=True)
+    thread.start()
+    use_batch = triage_gate is None and batch_size > 1
+    batch: list[tuple[int, str, np.ndarray]] = []
+    try:
+        while True:
+            try:
+                item = q.get(timeout=0.1)
+            except queue.Empty:
+                if not thread.is_alive():
+                    break
+                continue
+
+            if item is _EOF:
+                if batch:
+                    yield from _run_batch(detector, batch, batch_size, call_kwargs)
+                    batch.clear()
+                break
+
+            if isinstance(item, _ErrorItem):
+                if batch:
+                    yield from _run_batch(detector, batch, batch_size, call_kwargs)
+                    batch.clear()
+                raise item.exc
+
+            idx, src, img = item
+            if triage_gate is not None:
+                yield _run_triage(triage_gate, detector, idx, src, img, iou)
+            elif use_batch:
+                batch.append((idx, src, img))
+                if len(batch) >= batch_size:
+                    yield from _run_batch(detector, batch, batch_size, call_kwargs)
+                    batch.clear()
+            else:
+                yield _run_single(detector, idx, src, img, call_kwargs)
+    finally:
+        stop_event.set()
+        thread.join(timeout=2.0)
+
+
+def stream(
+    detector: Any,
+    source: Any,
+    *,
+    conf: float | dict | None = None,
+    iou: float | None = None,
+    batch_size: int = 1,
+    prefetch: int = 4,
+    drop_frames: bool = False,
+    reconnect: bool = True,
+    max_reconnects: int = 5,
+    reconnect_delay: float = 0.5,
+    max_frames: int | None = None,
+    triage_gate: Any = None,
+) -> Iterator[FrameResult]:
+    """Stream frames from ``source`` through ``detector`` with background prefetch.
+
+    Supports webcam indices (``int``), RTSP/HTTP URLs, video files, image directories,
+    glob patterns, single image paths, and sequences of paths or BGR ``np.ndarray`` frames.
+    """
+    _validate_params(
+        batch_size=batch_size,
+        prefetch=prefetch,
+        max_reconnects=max_reconnects,
+        reconnect_delay=reconnect_delay,
+        max_frames=max_frames,
+    )
+    kind = _classify_source(source)
+    delay_f = float(reconnect_delay)
+
+    if max_frames == 0:
+        return iter(())
+
+    call_kwargs: dict[str, Any] = {}
+    if conf is not None:
+        call_kwargs["conf"] = conf
+    if iou is not None:
+        call_kwargs["iou"] = iou
+
+    if drop_frames:
+        return _stream_drop_frames(
+            detector,
+            source,
+            kind,
+            call_kwargs=call_kwargs,
+            iou=iou,
+            reconnect=bool(reconnect),
+            max_reconnects=max_reconnects,
+            reconnect_delay=delay_f,
+            max_frames=max_frames,
+            triage_gate=triage_gate,
+        )
+
+    return _stream_queued(
+        detector,
+        source,
+        kind,
+        call_kwargs=call_kwargs,
+        iou=iou,
+        batch_size=batch_size,
+        prefetch=prefetch,
+        reconnect=bool(reconnect),
+        max_reconnects=max_reconnects,
+        reconnect_delay=delay_f,
+        max_frames=max_frames,
+        triage_gate=triage_gate,
+    )
+
+
+__all__ = ["FrameResult", "stream"]

@@ -152,6 +152,12 @@ class EnsemblePipeline:
                 det.warmup(n=n, shape=shape)
         return self
 
+    def stream(self, source, **kwargs):
+        """Stream frames from ``source`` through this ensemble pipeline."""
+        from odii.io.stream import stream as _stream
+
+        return _stream(self, source, **kwargs)
+
     def _resolve_params(
         self,
         conf: float | dict | None,

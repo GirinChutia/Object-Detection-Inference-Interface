@@ -221,6 +221,12 @@ class TTAPipeline:
             self.detector.warmup(n=n, shape=shape)
         return self
 
+    def stream(self, source, **kwargs):
+        """Stream frames from ``source`` through this TTA pipeline."""
+        from odii.io.stream import stream as _stream
+
+        return _stream(self, source, **kwargs)
+
     def _can_use_fast_path(self) -> bool:
         det = self.detector
         if not isinstance(det, Pipeline):

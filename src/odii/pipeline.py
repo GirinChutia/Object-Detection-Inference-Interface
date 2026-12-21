@@ -246,6 +246,12 @@ class Pipeline:
             self._model(x)
         return self
 
+    def stream(self, source, **kwargs):
+        """Stream frames from ``source`` through this pipeline."""
+        from .io.stream import stream as _stream
+
+        return _stream(self, source, **kwargs)
+
     def _default_scalar_conf(self) -> float:
         if isinstance(self.conf, (int, float, np.integer, np.floating)) and not isinstance(self.conf, bool):
             return float(self.conf)
