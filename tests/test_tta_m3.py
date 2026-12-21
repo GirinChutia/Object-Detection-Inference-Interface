@@ -336,6 +336,35 @@ def test_tta_validation_dedup_list_warmup_and_per_class_conf():
         odii.tta(stub, inner_conf=1.2)
 
 
+def test_nested_tiled_tta_propagates_outer_inner_conf_to_pipeline():
+    class _SpyYoloNMS(YoloNMS):
+        def __init__(self):
+            super().__init__()
+            self.seen_confs: list[float] = []
+
+        def post_batch(self, raw, metas, conf, iou):
+            self.seen_confs.append(float(conf))
+            return super().post_batch(raw, metas, conf, iou)
+
+    mod = _NpFlipAwareModel(score=0.9)
+    spy_post = _SpyYoloNMS()
+    p = Pipeline(Letterbox(200), mod, spy_post, class_names=["obj"])
+    img = np.zeros((300, 300, 3), np.uint8)
+    img[20:40, 30:50] = 255
+
+    nested = odii.tiled(
+        odii.tta(p, flips=("h",), inner_conf=0.3),
+        tile_size=200,
+        overlap=0.2,
+        full_image=False,
+        inner_conf=0.05,
+    )
+    dets = nested(img, conf=0.6)
+    assert len(dets) == 1
+    assert spy_post.seen_confs
+    assert all(c == pytest.approx(0.05) for c in spy_post.seen_confs)
+
+
 def test_tta_import_is_torch_free():
     code = (
         "import sys, odii; "

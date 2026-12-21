@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 
 from odii._kernels import wbf
@@ -74,6 +76,27 @@ def _compute_tile_grid(
     return tiles, origins
 
 
+def _supports_inner_conf(detector) -> bool:
+    try:
+        sig = inspect.signature(detector.__call__)
+    except (TypeError, ValueError):
+        return False
+    return "_inner_conf" in sig.parameters
+
+
+def _merge_quality_meta(passes: list[Detections]):
+    first = None
+    for d in passes:
+        if not d.meta or "quality" not in d.meta:
+            continue
+        q = d.meta["quality"]
+        if isinstance(q, dict) and q.get("passed") is False:
+            return q
+        if first is None:
+            first = q
+    return first
+
+
 def _translate_and_clip(
     det: Detections, ox: int, oy: int, width: int, height: int
 ) -> Detections:
@@ -82,7 +105,7 @@ def _translate_and_clip(
     xyxy = det.xyxy.astype(np.float32, copy=True)
     xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]] + float(ox), 0.0, float(width))
     xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]] + float(oy), 0.0, float(height))
-    return Detections(xyxy, det.scores, det.class_ids, det.class_names)
+    return Detections(xyxy, det.scores, det.class_ids, det.class_names, meta=dict(det.meta))
 
 
 class TiledPipeline:
@@ -127,6 +150,7 @@ class TiledPipeline:
         self.full_image = bool(full_image)
         self.merge = merge
         self.batch_size = _validate_batch_size(batch_size)
+        self._inner_supports_inner_conf = _supports_inner_conf(detector)
 
     @property
     def class_names(self) -> list[str]:
@@ -218,8 +242,11 @@ class TiledPipeline:
         tile_h, tile_w = self.tile_size
         tiles, origins = _compute_tile_grid(img, tile_h, tile_w, self.overlap)
 
+        extra_kwargs = (
+            {"_inner_conf": eff_inner_conf} if self._inner_supports_inner_conf else {}
+        )
         tile_dets = self.detector(
-            tiles, conf=eff_inner_conf, iou=eff_iou, batch_size=eff_batch
+            tiles, conf=eff_inner_conf, iou=eff_iou, batch_size=eff_batch, **extra_kwargs
         )
         passes: list[Detections] = [
             _translate_and_clip(det, ox, oy, w, h)
@@ -227,7 +254,7 @@ class TiledPipeline:
         ]
 
         if self.full_image and len(tiles) > 1:
-            full_det = self.detector(img, conf=eff_inner_conf, iou=eff_iou)
+            full_det = self.detector(img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs)
             passes.append(_translate_and_clip(full_det, 0, 0, w, h))
 
         names = self.class_names
@@ -238,6 +265,9 @@ class TiledPipeline:
                     break
 
         fused = self._fuse(passes, names, iou_threshold=eff_iou)
+        quality = _merge_quality_meta(passes)
+        if quality is not None:
+            fused.meta["quality"] = quality
         return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
 
     def __call__(

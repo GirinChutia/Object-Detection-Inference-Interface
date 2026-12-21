@@ -120,7 +120,8 @@ def _naive_tta_call(det, img: np.ndarray, flips: tuple[str, ...], scales: tuple[
                 views.append((cv2.flip(scaled, 0), "v"))
 
         for view_img, flip_mode in views:
-            d = det(view_img)
+            inner_conf = min(float(det.conf), 0.1)
+            d = det(view_img, conf=inner_conf)
             if len(d) == 0:
                 boxes_list.append(np.empty((0, 4), dtype=np.float32))
                 scores_list.append(np.empty((0,), dtype=np.float32))
@@ -142,7 +143,16 @@ def _naive_tta_call(det, img: np.ndarray, flips: tuple[str, ...], scales: tuple[
             scores_list.append(d.scores.astype(np.float32, copy=False))
             labels_list.append(d.class_ids.astype(np.int64, copy=False))
 
-    return wbf(boxes_list, scores_list, labels_list, iou_threshold=0.55)
+    boxes, scores, labels, _ = wbf(
+        boxes_list,
+        scores_list,
+        labels_list,
+        iou_threshold=float(det.iou),
+        skip_box_thr=0.0,
+        conf_type="avg",
+    )
+    keep = scores >= float(det.conf)
+    return boxes[keep], scores[keep], labels[keep]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

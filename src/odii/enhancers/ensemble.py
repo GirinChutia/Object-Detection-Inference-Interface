@@ -63,9 +63,20 @@ def _supports_inner_conf(detector) -> bool:
         sig = inspect.signature(detector.__call__)
     except (TypeError, ValueError):
         return False
-    return "_inner_conf" in sig.parameters or any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-    )
+    return "_inner_conf" in sig.parameters
+
+
+def _merge_quality_meta(passes: list[Detections]):
+    first = None
+    for d in passes:
+        if not d.meta or "quality" not in d.meta:
+            continue
+        q = d.meta["quality"]
+        if isinstance(q, dict) and q.get("passed") is False:
+            return q
+        if first is None:
+            first = q
+    return first
 
 
 def _align_class_names(detectors: Sequence) -> tuple[list[str], dict[str, int]]:
@@ -86,10 +97,13 @@ def _remap_detections(
     name_to_id: dict[str, int],
 ) -> Detections:
     if len(det) == 0:
-        return Detections.empty(unified_names)
+        empty = Detections.empty(unified_names)
+        if det.meta:
+            empty.meta = dict(det.meta)
+        return empty
     src = list(det.class_names) if det.class_names else list(source_names)
     if not src:
-        return Detections(det.xyxy, det.scores, det.class_ids, unified_names)
+        return Detections(det.xyxy, det.scores, det.class_ids, unified_names, meta=dict(det.meta))
     remapped = np.empty(len(det.class_ids), dtype=np.int64)
     for i, cid in enumerate(det.class_ids):
         cid_i = int(cid)
@@ -101,7 +115,7 @@ def _remap_detections(
             remapped[i] = name_to_id[name]
         else:
             remapped[i] = cid_i
-    return Detections(det.xyxy, det.scores, remapped, unified_names)
+    return Detections(det.xyxy, det.scores, remapped, unified_names, meta=dict(det.meta))
 
 
 class EnsemblePipeline:
@@ -235,6 +249,9 @@ class EnsemblePipeline:
             for i, d in enumerate(member_dets)
         ]
         fused = self._fuse(aligned, iou_threshold=eff_iou)
+        quality = _merge_quality_meta(aligned)
+        if quality is not None:
+            fused.meta["quality"] = quality
         return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
 
     def __call__(

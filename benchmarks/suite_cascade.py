@@ -151,9 +151,19 @@ def main(argv: list[str] | None = None) -> int:
         max_dark_ratio=0.90,
         max_bright_ratio=0.95,
         min_std=5.0,
-        action="flag",
+        action="reject",
     )
-    gated_det = odii.load(args.model, weights=args.weights, device=args.device, quality_gate=iqg)
+    gated_det = odii.Pipeline(
+        base_det.pre,
+        base_det.model,
+        base_det.post,
+        class_names=base_det.class_names,
+        device=base_det.device,
+        conf=base_det.conf,
+        iou=base_det.iou,
+        dtype=base_det.dtype,
+        quality_gate=iqg,
+    )
     tiled_det = odii.tiled(
         base_det,
         tile_size=args.tile_size,

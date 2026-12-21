@@ -143,7 +143,7 @@ def _invert_flip(
         y1 = np.clip(float(h_s) - xyxy[:, 3], 0.0, float(h_s))
         y2 = np.clip(float(h_s) - xyxy[:, 1], 0.0, float(h_s))
         xyxy[:, 1], xyxy[:, 3] = y1, y2
-    return Detections(xyxy, det.scores, det.class_ids, det.class_names)
+    return Detections(xyxy, det.scores, det.class_ids, det.class_names, meta=dict(det.meta))
 
 
 def _scale_and_clip(
@@ -158,7 +158,7 @@ def _scale_and_clip(
         xyxy[:, [1, 3]] /= float(sy)
     xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]], 0.0, float(width))
     xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]], 0.0, float(height))
-    return Detections(xyxy, det.scores, det.class_ids, det.class_names)
+    return Detections(xyxy, det.scores, det.class_ids, det.class_names, meta=dict(det.meta))
 
 
 def _supports_inner_conf(detector) -> bool:
@@ -166,9 +166,20 @@ def _supports_inner_conf(detector) -> bool:
         sig = inspect.signature(detector.__call__)
     except (TypeError, ValueError):
         return False
-    return "_inner_conf" in sig.parameters or any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-    )
+    return "_inner_conf" in sig.parameters
+
+
+def _merge_quality_meta(passes: list[Detections]):
+    first = None
+    for d in passes:
+        if not d.meta or "quality" not in d.meta:
+            continue
+        q = d.meta["quality"]
+        if isinstance(q, dict) and q.get("passed") is False:
+            return q
+        if first is None:
+            first = q
+    return first
 
 
 class TTAPipeline:
@@ -404,6 +415,9 @@ class TTAPipeline:
                     break
 
         fused = self._fuse(passes, names, iou_threshold=eff_iou)
+        quality = _merge_quality_meta(passes)
+        if quality is not None:
+            fused.meta["quality"] = quality
         if (
             used_fast
             and isinstance(self.detector, Pipeline)
