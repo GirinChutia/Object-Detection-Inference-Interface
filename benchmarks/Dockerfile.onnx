@@ -1,0 +1,30 @@
+# Lean torch-free ODII ONNX runtime container for Suite 3 deployment benchmarks.
+# Build from repository root:
+#   docker build -f benchmarks/Dockerfile.onnx -t odii-bench:onnx .
+FROM python:3.10-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# Install torch-free runtime dependencies (no torch, no torchvision).
+RUN pip install --no-cache-dir \
+    "numpy>=1.23" \
+    "opencv-python-headless>=4.8" \
+    "PyYAML>=6.0" \
+    "tabulate>=0.9" \
+    "loguru>=0.7" \
+    "pillow>=9" \
+    "packaging>=21" \
+    "onnxruntime>=1.16"
+
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+
+RUN pip install --no-cache-dir --no-deps .
+
+# Guarantee PyTorch is neither installed nor imported.
+RUN python -c "import sys, odii; assert 'torch' not in sys.modules, 'torch must not be imported'"
+
+ENTRYPOINT ["odii"]
