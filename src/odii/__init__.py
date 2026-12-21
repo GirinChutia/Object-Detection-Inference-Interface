@@ -9,6 +9,7 @@ _LAZY = {
     "set_num_threads": "device",
     "diff": "eval.diff",
     "tiled": "enhancers.tiled",
+    "tta": "enhancers.tta",
     # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
     "INFERENCE": "legacy",
     "load_yaml": "legacy",
