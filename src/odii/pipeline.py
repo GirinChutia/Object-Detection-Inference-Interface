@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,25 @@ def read_image(image) -> np.ndarray:
     raise TypeError(f"Unsupported image type: {type(image).__name__}")
 
 
+def _concat_batch(xs):
+    first = xs[0]
+    if isinstance(first, np.ndarray):
+        return np.concatenate(xs, axis=0)
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(first, torch.Tensor):
+        return torch.cat(xs, dim=0)
+    return xs
+
+
+def _shape_key(x, idx: int) -> tuple:
+    if isinstance(x, np.ndarray):
+        return ("np", x.shape[1:])
+    torch = sys.modules.get("torch")
+    if torch is not None and isinstance(x, torch.Tensor):
+        return ("torch", tuple(x.shape[1:]))
+    return ("other", idx)
+
+
 class Pipeline:
     def __init__(
         self,
@@ -41,18 +61,30 @@ class Pipeline:
         device="auto",
         model_input_format: str | None = None,
         model_output_format: str | None = None,
+        conf: float = 0.5,
+        iou: float = 0.45,
+        dtype: str = "fp32",
     ):
-        from .device import resolve_device
-
+        self.conf = conf
+        self.iou = iou
+        self.dtype = dtype
         if not isinstance(model, ModelStage):
             model = ModelStage(
-                model, input_format=model_input_format, output_format=model_output_format
+                model,
+                input_format=model_input_format,
+                output_format=model_output_format,
+                dtype=dtype,
             )
         self._pre, self._model, self._post = pre, model, post
         self.class_names = _resolve_names(class_names)
         self._check()
-        self.device = resolve_device(device)
-        self._model.to(self.device)
+        if self._model.is_torch:
+            from .device import resolve_device
+
+            self.device = resolve_device(device)
+            self._model.to(self.device)
+        else:
+            self.device = None
 
     # stages are swappable; every swap re-checks compatibility
     pre = property(lambda s: s._pre)
@@ -67,10 +99,15 @@ class Pipeline:
     @model.setter
     def model(self, v):
         if not isinstance(v, ModelStage):
-            v = ModelStage(v)
+            v = ModelStage(v, dtype=self.dtype)
         old, self._model = self._model, v
         self._restore_on_error(old, "_model")
-        self._model.to(self.device)
+        if self._model.is_torch:
+            if self.device is None:
+                from .device import resolve_device
+
+                self.device = resolve_device("auto")
+            self._model.to(self.device)
 
     @post.setter
     def post(self, v):
@@ -89,15 +126,77 @@ class Pipeline:
         check_compatible(self._pre.output_format, self._model.input_format, n(self._pre), n(self._model))
         check_compatible(self._model.output_format, self._post.input_format, n(self._model), n(self._post))
 
-    def __call__(self, image, conf: float = 0.5, iou: float = 0.45):
+    def warmup(self, n: int = 2, shape: tuple[int, int] | None = None) -> Pipeline:
+        if shape is None:
+            size = getattr(self._pre, "size", 640)
+            h, w = (size, size) if isinstance(size, int) else (size[0], size[1])
+        else:
+            h, w = shape
+        dummy = np.zeros((h, w, 3), dtype=np.uint8)
+        x, _ = self._pre(dummy, self.device)
+        for _ in range(n):
+            self._model(x)
+        return self
+
+    def __call__(
+        self,
+        image,
+        conf: float | None = None,
+        iou: float | None = None,
+        batch_size: int = 8,
+    ):
+        conf = self.conf if conf is None else conf
+        iou = self.iou if iou is None else iou
         if isinstance(image, (list, tuple)):
-            return [self(im, conf, iou) for im in image]
+            if batch_size < 1:
+                raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+            if not image:
+                return []
+            return self._call_batch(image, conf, iou, batch_size)
         img = read_image(image)
         x, meta = self._pre(img, self.device)
         raw = self._model(x)
         det = self._post(raw, meta, conf, iou)
         det.class_names = self.class_names
         return det
+
+    def _call_batch(self, images, conf: float, iou: float, batch_size: int) -> list[Detections]:
+        imgs = [read_image(im) for im in images]
+        n = len(imgs)
+        results: list[Detections | None] = [None] * n
+
+        # Fast path: single uniform raw shape or fixed-size preprocessor can use pre_batch directly
+        same_raw_shape = len({im.shape[:2] for im in imgs}) == 1
+        fixed_size = bool(getattr(self._pre, "fixed_size", False))
+        if same_raw_shape or fixed_size:
+            for start in range(0, n, batch_size):
+                end = min(start + batch_size, n)
+                batch, metas = self._pre.pre_batch(imgs[start:end], self.device)
+                raw = self._model(batch)
+                dets = self._post.post_batch(raw, metas, conf, iou)
+                for offset, det in enumerate(dets):
+                    det.class_names = self.class_names
+                    results[start + offset] = det
+            return results  # type: ignore[return-value]
+
+        # Variable-shape path: preprocess individually, group by output tensor shape, preserve order
+        items = [self._pre(im, self.device) for im in imgs]
+        groups: dict[tuple, list[int]] = {}
+        for idx, (x, _) in enumerate(items):
+            groups.setdefault(_shape_key(x, idx), []).append(idx)
+
+        for indices in groups.values():
+            for start in range(0, len(indices), batch_size):
+                chunk_idx = indices[start : start + batch_size]
+                xs = [items[i][0] for i in chunk_idx]
+                metas = [items[i][1] for i in chunk_idx]
+                batch = xs[0] if len(xs) == 1 else _concat_batch(xs)
+                raw = self._model(batch)
+                dets = self._post.post_batch(raw, metas, conf, iou)
+                for i, det in zip(chunk_idx, dets):
+                    det.class_names = self.class_names
+                    results[i] = det
+        return results  # type: ignore[return-value]
 
 
 def _resolve_names(names) -> list[str]:

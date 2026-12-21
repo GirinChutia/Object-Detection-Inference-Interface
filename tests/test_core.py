@@ -85,12 +85,13 @@ def test_letterbox_roundtrip():
 
 # ---------- user model through Pipeline ----------
 class Tiny(torch.nn.Module):
-    """Emits one fixed detection regardless of input."""
+    """Emits one fixed detection per image in the batch."""
 
     def forward(self, x):
-        out = torch.zeros(1, 3, 7)
-        out[0, 0] = torch.tensor([320, 320, 100, 100, 0.9, 0.8, 0.0])
-        out[0, 1] = torch.tensor([320, 320, 98, 98, 0.9, 0.7, 0.0])  # NMS-suppressed
+        b = x.shape[0]
+        out = torch.zeros(b, 3, 7, device=x.device)
+        out[:, 0] = torch.tensor([320, 320, 100, 100, 0.9, 0.8, 0.0], device=x.device)
+        out[:, 1] = torch.tensor([320, 320, 98, 98, 0.9, 0.7, 0.0], device=x.device)  # NMS-suppressed
         return out
 
 
