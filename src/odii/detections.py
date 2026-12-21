@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -157,3 +159,135 @@ class Detections:
         if max_disagreement is not None and self.disagreement is not None:
             mask = mask | (self.disagreement > max_disagreement)
         return self[mask]
+
+    def crops(
+        self,
+        image: np.ndarray,
+        pad: float = 0,
+        square: bool = False,
+    ) -> list[np.ndarray]:
+        """Return copies of cropped image regions for each detection box.
+
+        Args:
+            image: Source image array of shape ``(H, W, ...)``.
+            pad: Padding around each box. A float strictly between ``0`` and ``1``
+                is treated as fractional padding relative to box width/height
+                (``pad_x = w * pad``, ``pad_y = h * pad``). An ``int`` or value
+                ``>= 1`` is treated as pixel padding. Negative values and ``bool``
+                raise ``ValueError``.
+            square: If ``True``, expand the shorter side equally around the box
+                center to match the longer side before clamping to image bounds.
+
+        Returns:
+            List of contiguous image copies. Degenerate boxes that clamp to zero
+            width or height within ``image`` are skipped.
+        """
+        if isinstance(pad, bool) or pad < 0:
+            raise ValueError(f"pad must be a non-negative int or float, got {pad!r}")
+
+        height, width = image.shape[:2]
+        is_fractional = isinstance(pad, float) and 0.0 < pad < 1.0
+        out: list[np.ndarray] = []
+
+        for box in self.xyxy:
+            x1, y1, x2, y2 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
+            bw = x2 - x1
+            bh = y2 - y1
+
+            if is_fractional:
+                pad_x = bw * pad
+                pad_y = bh * pad
+            else:
+                pad_x = float(pad)
+                pad_y = float(pad)
+
+            x1 -= pad_x
+            x2 += pad_x
+            y1 -= pad_y
+            y2 += pad_y
+
+            if square:
+                cw = x2 - x1
+                ch = y2 - y1
+                cx = (x1 + x2) / 2.0
+                cy = (y1 + y2) / 2.0
+                side = max(cw, ch)
+                half = side / 2.0
+                x1, x2 = cx - half, cx + half
+                y1, y2 = cy - half, cy + half
+
+            ix1 = max(0, min(width, int(np.floor(x1))))
+            iy1 = max(0, min(height, int(np.floor(y1))))
+            ix2 = max(0, min(width, int(np.ceil(x2))))
+            iy2 = max(0, min(height, int(np.ceil(y2))))
+
+            if ix2 <= ix1 or iy2 <= iy1:
+                continue
+
+            out.append(image[iy1:iy2, ix1:ix2].copy())
+
+        return out
+
+    def to_yolo(
+        self,
+        image_shape: tuple[int, int],
+        include_conf: bool = False,
+    ) -> list[str]:
+        """Format detections as normalized YOLO label lines.
+
+        Args:
+            image_shape: ``(height, width)`` (extra trailing channels ignored).
+            include_conf: Append the detection confidence score when ``True``.
+        """
+        h, w = image_shape[:2]
+        if h <= 0 or w <= 0:
+            raise ValueError(f"image_shape height and width must be > 0, got {(h, w)!r}")
+
+        lines: list[str] = []
+        for box, score, cid in zip(self.xyxy, self.scores, self.class_ids):
+            x1, y1, x2, y2 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
+            bw = (x2 - x1) / w
+            bh = (y2 - y1) / h
+            cx = ((x1 + x2) / 2.0) / w
+            cy = ((y1 + y2) / 2.0) / h
+            line = f"{int(cid)} {cx:.6f} {cy:.6f} {bw:.6f} {bh:.6f}"
+            if include_conf:
+                line += f" {float(score):.6f}"
+            lines.append(line)
+        return lines
+
+    def to_coco(
+        self,
+        image_id: int = 1,
+        start_ann_id: int = 1,
+    ) -> list[dict[str, Any]]:
+        """Format detections as COCO annotation dictionaries."""
+        annotations: list[dict[str, Any]] = []
+        for idx, (box, score, cid) in enumerate(zip(self.xyxy, self.scores, self.class_ids)):
+            x1, y1, x2, y2 = (float(v) for v in box)
+            bw = max(0.0, x2 - x1)
+            bh = max(0.0, y2 - y1)
+            annotations.append(
+                {
+                    "id": start_ann_id + idx,
+                    "image_id": image_id,
+                    "category_id": int(cid),
+                    "bbox": [x1, y1, bw, bh],
+                    "area": bw * bh,
+                    "score": float(score),
+                    "iscrowd": 0,
+                }
+            )
+        return annotations
+
+    def to_csv(self, include_header: bool = True) -> str:
+        """Serialize detections to CSV text using ``csv.writer``."""
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        if include_header:
+            writer.writerow(["x1", "y1", "x2", "y2", "score", "class_id", "class_name"])
+        for box, score, cid in zip(self.xyxy, self.scores, self.class_ids):
+            x1, y1, x2, y2 = (float(v) for v in box)
+            c = int(cid)
+            writer.writerow([x1, y1, x2, y2, float(score), c, self._name(c)])
+        return buf.getvalue()
