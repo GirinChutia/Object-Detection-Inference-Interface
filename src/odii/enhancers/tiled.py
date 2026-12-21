@@ -1,0 +1,283 @@
+"""Native batched tiled / sliced inference enhancer (torch-free)."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from odii._kernels import wbf
+from odii.detections import Detections
+from odii.pipeline import read_image
+from odii.post import apply_per_class_conf, merge_boxes, resolve_per_class_conf
+
+_VALID_MERGERS = ("wbf", "nms", "soft_nms", "diou_nms")
+
+
+def _normalize_tile_size(tile_size: int | tuple[int, int]) -> tuple[int, int]:
+    if isinstance(tile_size, (int, np.integer)) and not isinstance(tile_size, bool):
+        size = int(tile_size)
+        if size <= 0:
+            raise ValueError(f"tile_size must be > 0, got {tile_size!r}")
+        return size, size
+    if isinstance(tile_size, (tuple, list)) and len(tile_size) == 2:
+        h, w = tile_size
+        if (
+            isinstance(h, (int, np.integer))
+            and not isinstance(h, bool)
+            and isinstance(w, (int, np.integer))
+            and not isinstance(w, bool)
+            and int(h) > 0
+            and int(w) > 0
+        ):
+            return int(h), int(w)
+    raise ValueError(
+        f"tile_size must be a positive int or (height, width) pair, got {tile_size!r}"
+    )
+
+
+def _validate_batch_size(batch_size: int) -> int:
+    if (
+        isinstance(batch_size, bool)
+        or not isinstance(batch_size, (int, np.integer))
+        or int(batch_size) < 1
+    ):
+        raise ValueError(f"batch_size must be >= 1, got {batch_size!r}")
+    return int(batch_size)
+
+
+def _axis_starts(dim: int, tile: int, overlap: float) -> list[int]:
+    """Compute tile start offsets covering ``[0, dim]`` with uniform tile size when possible."""
+    if dim <= tile:
+        return [0]
+    stride = max(1, int(tile * (1.0 - overlap)))
+    starts = list(range(0, dim - tile, stride))
+    last = dim - tile
+    if not starts or starts[-1] != last:
+        starts.append(last)
+    return starts
+
+
+def _compute_tile_grid(
+    img: np.ndarray, tile_h: int, tile_w: int, overlap: float
+) -> tuple[list[np.ndarray], list[tuple[int, int]]]:
+    """Return zero-copy tile views covering ``img`` and their ``(x1, y1)`` origins."""
+    h, w = img.shape[:2]
+    y_starts = _axis_starts(h, tile_h, overlap)
+    x_starts = _axis_starts(w, tile_w, overlap)
+    tiles: list[np.ndarray] = []
+    origins: list[tuple[int, int]] = []
+    for y1 in y_starts:
+        y2 = min(y1 + tile_h, h)
+        for x1 in x_starts:
+            x2 = min(x1 + tile_w, w)
+            tiles.append(img[y1:y2, x1:x2])
+            origins.append((x1, y1))
+    return tiles, origins
+
+
+def _translate_and_clip(
+    det: Detections, ox: int, oy: int, width: int, height: int
+) -> Detections:
+    if len(det) == 0:
+        return det
+    xyxy = det.xyxy.astype(np.float32, copy=True)
+    xyxy[:, [0, 2]] = np.clip(xyxy[:, [0, 2]] + float(ox), 0.0, float(width))
+    xyxy[:, [1, 3]] = np.clip(xyxy[:, [1, 3]] + float(oy), 0.0, float(height))
+    return Detections(xyxy, det.scores, det.class_ids, det.class_names)
+
+
+class TiledPipeline:
+    """Wrap a detector or ``Pipeline`` to run batched tiled / sliced inference."""
+
+    def __init__(
+        self,
+        detector,
+        tile_size: int | tuple[int, int] = 640,
+        overlap: float = 0.2,
+        full_image: bool = True,
+        merge: str = "wbf",
+        inner_conf: float | None = None,
+        batch_size: int = 8,
+    ) -> None:
+        self.tile_size = _normalize_tile_size(tile_size)
+        if isinstance(overlap, bool) or not isinstance(
+            overlap, (int, float, np.integer, np.floating)
+        ):
+            raise TypeError(f"overlap must be a real number, got {type(overlap).__name__}")
+        overlap_f = float(overlap)
+        if not (0.0 <= overlap_f < 1.0):
+            raise ValueError(f"overlap must be in [0.0, 1.0), got {overlap!r}")
+        if merge not in _VALID_MERGERS:
+            raise ValueError(
+                f"Invalid merge method {merge!r}. Expected one of {_VALID_MERGERS}."
+            )
+        if inner_conf is not None:
+            if isinstance(inner_conf, bool) or not isinstance(
+                inner_conf, (int, float, np.integer, np.floating)
+            ):
+                raise TypeError(f"inner_conf must be a real number, got {type(inner_conf).__name__}")
+            inner_conf_f = float(inner_conf)
+            if not (0.0 <= inner_conf_f <= 1.0):
+                raise ValueError(f"inner_conf must be in [0.0, 1.0], got {inner_conf!r}")
+            self.inner_conf: float | None = inner_conf_f
+        else:
+            self.inner_conf = None
+
+        self.detector = detector
+        self.overlap = overlap_f
+        self.full_image = bool(full_image)
+        self.merge = merge
+        self.batch_size = _validate_batch_size(batch_size)
+
+    @property
+    def class_names(self) -> list[str]:
+        return list(getattr(self.detector, "class_names", []))
+
+    def warmup(self, n: int = 2, shape: tuple[int, int] | None = None) -> TiledPipeline:
+        eff_shape = self.tile_size if shape is None else shape
+        if hasattr(self.detector, "warmup"):
+            self.detector.warmup(n=n, shape=eff_shape)
+        return self
+
+    def _resolve_params(
+        self,
+        conf: float | dict | None,
+        iou: float | None,
+        batch_size: int | None,
+        inner_conf_override: float | None,
+    ) -> tuple[float | dict, float, float, float, int]:
+        default_conf = getattr(self.detector, "conf", 0.5)
+        eff_conf = default_conf if conf is None else conf
+        default_scalar_conf = (
+            float(default_conf)
+            if isinstance(default_conf, (int, float, np.integer, np.floating))
+            and not isinstance(default_conf, bool)
+            else 0.5
+        )
+        eff_iou = float(getattr(self.detector, "iou", 0.45) if iou is None else iou)
+        eff_batch = _validate_batch_size(self.batch_size if batch_size is None else batch_size)
+
+        if inner_conf_override is not None:
+            eff_inner_conf = float(inner_conf_override)
+        elif self.inner_conf is not None:
+            eff_inner_conf = self.inner_conf
+        else:
+            if isinstance(eff_conf, dict):
+                conf_min, _, _ = resolve_per_class_conf(
+                    eff_conf, self.class_names, default=default_scalar_conf
+                )
+            else:
+                conf_min = float(eff_conf)
+            eff_inner_conf = min(conf_min, 0.1)
+
+        return eff_conf, default_scalar_conf, eff_iou, eff_inner_conf, eff_batch
+
+    def _fuse(
+        self,
+        passes: list[Detections],
+        names: list[str],
+        iou_threshold: float,
+    ) -> Detections:
+        if self.merge == "wbf":
+            boxes_list = [d.xyxy for d in passes]
+            scores_list = [d.scores for d in passes]
+            labels_list = [d.class_ids for d in passes]
+            # Use conf_type="max" because each tile sees a different spatial region;
+            # averaging across all K tiles would divide edge-object scores by K.
+            boxes, scores, labels, disagreement = wbf(
+                boxes_list,
+                scores_list,
+                labels_list,
+                iou_threshold=iou_threshold,
+                skip_box_thr=0.0,
+                conf_type="max",
+            )
+            return Detections(boxes, scores, labels, names, disagreement=disagreement)
+
+        non_empty = [d for d in passes if len(d) > 0]
+        if not non_empty:
+            return Detections.empty(names)
+        boxes = np.concatenate([d.xyxy for d in non_empty], axis=0)
+        scores = np.concatenate([d.scores for d in non_empty], axis=0)
+        class_ids = np.concatenate([d.class_ids for d in non_empty], axis=0)
+        idx, final_scores = merge_boxes(
+            boxes, scores, class_ids, iou_threshold=iou_threshold, method=self.merge
+        )
+        return Detections(boxes[idx], final_scores, class_ids[idx], names)
+
+    def _run_single(
+        self,
+        image,
+        eff_conf: float | dict,
+        default_scalar_conf: float,
+        eff_iou: float,
+        eff_inner_conf: float,
+        eff_batch: int,
+    ) -> Detections:
+        img = read_image(image)
+        h, w = img.shape[:2]
+        tile_h, tile_w = self.tile_size
+        tiles, origins = _compute_tile_grid(img, tile_h, tile_w, self.overlap)
+
+        tile_dets = self.detector(
+            tiles, conf=eff_inner_conf, iou=eff_iou, batch_size=eff_batch
+        )
+        passes: list[Detections] = [
+            _translate_and_clip(det, ox, oy, w, h)
+            for det, (ox, oy) in zip(tile_dets, origins)
+        ]
+
+        if self.full_image and len(tiles) > 1:
+            full_det = self.detector(img, conf=eff_inner_conf, iou=eff_iou)
+            passes.append(_translate_and_clip(full_det, 0, 0, w, h))
+
+        names = self.class_names
+        if not names:
+            for d in passes:
+                if d.class_names:
+                    names = list(d.class_names)
+                    break
+
+        fused = self._fuse(passes, names, iou_threshold=eff_iou)
+        return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+
+    def __call__(
+        self,
+        image,
+        conf: float | dict | None = None,
+        iou: float | None = None,
+        batch_size: int | None = None,
+        _inner_conf: float | None = None,
+    ):
+        eff_conf, default_scalar_conf, eff_iou, eff_inner_conf, eff_batch = (
+            self._resolve_params(conf, iou, batch_size, _inner_conf)
+        )
+        if isinstance(image, (list, tuple)):
+            if not image:
+                return []
+            return [
+                self._run_single(
+                    im,
+                    eff_conf,
+                    default_scalar_conf,
+                    eff_iou,
+                    eff_inner_conf,
+                    eff_batch,
+                )
+                for im in image
+            ]
+        return self._run_single(
+            image,
+            eff_conf,
+            default_scalar_conf,
+            eff_iou,
+            eff_inner_conf,
+            eff_batch,
+        )
+
+
+def tiled(detector, **kwargs) -> TiledPipeline:
+    """Wrap a detector or ``Pipeline`` in a :class:`TiledPipeline`."""
+    return TiledPipeline(detector, **kwargs)
+
+
+__all__ = ["TiledPipeline", "tiled"]
