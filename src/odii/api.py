@@ -8,7 +8,7 @@ from .registry import register
 
 
 def load(
-    name: str,
+    name: str | Path,
     weights=None,
     device: str = "auto",
     class_names=None,
@@ -20,9 +20,33 @@ def load(
     exclude_classes=None,
     post_filters=None,
     provenance: bool = False,
+    providers=None,
+    _session=None,
     **kwargs,
 ):
-    """Build a Pipeline for a registered model."""
+    """Build a Pipeline for a registered model or an ODII bundle directory."""
+    bundle_path = Path(name)
+    if bundle_path.is_dir() and (bundle_path / "odii.json").is_file():
+        from .runtime.bundle import load_bundle
+
+        pipeline = load_bundle(
+            bundle_path,
+            providers=providers,
+            provenance=provenance,
+            _session=_session,
+        )
+        if pre_hooks is not None:
+            pipeline.pre_hooks = pre_hooks
+        if quality_gate is not None:
+            pipeline.quality_gate = quality_gate
+        if classes is not None:
+            pipeline.classes = list(classes)
+        if exclude_classes is not None:
+            pipeline.exclude_classes = list(exclude_classes)
+        if post_filters is not None:
+            pipeline.post_filters = tuple(post_filters)
+        return pipeline
+
     entry = registry.resolve(name)
     if dtype is not None:
         kwargs["dtype"] = dtype

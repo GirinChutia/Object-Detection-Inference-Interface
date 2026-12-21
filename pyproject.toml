@@ -31,6 +31,9 @@ classifiers = [
 dev = ["pytest>=8", "ruff>=0.5", "jupyter"]
 supervision = ["supervision>=0.20"]
 plot = ["matplotlib>=3.7"]  # only for the deprecated odii.plot_results
+onnx = ["onnxruntime>=1.16"]
+export = ["onnx>=1.15", "onnxruntime>=1.16"]
+serve = []  # stdlib HTTP worker works with zero extra deps
 
 [project.scripts]
 odii = "odii.cli:main"

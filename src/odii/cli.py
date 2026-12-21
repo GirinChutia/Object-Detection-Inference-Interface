@@ -1,10 +1,11 @@
-"""`odii` command line: `odii models`, `odii predict MODEL IMAGE --weights W`."""
+"""`odii` command line: `odii models`, `odii predict`, `odii export`, `odii serve`."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 
 
 def _models_table() -> str:
@@ -38,6 +39,33 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--device", default="auto")
     q.add_argument("--save", help="write an annotated image here")
     q.add_argument("--json", action="store_true", help="print detections as JSON")
+
+    e = sub.add_parser("export", help="export a model to a self-contained ODII ONNX bundle")
+    e.add_argument("model")
+    e.add_argument("--weights", required=True)
+    e.add_argument("--out", required=True)
+    e.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
+    e.add_argument("--exp", help="YOLOX experiment file (custom models)")
+    e.add_argument("--names", help="class names file (one per line)")
+    e.add_argument("--opset", type=int, default=17)
+    e.add_argument("--fixed-size", action="store_true")
+    e.add_argument("--force-fixed-size", action="store_true")
+    e.add_argument("--no-verify", action="store_true")
+    e.add_argument("--allow-partial", action="store_true")
+    e.add_argument("--half", action="store_true")
+    e.add_argument("--device", default="auto")
+
+    s = sub.add_parser("serve", help="serve a model or ODII bundle over HTTP")
+    s.add_argument("model", metavar="MODEL_OR_BUNDLE")
+    s.add_argument("--weights", help="model weights (required for non-bundle models)")
+    s.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
+    s.add_argument("--exp", help="YOLOX experiment file (custom models)")
+    s.add_argument("--names", help="class names file (one per line)")
+    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--max-concurrency", type=int, default=4)
+    s.add_argument("--no-warmup", action="store_true")
+    s.add_argument("--device", default="auto")
     return p
 
 
@@ -47,6 +75,73 @@ def main(argv=None) -> int:
         print(_models_table())
         return 0
     import odii
+
+    if args.cmd == "export":
+        kw = {}
+        if args.config:
+            kw["config"] = args.config
+        if args.exp:
+            kw["exp"] = args.exp
+        if args.fixed_size:
+            kw["fixed_size"] = True
+        try:
+            det = odii.load(
+                args.model,
+                weights=args.weights,
+                device=args.device,
+                class_names=args.names,
+                **kw,
+            )
+            out_path = odii.export(
+                det,
+                args.out,
+                opset=args.opset,
+                half=args.half,
+                verify=not args.no_verify,
+                force_fixed_size=args.force_fixed_size,
+                allow_partial=args.allow_partial,
+            )
+        except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
+            print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
+            return 2
+        print(out_path)
+        return 0
+
+    if args.cmd == "serve":
+        import importlib
+
+        serve_mod = importlib.import_module("odii.runtime.serve")
+
+        bundle_path = Path(args.model)
+        is_bundle = bundle_path.is_dir() and (bundle_path / "odii.json").is_file()
+        try:
+            if is_bundle:
+                det = odii.load(args.model)
+            else:
+                kw = {}
+                if args.config:
+                    kw["config"] = args.config
+                if args.exp:
+                    kw["exp"] = args.exp
+                det = odii.load(
+                    args.model,
+                    weights=args.weights,
+                    device=args.device,
+                    class_names=args.names,
+                    **kw,
+                )
+            serve_mod.serve(
+                det,
+                host=args.host,
+                port=args.port,
+                max_concurrency=args.max_concurrency,
+                warmup=not args.no_warmup,
+            )
+        except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
+            print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
+            return 2
+        return 0
+
     from odii.pipeline import read_image
 
     kw = {}
