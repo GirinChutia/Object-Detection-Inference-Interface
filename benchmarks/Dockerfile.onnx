@@ -25,6 +25,6 @@ COPY src/ ./src/
 RUN pip install --no-cache-dir --no-deps .
 
 # Guarantee PyTorch is neither installed nor imported.
-RUN python -c "import sys, odii; assert 'torch' not in sys.modules, 'torch must not be imported'"
+RUN python -c "import importlib.util, sys, odii; assert importlib.util.find_spec('torch') is None, 'torch must not be installed'; assert 'torch' not in sys.modules, 'torch must not be imported'"
 
 ENTRYPOINT ["odii"]

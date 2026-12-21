@@ -390,7 +390,17 @@ def test_cli_serve_bundle_and_model(tmp_path, monkeypatch):
     assert calls[1] == (
         "serve",
         sentinel,
-        {"host": "127.0.0.1", "port": 9123, "max_concurrency": 2, "warmup": False},
+        {
+            "host": "127.0.0.1",
+            "port": 9123,
+            "max_concurrency": 2,
+            "warmup": False,
+            "info": {
+                "model_name": "yolov7-tiny",
+                "onnx_sha256": "deadbeef",
+                "partial": False,
+            },
+        },
     )
 
     calls.clear()
@@ -404,7 +414,7 @@ def test_cli_serve_bundle_and_model(tmp_path, monkeypatch):
     assert calls[1] == (
         "serve",
         sentinel,
-        {"host": "0.0.0.0", "port": 8080, "max_concurrency": 4, "warmup": True},
+        {"host": "0.0.0.0", "port": 8080, "max_concurrency": 4, "warmup": True, "info": None},
     )
 
 

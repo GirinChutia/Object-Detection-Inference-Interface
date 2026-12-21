@@ -45,6 +45,27 @@ def _default_verify_images(pre: Any) -> list[np.ndarray]:
     return [img]
 
 
+def _make_unwrap_output(inner: Any, output_format: str) -> Any:
+    from torch import nn
+
+    preserve_pair = output_format == "darknet_boxes_confs"
+
+    class _UnwrapOutput(nn.Module):
+        def __init__(self, module: nn.Module) -> None:
+            super().__init__()
+            self.inner = module
+
+        def forward(self, x):
+            out = self.inner(x)
+            if isinstance(out, (tuple, list)):
+                if preserve_pair:
+                    return (out[0], out[1])
+                return out[0]
+            return out
+
+    return _UnwrapOutput(inner)
+
+
 def _default_onnx_export(
     pipeline: Pipeline,
     onnx_path: Path,
@@ -65,31 +86,29 @@ def _default_onnx_export(
         ) from exc
 
     import torch
-    from torch import nn
-
-    class _UnwrapOutput(nn.Module):
-        def __init__(self, inner: nn.Module) -> None:
-            super().__init__()
-            self.inner = inner
-
-        def forward(self, x):
-            out = self.inner(x)
-            if isinstance(out, (tuple, list)):
-                return out[0]
-            return out
 
     inner = pipeline.model.module
     if inner is None:
         raise ValueError("odii.export() requires pipeline.model.module to be set.")
 
-    wrapped = _UnwrapOutput(copy.deepcopy(inner).cpu().eval())
+    output_format = getattr(pipeline.model, "output_format", "")
+    wrapped = _make_unwrap_output(copy.deepcopy(inner).cpu().eval(), output_format)
     dtype = torch.float16 if half else torch.float32
     if half:
         wrapped = wrapped.half()
 
     h, w = _input_hw(pipeline.pre)
     dummy = torch.zeros((1, 3, h, w), dtype=dtype)
-    dynamic_axes = {"images": {0: "batch"}, "output": {0: "batch"}} if dynamic_batch else None
+    if output_format == "darknet_boxes_confs":
+        output_names = ["boxes", "confs"]
+        dynamic_axes = (
+            {"images": {0: "batch"}, "boxes": {0: "batch"}, "confs": {0: "batch"}}
+            if dynamic_batch
+            else None
+        )
+    else:
+        output_names = ["output"]
+        dynamic_axes = {"images": {0: "batch"}, "output": {0: "batch"}} if dynamic_batch else None
 
     torch.onnx.export(
         wrapped,
@@ -97,7 +116,7 @@ def _default_onnx_export(
         str(onnx_path),
         opset_version=opset,
         input_names=["images"],
-        output_names=["output"],
+        output_names=output_names,
         dynamic_axes=dynamic_axes,
     )
 

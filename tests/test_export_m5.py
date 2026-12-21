@@ -199,3 +199,26 @@ def test_export_module_is_torch_free_on_import(monkeypatch):
 
     if not had_torch:
         assert "torch" not in sys.modules
+
+
+def test_unwrap_output_preserves_darknet_boxes_confs_pair():
+    torch = pytest.importorskip("torch")
+    from odii.runtime.export import _make_unwrap_output
+
+    boxes = torch.zeros((1, 10, 1, 4))
+    confs = torch.ones((1, 10, 80))
+
+    class _PairModule(torch.nn.Module):
+        def forward(self, x):
+            return (boxes, confs)
+
+    darknet_wrapped = _make_unwrap_output(_PairModule(), "darknet_boxes_confs")
+    out_pair = darknet_wrapped(torch.zeros((1, 3, 32, 32)))
+    assert isinstance(out_pair, tuple)
+    assert len(out_pair) == 2
+    assert out_pair[0] is boxes
+    assert out_pair[1] is confs
+
+    single_wrapped = _make_unwrap_output(_PairModule(), "yolo_xywh_obj_cls")
+    out_single = single_wrapped(torch.zeros((1, 3, 32, 32)))
+    assert out_single is boxes

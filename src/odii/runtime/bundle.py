@@ -381,12 +381,23 @@ def load_bundle(
     quality_gate = _deserialize_quality_gate(manifest.get("quality_gate"))
     post_filters = [_deserialize_post_filter(f) for f in manifest.get("post_filters") or ()]
 
+    class_names = manifest.get("class_names")
+    raw_conf = manifest.get("conf", 0.5)
+    if isinstance(raw_conf, dict):
+        name_set = set(class_names or ())
+        conf_val: float | dict[str | int, float] = {
+            int(k) if isinstance(k, str) and k.isdigit() and k not in name_set else k: v
+            for k, v in raw_conf.items()
+        }
+    else:
+        conf_val = raw_conf
+
     return Pipeline(
         pre,
         stage,
         post,
-        class_names=manifest.get("class_names"),
-        conf=manifest.get("conf", 0.5),
+        class_names=class_names,
+        conf=conf_val,
         iou=manifest.get("iou", 0.45),
         pre_hooks=pre_hooks,
         quality_gate=quality_gate,

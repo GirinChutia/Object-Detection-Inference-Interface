@@ -317,3 +317,44 @@ def test_runtime_bundle_does_not_import_torch():
             [sys.executable, "-c", code], check=False, capture_output=True, text=True
         )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_int_class_id_conf_dict_roundtrip(tmp_path):
+    from odii.runtime.bundle import load_bundle, serialize_pipeline_manifest, write_manifest
+    from odii.runtime.onnx import OnnxStage
+
+    def fake_forward(arr: np.ndarray):
+        b = arr.shape[0]
+        pred = np.zeros((b, 2, 7), dtype=np.float32)
+        # class 0 ("person") score 0.5 -> passes conf[0] = 0.3
+        pred[:, 0] = [160.0, 160.0, 80.0, 80.0, 1.0, 0.5, 0.0]
+        # class 1 ("car") score 0.5 -> fails conf["*"] = 0.9
+        pred[:, 1] = [80.0, 80.0, 40.0, 40.0, 1.0, 0.0, 0.5]
+        return [pred]
+
+    sess = _FakeSession(fake_forward, output_names=["pred"])
+    stage = OnnxStage(
+        session=sess,
+        input_format="rgb_float01_nchw",
+        output_format="yolo_xywh_obj_cls",
+        num_classes=2,
+    )
+    pipe = Pipeline(
+        Letterbox(size=320, stride=32, pad_value=114),
+        stage,
+        YoloNMS(),
+        class_names=["person", "car"],
+        conf={0: 0.3, "*": 0.9},
+        iou=0.45,
+        model_name="yolov5s",
+    )
+    manifest = serialize_pipeline_manifest(pipe, model_name="yolov5s")
+    write_manifest(manifest, tmp_path)
+
+    loaded = load_bundle(tmp_path, _session=sess)
+    assert loaded.conf == {0: 0.3, "*": 0.9}
+
+    img = np.full((320, 320, 3), 120, dtype=np.uint8)
+    det = loaded(img)
+    assert len(det) == 1
+    assert det.labels() == ["person"]

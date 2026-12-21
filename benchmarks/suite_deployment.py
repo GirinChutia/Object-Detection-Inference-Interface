@@ -14,14 +14,20 @@ from typing import Any
 
 
 def _collect_env() -> dict[str, str]:
-    torch = sys.modules.get("torch")
-    ort = sys.modules.get("onnxruntime")
+    from importlib.metadata import PackageNotFoundError, version
+
+    def _pkg_version(name: str) -> str:
+        try:
+            return version(name)
+        except PackageNotFoundError:
+            return "not installed"
+
     return {
         "os": platform.platform(),
         "cpu": platform.processor() or platform.machine(),
         "python": platform.python_version(),
-        "torch": getattr(torch, "__version__", "not loaded"),
-        "onnxruntime": getattr(ort, "__version__", "not loaded"),
+        "torch": _pkg_version("torch"),
+        "onnxruntime": _pkg_version("onnxruntime"),
     }
 
 

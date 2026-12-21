@@ -114,8 +114,15 @@ def main(argv=None) -> int:
 
         bundle_path = Path(args.model)
         is_bundle = bundle_path.is_dir() and (bundle_path / "odii.json").is_file()
+        serve_info = None
         try:
             if is_bundle:
+                m = json.loads((bundle_path / "odii.json").read_text(encoding="utf-8"))
+                serve_info = {
+                    "model_name": m.get("model_name"),
+                    "onnx_sha256": m.get("onnx_sha256"),
+                    "partial": m.get("partial", False),
+                }
                 det = odii.load(args.model)
             else:
                 kw = {}
@@ -136,6 +143,7 @@ def main(argv=None) -> int:
                 port=args.port,
                 max_concurrency=args.max_concurrency,
                 warmup=not args.no_warmup,
+                info=serve_info,
             )
         except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
             print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
