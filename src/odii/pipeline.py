@@ -6,7 +6,58 @@ from pathlib import Path
 import numpy as np
 
 from .detections import Detections
+from .post.filters import ClassFilter, apply_per_class_conf, resolve_per_class_conf
+from .pre.hooks import ComposePre, PreHook, ROICrop, Windowing
 from .stages import ModelStage, Postprocessor, Preprocessor, check_compatible
+
+
+def _flatten_pre_hooks(pre_hooks) -> list[PreHook]:
+    if not pre_hooks:
+        return []
+    if isinstance(pre_hooks, ComposePre):
+        out: list[PreHook] = []
+        for h in pre_hooks.hooks:
+            out.extend(_flatten_pre_hooks(h))
+        return out
+    if isinstance(pre_hooks, PreHook):
+        return [pre_hooks]
+    out = []
+    for h in pre_hooks:
+        out.extend(_flatten_pre_hooks(h))
+    return out
+
+
+def _normalize_pre_hooks(pre_hooks) -> ComposePre:
+    if isinstance(pre_hooks, ComposePre) and not any(
+        isinstance(h, ComposePre) for h in pre_hooks.hooks
+    ):
+        return pre_hooks
+    return ComposePre(_flatten_pre_hooks(pre_hooks))
+
+
+def _check_requires_windowing(arr: np.ndarray) -> None:
+    if arr.dtype in (np.uint16, np.int16) or np.issubdtype(arr.dtype, np.floating):
+        raise ValueError(
+            f"Image with dtype {arr.dtype} requires Windowing() in pre_hooks "
+            "to convert high-bit-depth or float inputs to 8-bit BGR."
+        )
+    if arr.ndim == 3 and arr.shape[2] == 4:
+        raise ValueError(
+            f"Image with 4 channels (shape {arr.shape}) requires Windowing() in pre_hooks "
+            "to convert 4-channel inputs to 3-channel BGR."
+        )
+
+
+def _load_image(image, has_windowing: bool) -> np.ndarray:
+    img = read_image(image, preserve_depth=True)
+    if has_windowing:
+        return img
+    _check_requires_windowing(img)
+    if img.ndim == 2:
+        return np.stack([img] * 3, axis=-1)
+    if img.ndim != 3 or img.shape[2] != 3:
+        raise ValueError(f"Expected an HxWx3 array, got shape {img.shape}")
+    return img
 
 
 def read_image(image, preserve_depth: bool = False) -> np.ndarray:
@@ -74,13 +125,23 @@ class Pipeline:
         device="auto",
         model_input_format: str | None = None,
         model_output_format: str | None = None,
-        conf: float = 0.5,
+        conf: float | dict = 0.5,
         iou: float = 0.45,
         dtype: str = "fp32",
+        pre_hooks=(),
+        quality_gate=None,
+        classes=None,
+        exclude_classes=None,
+        post_filters=(),
     ):
         self.conf = conf
         self.iou = iou
         self.dtype = dtype
+        self._pre_hooks = _normalize_pre_hooks(pre_hooks)
+        self.quality_gate = quality_gate
+        self.classes = list(classes) if classes is not None else None
+        self.exclude_classes = list(exclude_classes) if exclude_classes is not None else None
+        self.post_filters = tuple(post_filters) if post_filters is not None else ()
         if not isinstance(model, ModelStage):
             model = ModelStage(
                 model,
@@ -131,6 +192,14 @@ class Pipeline:
         old, self._post = self._post, v
         self._restore_on_error(old, "_post")
 
+    @property
+    def pre_hooks(self) -> ComposePre:
+        return self._pre_hooks
+
+    @pre_hooks.setter
+    def pre_hooks(self, v):
+        self._pre_hooks = _normalize_pre_hooks(v)
+
     def _restore_on_error(self, old, attr):
         try:
             self._check()
@@ -155,64 +224,221 @@ class Pipeline:
             self._model(x)
         return self
 
+    def _default_scalar_conf(self) -> float:
+        if isinstance(self.conf, (int, float, np.integer, np.floating)) and not isinstance(self.conf, bool):
+            return float(self.conf)
+        return 0.5
+
+    def _split_hooks(self) -> tuple[bool, list[ROICrop], list[PreHook]]:
+        hooks = self._pre_hooks.hooks
+        has_windowing = any(isinstance(h, Windowing) for h in hooks)
+        roi_hooks = [h for h in hooks if isinstance(h, ROICrop)]
+        other_hooks = [h for h in hooks if not isinstance(h, ROICrop)]
+        return has_windowing, roi_hooks, other_hooks
+
+    def _prepare_image(
+        self,
+        image,
+        has_windowing: bool,
+        roi_hooks: list[ROICrop],
+    ) -> tuple[np.ndarray, tuple[float, float], dict | None, bool]:
+        img = _load_image(image, has_windowing)
+        ox, oy = 0.0, 0.0
+        for hook in roi_hooks:
+            img, (dx, dy) = hook.crop_with_offset(img)
+            ox += dx
+            oy += dy
+        quality_meta = None
+        if self.quality_gate is not None:
+            qr = self.quality_gate(img)
+            quality_meta = qr.to_dict()
+            if not qr.passed and self.quality_gate.action == "reject":
+                return img, (ox, oy), quality_meta, True
+        return img, (ox, oy), quality_meta, False
+
+    def _finalize_detection(
+        self,
+        det: Detections,
+        meta,
+        roi_offset: tuple[float, float],
+        quality_meta: dict | None,
+        eff_conf,
+        is_per_class_conf: bool,
+        default_scalar_conf: float,
+        eff_classes,
+        eff_exclude,
+    ) -> Detections:
+        det.class_names = self.class_names
+        ox = roi_offset[0] + meta.roi_offset[0]
+        oy = roi_offset[1] + meta.roi_offset[1]
+        if (ox != 0.0 or oy != 0.0) and len(det) > 0:
+            det.xyxy[:, [0, 2]] += ox
+            det.xyxy[:, [1, 3]] += oy
+        if quality_meta is not None:
+            det.meta["quality"] = quality_meta
+        if is_per_class_conf:
+            det = apply_per_class_conf(det, eff_conf, default=default_scalar_conf)
+        if eff_classes is not None or eff_exclude is not None:
+            det = ClassFilter(eff_classes, eff_exclude)(det)
+        for post_filter in self.post_filters:
+            det = post_filter(det)
+        return det
+
     def __call__(
         self,
         image,
-        conf: float | None = None,
+        conf: float | dict | None = None,
         iou: float | None = None,
+        classes=None,
+        exclude_classes=None,
         batch_size: int = 8,
     ):
-        conf = self.conf if conf is None else conf
+        eff_conf = self.conf if conf is None else conf
         iou = self.iou if iou is None else iou
+        eff_classes = self.classes if classes is None else classes
+        eff_exclude = self.exclude_classes if exclude_classes is None else exclude_classes
+        default_scalar_conf = self._default_scalar_conf()
+        is_per_class_conf = isinstance(eff_conf, dict)
+        post_conf, _, _ = resolve_per_class_conf(
+            eff_conf, self.class_names, default=default_scalar_conf
+        )
+        has_windowing, roi_hooks, other_hooks = self._split_hooks()
+
         if isinstance(image, (list, tuple)):
             if batch_size < 1:
                 raise ValueError(f"batch_size must be >= 1, got {batch_size}")
             if not image:
                 return []
-            return self._call_batch(image, conf, iou, batch_size)
-        img = read_image(image)
+            return self._call_batch(
+                image,
+                post_conf,
+                eff_conf,
+                is_per_class_conf,
+                default_scalar_conf,
+                iou,
+                eff_classes,
+                eff_exclude,
+                batch_size,
+                has_windowing,
+                roi_hooks,
+                other_hooks,
+            )
+
+        img, roi_offset, quality_meta, rejected = self._prepare_image(
+            image, has_windowing, roi_hooks
+        )
+        if rejected:
+            det = Detections.empty(self.class_names)
+            det.meta["quality"] = quality_meta
+            return det
+        for hook in other_hooks:
+            img = hook(img)
         x, meta = self._pre(img, self.device)
         raw = self._model(x)
-        det = self._post(raw, meta, conf, iou)
-        det.class_names = self.class_names
-        return det
+        det = self._post(raw, meta, post_conf, iou)
+        return self._finalize_detection(
+            det,
+            meta,
+            roi_offset,
+            quality_meta,
+            eff_conf,
+            is_per_class_conf,
+            default_scalar_conf,
+            eff_classes,
+            eff_exclude,
+        )
 
-    def _call_batch(self, images, conf: float, iou: float, batch_size: int) -> list[Detections]:
-        imgs = [read_image(im) for im in images]
-        n = len(imgs)
+    def _call_batch(
+        self,
+        images,
+        post_conf: float,
+        eff_conf,
+        is_per_class_conf: bool,
+        default_scalar_conf: float,
+        iou: float,
+        eff_classes,
+        eff_exclude,
+        batch_size: int,
+        has_windowing: bool,
+        roi_hooks: list[ROICrop],
+        other_hooks: list[PreHook],
+    ) -> list[Detections]:
+        n = len(images)
         results: list[Detections | None] = [None] * n
+        active_indices: list[int] = []
+        active_imgs: list[np.ndarray] = []
+        active_offsets: list[tuple[float, float]] = []
+        active_quality: list[dict | None] = []
+
+        for idx, im in enumerate(images):
+            img, roi_offset, quality_meta, rejected = self._prepare_image(
+                im, has_windowing, roi_hooks
+            )
+            if rejected:
+                det = Detections.empty(self.class_names)
+                det.meta["quality"] = quality_meta
+                results[idx] = det
+                continue
+            for hook in other_hooks:
+                img = hook(img)
+            active_indices.append(idx)
+            active_imgs.append(img)
+            active_offsets.append(roi_offset)
+            active_quality.append(quality_meta)
+
+        if not active_indices:
+            return results  # type: ignore[return-value]
 
         # Fast path: single uniform raw shape or fixed-size preprocessor can use pre_batch directly
-        same_raw_shape = len({im.shape[:2] for im in imgs}) == 1
+        same_raw_shape = len({im.shape[:2] for im in active_imgs}) == 1
         fixed_size = bool(getattr(self._pre, "fixed_size", False))
         if same_raw_shape or fixed_size:
-            for start in range(0, n, batch_size):
-                end = min(start + batch_size, n)
-                batch, metas = self._pre.pre_batch(imgs[start:end], self.device)
+            for start in range(0, len(active_indices), batch_size):
+                end = min(start + batch_size, len(active_indices))
+                batch, metas = self._pre.pre_batch(active_imgs[start:end], self.device)
                 raw = self._model(batch)
-                dets = self._post.post_batch(raw, metas, conf, iou)
+                dets = self._post.post_batch(raw, metas, post_conf, iou)
                 for offset, det in enumerate(dets):
-                    det.class_names = self.class_names
-                    results[start + offset] = det
+                    pos = start + offset
+                    results[active_indices[pos]] = self._finalize_detection(
+                        det,
+                        metas[offset],
+                        active_offsets[pos],
+                        active_quality[pos],
+                        eff_conf,
+                        is_per_class_conf,
+                        default_scalar_conf,
+                        eff_classes,
+                        eff_exclude,
+                    )
             return results  # type: ignore[return-value]
 
         # Variable-shape path: preprocess individually, group by output tensor shape, preserve order
-        items = [self._pre(im, self.device) for im in imgs]
+        items = [self._pre(im, self.device) for im in active_imgs]
         groups: dict[tuple, list[int]] = {}
-        for idx, (x, _) in enumerate(items):
-            groups.setdefault(_shape_key(x, idx), []).append(idx)
+        for pos, (x, _) in enumerate(items):
+            groups.setdefault(_shape_key(x, pos), []).append(pos)
 
-        for indices in groups.values():
-            for start in range(0, len(indices), batch_size):
-                chunk_idx = indices[start : start + batch_size]
-                xs = [items[i][0] for i in chunk_idx]
-                metas = [items[i][1] for i in chunk_idx]
+        for positions in groups.values():
+            for start in range(0, len(positions), batch_size):
+                chunk_pos = positions[start : start + batch_size]
+                xs = [items[pos][0] for pos in chunk_pos]
+                metas = [items[pos][1] for pos in chunk_pos]
                 batch = xs[0] if len(xs) == 1 else _concat_batch(xs)
                 raw = self._model(batch)
-                dets = self._post.post_batch(raw, metas, conf, iou)
-                for i, det in zip(chunk_idx, dets):
-                    det.class_names = self.class_names
-                    results[i] = det
+                dets = self._post.post_batch(raw, metas, post_conf, iou)
+                for pos, meta, det in zip(chunk_pos, metas, dets):
+                    results[active_indices[pos]] = self._finalize_detection(
+                        det,
+                        meta,
+                        active_offsets[pos],
+                        active_quality[pos],
+                        eff_conf,
+                        is_per_class_conf,
+                        default_scalar_conf,
+                        eff_classes,
+                        eff_exclude,
+                    )
         return results  # type: ignore[return-value]
 
 

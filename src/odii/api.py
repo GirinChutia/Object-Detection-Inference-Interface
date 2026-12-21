@@ -11,6 +11,11 @@ def load(
     class_names=None,
     dtype: str | None = None,
     fixed_size: bool | None = None,
+    pre_hooks=None,
+    quality_gate=None,
+    classes=None,
+    exclude_classes=None,
+    post_filters=None,
     **kwargs,
 ):
     """Build a Pipeline for a registered model."""
@@ -19,12 +24,23 @@ def load(
         kwargs["dtype"] = dtype
     if fixed_size is not None:
         kwargs["fixed_size"] = fixed_size
-    return entry.factory(
+    pipeline = entry.factory(
         weights=weights,
         device=device,
         class_names=class_names,
         **kwargs,
     )
+    if pre_hooks is not None:
+        pipeline.pre_hooks = pre_hooks
+    if quality_gate is not None:
+        pipeline.quality_gate = quality_gate
+    if classes is not None:
+        pipeline.classes = list(classes)
+    if exclude_classes is not None:
+        pipeline.exclude_classes = list(exclude_classes)
+    if post_filters is not None:
+        pipeline.post_filters = tuple(post_filters)
+    return pipeline
 
 
 def list_models() -> list[dict]:

@@ -4,9 +4,9 @@ import sys
 
 import numpy as np
 
-from .._kernels import batched_nms, nms
 from ..detections import Detections
 from ..stages import Postprocessor, PreprocessMeta
+from .fusion import _VALID_MERGERS, merge_boxes
 
 
 class YoloNMS(Postprocessor):
@@ -19,8 +19,12 @@ class YoloNMS(Postprocessor):
 
     input_format = "yolo_xywh_obj_cls"
 
-    def __init__(self, agnostic: bool = False, round_boxes: bool = False):
-        self.agnostic, self.round_boxes = agnostic, round_boxes
+    def __init__(self, agnostic: bool = False, round_boxes: bool = False, merger: str = "nms"):
+        if merger not in _VALID_MERGERS:
+            raise ValueError(
+                f"Unknown merger {merger!r}. Expected one of {_VALID_MERGERS}."
+            )
+        self.agnostic, self.round_boxes, self.merger = agnostic, round_boxes, merger
 
     def _post_single(self, pred, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
         if pred.shape[0] == 0:
@@ -51,7 +55,14 @@ class YoloNMS(Postprocessor):
 
         xy, wh = pred_np[:, :2], pred_np[:, 2:4]
         boxes = np.concatenate([xy - wh * 0.5, xy + wh * 0.5], axis=1)
-        idx = nms(boxes, scores_np, iou) if self.agnostic else batched_nms(boxes, scores_np, cls_np, iou)
+        idx, final_scores = merge_boxes(
+            boxes,
+            scores_np,
+            cls_np,
+            iou_threshold=iou,
+            method=self.merger,
+            agnostic=self.agnostic,
+        )
         b = boxes[idx].astype(np.float32, copy=True)
         b[:, [0, 2]] = (b[:, [0, 2]] - meta.pad[0]) / meta.ratio[0]
         b[:, [1, 3]] = (b[:, [1, 3]] - meta.pad[1]) / meta.ratio[1]
@@ -60,7 +71,7 @@ class YoloNMS(Postprocessor):
         b[:, [1, 3]] = b[:, [1, 3]].clip(0, h)
         if self.round_boxes:
             b = np.round(b)
-        return Detections(b, scores_np[idx].astype(np.float32, copy=False), cls_np[idx])
+        return Detections(b, final_scores.astype(np.float32, copy=False), cls_np[idx])
 
     def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
         batch = raw[0] if isinstance(raw, (tuple, list)) else raw
