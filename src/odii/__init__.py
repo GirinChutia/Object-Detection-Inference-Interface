@@ -8,6 +8,7 @@ _LAZY = {
     "Detections": "detections",
     "set_num_threads": "device",
     "diff": "eval.diff",
+    "export": "runtime.export",
     "tiled": "enhancers.tiled",
     "tta": "enhancers.tta",
     "ensemble": "enhancers.ensemble",

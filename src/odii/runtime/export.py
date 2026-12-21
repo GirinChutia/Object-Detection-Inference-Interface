@@ -1,0 +1,181 @@
+"""Self-contained ODII ONNX bundle export with zero-drift checks."""
+
+from __future__ import annotations
+
+import copy
+import warnings
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from ..eval.diff import diff
+from ..models.yolov6 import Yolov6Preprocessor
+from ..models.yolov7 import Yolov7Preprocessor
+from ..pipeline import Pipeline
+from ..weights import file_sha256
+from .bundle import load_bundle, serialize_pipeline_manifest, write_manifest
+
+
+def _clone_fixed_size_pre(pre: Any) -> Any:
+    if isinstance(pre, Yolov6Preprocessor):
+        return Yolov6Preprocessor(size=pre.size, stride=pre.stride, fixed_size=True)
+    if isinstance(pre, Yolov7Preprocessor):
+        return Yolov7Preprocessor(size=pre.size, stride=pre.stride, fixed_size=True)
+    cloned = copy.copy(pre)
+    cloned.fixed_size = True
+    return cloned
+
+
+def _input_hw(pre: Any) -> tuple[int, int]:
+    if hasattr(pre, "height") and hasattr(pre, "width"):
+        return int(pre.height), int(pre.width)
+    size = getattr(pre, "size", 640)
+    if isinstance(size, (tuple, list)):
+        return int(size[0]), int(size[1])
+    s = int(size)
+    return s, s
+
+
+def _default_verify_images(pre: Any) -> list[np.ndarray]:
+    h, w = _input_hw(pre)
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8)
+    return [img]
+
+
+def _default_onnx_export(
+    pipeline: Pipeline,
+    onnx_path: Path,
+    *,
+    opset: int,
+    dynamic_batch: bool,
+    half: bool,
+) -> None:
+    if not getattr(pipeline.model, "is_torch", False):
+        raise ValueError(
+            "odii.export() requires a PyTorch-backed pipeline to export model.onnx."
+        )
+    try:
+        import onnx  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            "odii.export() requires onnx; install with `pip install odii[export]`"
+        ) from exc
+
+    import torch
+    from torch import nn
+
+    class _UnwrapOutput(nn.Module):
+        def __init__(self, inner: nn.Module) -> None:
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, x):
+            out = self.inner(x)
+            if isinstance(out, (tuple, list)):
+                return out[0]
+            return out
+
+    inner = pipeline.model.module
+    if inner is None:
+        raise ValueError("odii.export() requires pipeline.model.module to be set.")
+
+    wrapped = _UnwrapOutput(copy.deepcopy(inner).cpu().eval())
+    dtype = torch.float16 if half else torch.float32
+    if half:
+        wrapped = wrapped.half()
+
+    h, w = _input_hw(pipeline.pre)
+    dummy = torch.zeros((1, 3, h, w), dtype=dtype)
+    dynamic_axes = {"images": {0: "batch"}, "output": {0: "batch"}} if dynamic_batch else None
+
+    torch.onnx.export(
+        wrapped,
+        dummy,
+        str(onnx_path),
+        opset_version=opset,
+        input_names=["images"],
+        output_names=["output"],
+        dynamic_axes=dynamic_axes,
+    )
+
+
+def export(
+    pipeline: Pipeline,
+    out_dir: str | Path,
+    *,
+    opset: int = 17,
+    dynamic_batch: bool = True,
+    half: bool = False,
+    verify: bool = True,
+    force_fixed_size: bool = False,
+    allow_partial: bool = False,
+    verify_images: Sequence[Any] | None = None,
+    model_name: str | None = None,
+    _onnx_exporter: Callable[..., Any] | None = None,
+    _verify_session: Any = None,
+) -> Path:
+    """Export a PyTorch ODII :class:`Pipeline` to a self-contained ONNX bundle directory."""
+    if getattr(pipeline.pre, "fixed_size", True) is False:
+        if not force_fixed_size:
+            raise ValueError(
+                "Cannot export a variable-size (fixed_size=False) pipeline without drift risk. "
+                "Reload with fixed_size=True to validate first, or pass force_fixed_size=True."
+            )
+        warnings.warn(
+            "Forcing fixed_size=True for ONNX export; results may differ slightly "
+            "from variable-size (fixed_size=False) inference.",
+            UserWarning,
+            stacklevel=2,
+        )
+        export_pipe = copy.copy(pipeline)
+        export_pipe._pre = _clone_fixed_size_pre(pipeline.pre)
+    else:
+        export_pipe = pipeline
+
+    # Fail fast before writing files or running ONNX export.
+    manifest = serialize_pipeline_manifest(
+        export_pipe,
+        model_name=model_name,
+        onnx_filename="model.onnx",
+        source_weights_sha256=getattr(pipeline, "weights_sha256", None),
+        allow_partial=allow_partial,
+    )
+
+    target_dir = Path(out_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    onnx_path = target_dir / "model.onnx"
+
+    if _onnx_exporter is not None:
+        _onnx_exporter(
+            export_pipe,
+            onnx_path,
+            opset=opset,
+            dynamic_batch=dynamic_batch,
+            half=half,
+        )
+    else:
+        _default_onnx_export(
+            export_pipe,
+            onnx_path,
+            opset=opset,
+            dynamic_batch=dynamic_batch,
+            half=half,
+        )
+
+    manifest["onnx_sha256"] = file_sha256(onnx_path)
+    write_manifest(manifest, target_dir)
+
+    if verify:
+        onnx_pipe = load_bundle(target_dir, _session=_verify_session)
+        imgs = (
+            list(verify_images)
+            if verify_images is not None
+            else _default_verify_images(export_pipe.pre)
+        )
+        report = diff(export_pipe, onnx_pipe, imgs)
+        report.assert_no_regression()
+
+    return target_dir
