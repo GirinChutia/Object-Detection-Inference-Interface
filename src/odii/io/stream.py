@@ -117,7 +117,7 @@ def _iter_video_capture(
             if not cap.isOpened():
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     break
-                delay = reconnect_delay * (2**attempt)
+                delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1
                 if stop_event.wait(delay):
                     break
@@ -129,7 +129,7 @@ def _iter_video_capture(
             if not ok or frame is None:
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     break
-                delay = reconnect_delay * (2**attempt)
+                delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1
                 if stop_event.wait(delay):
                     break
@@ -424,7 +424,7 @@ def _stream_queued(
             try:
                 item = q.get(timeout=0.1)
             except queue.Empty:
-                if not thread.is_alive():
+                if not thread.is_alive() and q.empty():
                     break
                 continue
 
