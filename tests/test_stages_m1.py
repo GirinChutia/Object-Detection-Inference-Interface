@@ -130,3 +130,33 @@ def test_detector_protocol_runtime_checkable():
 
     assert isinstance(_GoodDetector(), Detector)
     assert not isinstance(_NotDetector(), Detector)
+
+
+def test_post_batch_slices_list_and_tuple_multi_outputs():
+    seen = []
+
+    class _MultiOutPost(Postprocessor):
+        def __call__(self, raw, meta, conf, iou):
+            seen.append(raw)
+            return Detections.empty()
+
+    metas = [PreprocessMeta((10, 10), (10, 10)), PreprocessMeta((12, 12), (12, 12))]
+    a = np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32)
+    b = np.array([[10.0], [20.0]], dtype=np.float32)
+
+    dets_list = _MultiOutPost().post_batch([a, b], metas, 0.5, 0.45)
+    assert len(dets_list) == 2
+    assert isinstance(seen[0], list) and len(seen[0]) == 2
+    np.testing.assert_array_equal(seen[0][0], a[0:1])
+    np.testing.assert_array_equal(seen[0][1], b[0:1])
+    np.testing.assert_array_equal(seen[1][0], a[1:2])
+    np.testing.assert_array_equal(seen[1][1], b[1:2])
+
+    seen.clear()
+    dets_tuple = _MultiOutPost().post_batch((a, b), metas, 0.5, 0.45)
+    assert len(dets_tuple) == 2
+    assert isinstance(seen[0], tuple) and len(seen[0]) == 2
+    np.testing.assert_array_equal(seen[0][0], a[0:1])
+    np.testing.assert_array_equal(seen[0][1], b[0:1])
+    np.testing.assert_array_equal(seen[1][0], a[1:2])
+    np.testing.assert_array_equal(seen[1][1], b[1:2])

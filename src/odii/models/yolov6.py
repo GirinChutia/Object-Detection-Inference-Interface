@@ -22,14 +22,14 @@ _MAX_NMS = 30000
 
 def _letterbox_params(h: int, w: int, new_shape: tuple[int, int], stride: int, auto: bool):
     r = min(new_shape[0] / h, new_shape[1] / w)
-    nw, nh = int(round(w * r)), int(round(h * r))
+    nw, nh = round(w * r), round(h * r)
     dw, dh = new_shape[1] - nw, new_shape[0] - nh
     if auto:
         dw, dh = np.mod(dw, stride), np.mod(dh, stride)
     dw /= 2
     dh /= 2
-    top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
-    left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
+    top, bottom = round(dh - 0.1), round(dh + 0.1)
+    left, right = round(dw - 0.1), round(dw + 0.1)
     return r, (nw, nh), (dw, dh), (top, bottom, left, right)
 
 

@@ -128,3 +128,30 @@ def test_api_load_forwards_dtype_and_fixed_size():
         assert captured == {"dtype": "fp16", "fixed_size": True}
     finally:
         registry.unregister("test-m1-load")
+
+
+def test_api_load_minimal_factory_without_dtype_or_kwargs():
+    def _minimal_factory(weights=None, device="auto", class_names=None):
+        return (weights, device, class_names)
+
+    odii.register("test-m1-minimal", _minimal_factory, family="test")
+    try:
+        assert odii.load("test-m1-minimal", weights="w.pt", device="cpu") == ("w.pt", "cpu", None)
+    finally:
+        registry.unregister("test-m1-minimal")
+
+
+def test_pipeline_model_setter_rolls_back_on_to_error():
+    orig_model = ModelStage(_CountingBatchModel(), output_format="yolo_xywh_obj_cls")
+    p = Pipeline(Letterbox(640), orig_model, YoloNMS(), device="cpu")
+
+    class _FailingStage(ModelStage):
+        output_format = "yolo_xywh_obj_cls"
+
+        def to(self, device):
+            raise ValueError("unsupported dtype")
+
+    with pytest.raises(ValueError, match="unsupported dtype"):
+        p.model = _FailingStage()
+
+    assert p.model is orig_model

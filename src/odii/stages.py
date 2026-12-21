@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import sys
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
@@ -151,6 +151,14 @@ class ModelStage:
             return self.module(x)
 
 
+def _slice_batch_item(raw, i: int):
+    if isinstance(raw, list):
+        return [_slice_batch_item(item, i) for item in raw]
+    if isinstance(raw, tuple):
+        return tuple(_slice_batch_item(item, i) for item in raw)
+    return raw[i : i + 1]
+
+
 class Postprocessor:
     input_format: str | None = None
 
@@ -158,9 +166,7 @@ class Postprocessor:
         raise NotImplementedError
 
     def post_batch(self, raw, metas: list[PreprocessMeta], conf: float, iou: float) -> list[Detections]:
-        if isinstance(raw, list):
-            return [self(r, meta, conf, iou) for r, meta in zip(raw, metas)]
-        return [self(raw[i:i + 1], meta, conf, iou) for i, meta in enumerate(metas)]
+        return [self(_slice_batch_item(raw, i), meta, conf, iou) for i, meta in enumerate(metas)]
 
 
 def check_compatible(upstream: str | None, downstream: str | None, up_name: str, down_name: str):

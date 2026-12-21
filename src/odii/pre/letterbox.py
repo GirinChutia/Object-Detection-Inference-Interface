@@ -10,6 +10,7 @@ class Letterbox(Preprocessor):
     """Aspect-preserving resize + centred pad. BGR -> RGB float 0-1 NCHW array."""
 
     output_format = "rgb_float01_nchw"
+    fixed_size = True
 
     def __init__(self, size: int = 640, stride: int = 32, pad_value: int = 114):
         self.size, self.stride, self.pad_value = size, stride, pad_value

@@ -107,7 +107,11 @@ class Pipeline:
                 from .device import resolve_device
 
                 self.device = resolve_device("auto")
-            self._model.to(self.device)
+            try:
+                self._model.to(self.device)
+            except Exception:
+                self._model = old
+                raise
 
     @post.setter
     def post(self, v):
