@@ -137,3 +137,23 @@ class Detections:
         if zones is not None:
             out = ZoneFilter(polygons=zones, mode=zone_mode)(out)
         return out
+
+    def uncertain(
+        self,
+        low: float = 0.25,
+        high: float = 0.60,
+        max_disagreement: float | None = None,
+    ) -> Detections:
+        """Select detections in ``[low, high)`` confidence or above ``max_disagreement``."""
+        if not (0.0 <= low <= high <= 1.0):
+            raise ValueError(
+                f"Expected 0.0 <= low <= high <= 1.0, got low={low!r}, high={high!r}"
+            )
+        if max_disagreement is not None and not (0.0 <= max_disagreement <= 1.0):
+            raise ValueError(
+                f"Expected 0.0 <= max_disagreement <= 1.0, got {max_disagreement!r}"
+            )
+        mask = (self.scores >= low) & (self.scores < high)
+        if max_disagreement is not None and self.disagreement is not None:
+            mask = mask | (self.disagreement > max_disagreement)
+        return self[mask]
