@@ -193,6 +193,8 @@ class Detections:
             x1, y1, x2, y2 = float(box[0]), float(box[1]), float(box[2]), float(box[3])
             bw = x2 - x1
             bh = y2 - y1
+            if bw <= 0.0 or bh <= 0.0:
+                continue
 
             if is_fractional:
                 pad_x = bw * pad

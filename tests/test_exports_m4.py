@@ -57,6 +57,16 @@ def test_crops_fractional_pad_copy_and_edge_cases():
     kept = out_of_bounds.crops(img)
     assert len(kept) == 1 and kept[0].shape == (10, 10, 3)
 
+    # In-bounds zero-area boxes (even with fractional coords or pad > 0) are skipped
+    zero_area = Detections(
+        [[10.2, 20.5, 10.2, 20.5], [10, 20, 10, 60], [10, 10, 20, 20]],
+        [0.9, 0.8, 0.7],
+        [0, 0, 0],
+        ["car"],
+    )
+    assert len(zero_area.crops(img)) == 1
+    assert len(zero_area.crops(img, pad=5)) == 1
+
     # Negative pad or bool pad rejected
     with pytest.raises(ValueError):
         d.crops(img, pad=-1)
