@@ -98,6 +98,94 @@ def _merge_quality_meta(passes: list[Detections]):
     return first
 
 
+def _drop_cut_fragments(
+    passes: list[Detections],
+    rects: list[tuple[float, float, float, float]],
+    img_hw: tuple[int, int],
+    tile_hw: tuple[int, int],
+    names: list[str],
+    eff_conf: float | dict,
+    default_scalar_conf: float,
+) -> list[Detections]:
+    """Drop boxes cut by an interior tile border when another pass sees the whole object.
+
+    ``rects[i]`` is the image rectangle ``(x1, y1, x2, y2)`` seen by ``passes[i]``.
+    All drop decisions use the original boxes.
+    """
+    counts = [len(d) for d in passes]
+    total = sum(counts)
+    if total == 0:
+        return passes
+    h, w = img_hw
+    tol_y = max(2.0, 0.005 * tile_hw[0])
+    tol_x = max(2.0, 0.005 * tile_hw[1])
+
+    boxes = np.concatenate([d.xyxy for d in passes]).astype(np.float64)
+    scores = np.concatenate([d.scores for d in passes])
+    cls = np.concatenate([d.class_ids for d in passes])
+    pid = np.repeat(np.arange(len(passes)), counts)
+    rect = np.asarray(rects, dtype=np.float64)[pid]
+    x1, y1, x2, y2 = boxes.T
+    rx1, ry1, rx2, ry2 = rect.T
+
+    # Sides in order: left, top, right, bottom. Only interior tile sides can cut.
+    cut = np.stack(
+        [
+            (rx1 > 0) & (x1 <= rx1 + tol_x),
+            (ry1 > 0) & (y1 <= ry1 + tol_y),
+            (rx2 < w) & (x2 >= rx2 - tol_x),
+            (ry2 < h) & (y2 >= ry2 - tol_y),
+        ],
+        axis=1,
+    )
+    is_cut = cut.any(axis=1)
+    area = (x2 - x1) * (y2 - y1)
+
+    _, per_id, fallback = resolve_per_class_conf(eff_conf, names, default=default_scalar_conf)
+    if per_id is None:
+        thresholds = np.full(total, fallback, dtype=np.float32)
+    else:
+        thresholds = np.array(
+            [per_id.get(int(c), fallback) for c in cls], dtype=np.float32
+        )
+    survives = scores >= thresholds
+
+    ci = np.flatnonzero(is_cut & (area > 0))
+    ui = np.flatnonzero(~is_cut & survives)
+    if len(ci) == 0 or len(ui) == 0:
+        return passes
+
+    c, u = boxes[ci], boxes[ui]
+    ix2 = np.minimum(c[:, None, 2], u[None, :, 2])
+    ix1 = np.maximum(c[:, None, 0], u[None, :, 0])
+    iy2 = np.minimum(c[:, None, 3], u[None, :, 3])
+    iy1 = np.maximum(c[:, None, 1], u[None, :, 1])
+    inter = np.clip(ix2 - ix1, 0.0, None) * np.clip(iy2 - iy1, 0.0, None)
+    ok = inter > 0.5 * area[ci][:, None]
+    ok &= cls[ci][:, None] == cls[ui][None, :]
+    ok &= pid[ci][:, None] != pid[ui][None, :]
+    # u must extend strictly past every cut side of c, measured at c's tile border.
+    cut_c = cut[ci]
+    rect_c = rect[ci]
+    ok &= ~cut_c[:, 0:1] | (u[None, :, 0] < rect_c[:, 0:1])
+    ok &= ~cut_c[:, 1:2] | (u[None, :, 1] < rect_c[:, 1:2])
+    ok &= ~cut_c[:, 2:3] | (u[None, :, 2] > rect_c[:, 2:3])
+    ok &= ~cut_c[:, 3:4] | (u[None, :, 3] > rect_c[:, 3:4])
+
+    keep = np.ones(total, dtype=bool)
+    keep[ci[ok.any(axis=1)]] = False
+    if keep.all():
+        return passes
+
+    out: list[Detections] = []
+    offset = 0
+    for d, n in zip(passes, counts):
+        mask = keep[offset : offset + n]
+        out.append(d if mask.all() else d[mask])
+        offset += n
+    return out
+
+
 def _translate_and_clip(
     det: Detections, ox: int, oy: int, width: int, height: int
 ) -> Detections:
@@ -110,7 +198,11 @@ def _translate_and_clip(
 
 
 class TiledPipeline:
-    """Wrap a detector or ``Pipeline`` to run batched tiled / sliced inference."""
+    """Wrap a detector or ``Pipeline`` to run batched tiled / sliced inference.
+
+    With ``drop_cut_boxes`` on (the default), a tile box cut by an interior tile
+    border is dropped when another pass sees the whole object.
+    """
 
     def __init__(
         self,
@@ -121,6 +213,7 @@ class TiledPipeline:
         merge: str = "wbf",
         inner_conf: float | None = None,
         batch_size: int = 8,
+        drop_cut_boxes: bool = True,
     ) -> None:
         self.tile_size = _normalize_tile_size(tile_size)
         if isinstance(overlap, bool) or not isinstance(
@@ -151,6 +244,11 @@ class TiledPipeline:
         self.full_image = bool(full_image)
         self.merge = merge
         self.batch_size = _validate_batch_size(batch_size)
+        if not isinstance(drop_cut_boxes, bool):
+            raise TypeError(
+                f"drop_cut_boxes must be a bool, got {type(drop_cut_boxes).__name__}"
+            )
+        self.drop_cut_boxes = drop_cut_boxes
         self._inner_supports_inner_conf = _supports_inner_conf(detector)
 
     @property
@@ -267,9 +365,14 @@ class TiledPipeline:
             for det, (ox, oy) in zip(tile_dets, origins)
         ]
 
+        rects = [
+            (float(ox), float(oy), float(min(ox + tile_w, w)), float(min(oy + tile_h, h)))
+            for ox, oy in origins
+        ]
         if self.full_image and len(tiles) > 1:
             full_det = detector(img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs)
             passes.append(_translate_and_clip(full_det, 0, 0, w, h))
+            rects.append((0.0, 0.0, float(w), float(h)))
 
         names = self.class_names
         if not names:
@@ -277,6 +380,11 @@ class TiledPipeline:
                 if d.class_names:
                     names = list(d.class_names)
                     break
+
+        if self.drop_cut_boxes and len(tiles) > 1:
+            passes = _drop_cut_fragments(
+                passes, rects, (h, w), self.tile_size, names, eff_conf, default_scalar_conf
+            )
 
         fused = self._fuse(passes, names, iou_threshold=eff_iou)
         if quality is None:

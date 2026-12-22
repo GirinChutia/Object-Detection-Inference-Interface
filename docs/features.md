@@ -69,6 +69,8 @@ tta = odii.tta(det, flips=("h",), scales=(1.0, 1.5))           # flips and input
 both = odii.ensemble([det, odii.load("yolox-s", weights="weights/yolox_s.pth")])
 ```
 
+When a tile border cuts through an object, `odii.tiled` drops the partial box if another pass sees the whole object. To keep every box, pass `drop_cut_boxes=False`. An object larger than the tile overlap can still come back in pieces if you also set `full_image=False`.
+
 If a pipeline has an ROI crop, a zone or size filter, or a custom hook, tiling and TTA apply all its hooks and filters once, to the whole image. To wrap an ensemble, give its members the same hooks and filters.
 
 Ensembles match classes by name. A model that doesn't know a class has no effect on that class's score.
