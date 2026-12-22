@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import colorsys
 import csv
 import io
 import math
@@ -9,6 +10,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+
+
+def _track_color(track_id: int) -> tuple[int, int, int]:
+    """Stable BGR colour per track ID; golden-ratio hue steps keep neighbouring IDs apart."""
+    hue = (track_id * 0.6180339887498949) % 1.0
+    r, g, b = colorsys.hsv_to_rgb(hue, 0.85, 0.9)
+    return int(b * 255), int(g * 255), int(r * 255)
 
 
 @dataclass
@@ -20,6 +28,7 @@ class Detections:
     disagreement: np.ndarray | None = None
     near_misses: Detections | None = None
     meta: dict[str, Any] = field(default_factory=dict)
+    track_ids: np.ndarray | None = None  # one int64 per box, set by a tracker
 
     def __post_init__(self):
         self.xyxy = np.asarray(self.xyxy, dtype=np.float32).reshape(-1, 4)
@@ -37,6 +46,10 @@ class Detections:
                 raise ValueError(
                     f"disagreement ({len(self.disagreement)}) must match xyxy ({n}) length"
                 )
+        if self.track_ids is not None:
+            self.track_ids = np.asarray(self.track_ids).astype(np.int64).reshape(-1)
+            if len(self.track_ids) != n:
+                raise ValueError(f"track_ids ({len(self.track_ids)}) must match xyxy ({n}) length")
         if self.meta is None:
             self.meta = {}
 
@@ -59,6 +72,7 @@ class Detections:
             self.class_names,
             disagreement=dis,
             meta=dict(self.meta),
+            track_ids=self.track_ids[idx] if self.track_ids is not None else None,
         )
 
     def labels(self) -> list[str]:
@@ -78,24 +92,37 @@ class Detections:
         }
         if self.disagreement is not None:
             out["disagreement"] = self.disagreement.tolist()
+        if self.track_ids is not None:
+            out["track_ids"] = self.track_ids.tolist()
         if self.meta:
             out["meta"] = dict(self.meta)
         return out
 
     def plot(self, image: np.ndarray) -> np.ndarray:
-        """Return a copy of a BGR image with boxes and labels drawn."""
+        """Return a copy of a BGR image with boxes and labels drawn.
+
+        With ``track_ids`` set, labels start with ``#<id>`` and each ID has its own colour.
+        """
         import cv2
 
         out = np.ascontiguousarray(image).copy()
         font = cv2.FONT_HERSHEY_SIMPLEX
-        for box, score, cid in zip(self.xyxy, self.scores, self.class_ids):
+        for i, (box, score, cid) in enumerate(zip(self.xyxy, self.scores, self.class_ids)):
             x1, y1, x2, y2 = (max(0, int(v)) for v in box)
             label = f"{self._name(int(cid))}: {float(score):.2f}"
-            cv2.rectangle(out, (x1, y1), (x2, y2), (0, 0, 255), 2)
+            color, fill, ink = (0, 0, 255), (255, 255, 255), (0, 0, 255)
+            if self.track_ids is not None:
+                tid = int(self.track_ids[i])
+                label = f"#{tid} {label}"
+                color = fill = _track_color(tid)
+                b, g, r = color
+                light = 0.299 * r + 0.587 * g + 0.114 * b > 128
+                ink = (0, 0, 0) if light else (255, 255, 255)
+            cv2.rectangle(out, (x1, y1), (x2, y2), color, 2)
             (tw, th), _ = cv2.getTextSize(label, font, 0.6, 1)
             base = y1 - 10 if y1 - 10 - th >= 0 else y1 + th + 10  # keep the label on-image
-            cv2.rectangle(out, (x1, base - th - 2), (x1 + tw, base + 3), (255, 255, 255), -1)
-            cv2.putText(out, label, (x1, base), font, 0.6, (0, 0, 255), 1)
+            cv2.rectangle(out, (x1, base - th - 2), (x1 + tw, base + 3), fill, -1)
+            cv2.putText(out, label, (x1, base), font, 0.6, ink, 1)
         return out
 
     def save(self, image: np.ndarray, path: str) -> None:
@@ -109,7 +136,12 @@ class Detections:
             import supervision as sv
         except ImportError as e:
             raise ImportError("to_supervision() needs `pip install odii[supervision]`") from e
-        return sv.Detections(xyxy=self.xyxy, confidence=self.scores, class_id=self.class_ids)
+        return sv.Detections(
+            xyxy=self.xyxy,
+            confidence=self.scores,
+            class_id=self.class_ids,
+            tracker_id=self.track_ids,
+        )
 
     def filter(
         self,
@@ -287,16 +319,21 @@ class Detections:
                     "iscrowd": 0,
                 }
             )
+            if self.track_ids is not None:
+                annotations[-1]["track_id"] = int(self.track_ids[idx])
         return annotations
 
     def to_csv(self, include_header: bool = True) -> str:
         """Serialize detections to CSV text using ``csv.writer``."""
         buf = io.StringIO()
         writer = csv.writer(buf, lineterminator="\n")
+        tracked = self.track_ids is not None
         if include_header:
-            writer.writerow(["x1", "y1", "x2", "y2", "score", "class_id", "class_name"])
-        for box, score, cid in zip(self.xyxy, self.scores, self.class_ids):
+            header = ["x1", "y1", "x2", "y2", "score", "class_id", "class_name"]
+            writer.writerow(header + ["track_id"] if tracked else header)
+        for i, (box, score, cid) in enumerate(zip(self.xyxy, self.scores, self.class_ids)):
             x1, y1, x2, y2 = (float(v) for v in box)
             c = int(cid)
-            writer.writerow([x1, y1, x2, y2, float(score), c, self._name(c)])
+            row = [x1, y1, x2, y2, float(score), c, self._name(c)]
+            writer.writerow(row + [int(self.track_ids[i])] if tracked else row)
         return buf.getvalue()

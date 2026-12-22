@@ -43,7 +43,11 @@ def _device_types(detector: Any) -> set[str]:
 def _snapshot(det: Detections) -> Detections:
     """Copy the arrays so later in-place edits by the caller don't skew the comparison."""
     return Detections(
-        det.xyxy.copy(), det.scores.copy(), det.class_ids.copy(), list(det.class_names)
+        det.xyxy.copy(),
+        det.scores.copy(),
+        det.class_ids.copy(),
+        list(det.class_names),
+        track_ids=None if det.track_ids is None else det.track_ids.copy(),
     )
 
 
@@ -128,6 +132,12 @@ class ShadowPipeline:
         from ..io.stream import stream as _stream
 
         return _stream(self, source, **kwargs)
+
+    def track(self, source, **kwargs):
+        """Stream ``source`` through the primary, shadowing and tracking it."""
+        from ..tracking.run import track as _track
+
+        return _track(self, source, **kwargs)
 
     def __call__(self, image, conf=None, iou=None, batch_size: int = 8):
         call_kwargs: dict[str, Any] = {}

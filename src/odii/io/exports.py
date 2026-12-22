@@ -119,15 +119,24 @@ def export_csv(
     results: Sequence[ExportItem],
     out_path: str | Path,
 ) -> Path:
-    """Write batch detections to a single CSV file."""
+    """Write batch detections to a single CSV file.
+
+    A ``track_id`` column is added when any item has track IDs; it is blank for the others.
+    """
     target = Path(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
+    items = list(results)
+    tracked = any(dets.track_ids is not None for _, _, dets in items)
     with target.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh, lineterminator="\n")
-        writer.writerow(["source", "x1", "y1", "x2", "y2", "score", "class_id", "class_name"])
-        for source_name, _image_shape, dets in results:
-            for box, score, cid in zip(dets.xyxy, dets.scores, dets.class_ids):
+        header = ["source", "x1", "y1", "x2", "y2", "score", "class_id", "class_name"]
+        writer.writerow(header + ["track_id"] if tracked else header)
+        for source_name, _image_shape, dets in items:
+            for i, (box, score, cid) in enumerate(zip(dets.xyxy, dets.scores, dets.class_ids)):
                 x1, y1, x2, y2 = (float(v) for v in box)
                 c = int(cid)
-                writer.writerow([str(source_name), x1, y1, x2, y2, float(score), c, dets._name(c)])
+                row = [str(source_name), x1, y1, x2, y2, float(score), c, dets._name(c)]
+                if tracked:
+                    row.append("" if dets.track_ids is None else int(dets.track_ids[i]))
+                writer.writerow(row)
     return target

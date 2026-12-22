@@ -23,7 +23,7 @@ from odii.detections import Detections
 from odii.pipeline import _detector_has_windowing, _load_image
 
 _LIVE_PREFIXES = ("rtsp://", "http://", "https://")
-_VIDEO_EXTS = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"})
+_VIDEO_EXTS = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v", ".ogv"})
 _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"})
 _GLOB_CHARS = ("*", "?", "[")
 
@@ -42,7 +42,13 @@ class _ErrorItem:
 
 @dataclass
 class FrameResult:
-    """Result yielded for each processed frame from :func:`stream`."""
+    """Result yielded for each processed frame from :func:`stream`.
+
+    ``timestamp`` is in seconds and strictly increasing within a stream. For video files and
+    finite HTTP videos it is the time within the video; for live sources (camera index, RTSP,
+    live HTTP) it is ``time.monotonic()`` when the reader thread received the frame. It is
+    ``None`` for images, folders, globs and sequences.
+    """
 
     index: int
     source: str
@@ -51,6 +57,11 @@ class FrameResult:
     latency_ms: float
     quality: dict[str, Any] | None = None
     triage_state: str | None = None
+    timestamp: float | None = None
+
+
+#: one decoded frame as read from a source: (source label, image, timestamp)
+_Frame = tuple[str, np.ndarray, float | None]
 
 
 def _is_int(value: Any) -> bool:
@@ -118,6 +129,28 @@ def _is_finite_http(source: Any, cap: Any) -> bool:
     return math.isfinite(count) and count > 0
 
 
+def _video_timestamp(cap: Any, previous: float | None) -> float:
+    """Time of the frame just read, falling back to ``previous + 1/fps``.
+
+    Backends report position unreliably, so a value that is missing or does not move
+    forward is replaced.
+    """
+    import cv2
+
+    pos = cap.get(cv2.CAP_PROP_POS_MSEC)
+    seconds = pos / 1000.0 if pos is not None else math.nan
+    # 0.1 ms margin: a value equal to the previous one up to rounding has not moved
+    floor = -math.inf if previous is None else previous + 1e-4
+    if math.isfinite(seconds) and seconds >= 0.0 and seconds > floor:
+        return seconds
+    if previous is None:
+        return 0.0
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    if fps is None or not math.isfinite(fps) or fps <= 0:
+        fps = 30.0
+    return previous + 1.0 / fps
+
+
 def _iter_video_capture(
     source: Any,
     *,
@@ -126,7 +159,7 @@ def _iter_video_capture(
     max_reconnects: int,
     reconnect_delay: float,
     stop_event: threading.Event,
-) -> Iterator[tuple[str, np.ndarray]]:
+) -> Iterator[_Frame]:
     import cv2
 
     src_label = str(source)
@@ -136,6 +169,8 @@ def _iter_video_capture(
     yielded = False
     frames_on_connection = 0
     connected_at = 0.0
+    timestamp: float | None = None
+    video_time = False
     try:
         if not is_live and not cap.isOpened():
             raise ValueError(f"Could not open video source: {source!r}")
@@ -155,6 +190,7 @@ def _iter_video_capture(
                 continue
 
             ok, frame = cap.read()
+            read_at = time.monotonic()
             if not ok or frame is None:
                 if finite and yielded:
                     break  # end of file; reconnecting would replay it
@@ -177,8 +213,16 @@ def _iter_video_capture(
                 or time.monotonic() - connected_at >= _STABLE_SECONDS
             ):
                 attempt = 0
+            if not yielded:
+                video_time = finite or not is_live  # fixed, so the clock never switches
+            if video_time:
+                timestamp = _video_timestamp(cap, timestamp)
+            elif timestamp is None or read_at > timestamp:
+                timestamp = read_at
+            else:
+                timestamp += 1e-6  # coarse clocks can repeat a value
             yielded = True
-            yield src_label, frame
+            yield src_label, frame, timestamp
     finally:
         cap.release()
 
@@ -192,7 +236,7 @@ def _iter_source(
     max_reconnects: int,
     reconnect_delay: float,
     stop_event: threading.Event,
-) -> Iterator[tuple[str, np.ndarray]]:
+) -> Iterator[_Frame]:
     if kind == "live":
         yield from _iter_video_capture(
             source,
@@ -209,7 +253,7 @@ def _iter_source(
         for p in paths:
             if stop_event.is_set():
                 return
-            yield p, _load_image(p, has_windowing=has_windowing)
+            yield p, _load_image(p, has_windowing=has_windowing), None
         return
 
     if kind == "path":
@@ -223,7 +267,7 @@ def _iter_source(
             for child in img_paths:
                 if stop_event.is_set():
                     return
-                yield str(child), _load_image(child, has_windowing=has_windowing)
+                yield str(child), _load_image(child, has_windowing=has_windowing), None
             return
         if p.is_file():
             if p.suffix.lower() in _VIDEO_EXTS:
@@ -236,7 +280,7 @@ def _iter_source(
                     stop_event=stop_event,
                 )
             else:
-                yield str(p), _load_image(p, has_windowing=has_windowing)
+                yield str(p), _load_image(p, has_windowing=has_windowing), None
             return
         raise FileNotFoundError(f"Stream source not found: {source!r}")
 
@@ -245,9 +289,9 @@ def _iter_source(
         if stop_event.is_set():
             return
         if isinstance(item, np.ndarray):
-            yield f"frame_{idx}", _load_image(item, has_windowing=has_windowing)
+            yield f"frame_{idx}", _load_image(item, has_windowing=has_windowing), None
         else:
-            yield str(item), _load_image(item, has_windowing=has_windowing)
+            yield str(item), _load_image(item, has_windowing=has_windowing), None
 
 
 def _quality_from_det(det: Detections) -> dict[str, Any] | None:
@@ -265,6 +309,7 @@ def _run_triage(
     img: np.ndarray,
     iou: float | None,
     run_id: str,
+    timestamp: float | None,
 ) -> FrameResult:
     t0 = time.perf_counter()
     res = triage_gate.evaluate(detector, img, iou=iou, frame_id=f"{run_id}_frame_{idx:06d}")
@@ -277,6 +322,7 @@ def _run_triage(
         latency_ms=latency_ms,
         quality=_quality_from_det(res.detections),
         triage_state=res.state,
+        timestamp=timestamp,
     )
 
 
@@ -286,6 +332,7 @@ def _run_single(
     src: str,
     img: np.ndarray,
     call_kwargs: dict[str, Any],
+    timestamp: float | None,
 ) -> FrameResult:
     t0 = time.perf_counter()
     det = detector(img, **call_kwargs)
@@ -298,12 +345,13 @@ def _run_single(
         latency_ms=latency_ms,
         quality=_quality_from_det(det),
         triage_state=None,
+        timestamp=timestamp,
     )
 
 
 def _run_batch(
     detector: Any,
-    batch: list[tuple[int, str, np.ndarray]],
+    batch: list[tuple[int, str, np.ndarray, float | None]],
     batch_size: int,
     call_kwargs: dict[str, Any],
 ) -> list[FrameResult]:
@@ -320,8 +368,9 @@ def _run_batch(
             latency_ms=per_frame_ms,
             quality=_quality_from_det(det),
             triage_state=None,
+            timestamp=ts,
         )
-        for (idx, src, img), det in zip(batch, dets)
+        for (idx, src, img, ts), det in zip(batch, dets)
     ]
 
 
@@ -341,7 +390,7 @@ def _stream_drop_frames(
 ) -> Iterator[FrameResult]:
     stop_event = threading.Event()
     cond = threading.Condition()
-    latest_item: tuple[int, str, np.ndarray] | None = None
+    latest_item: tuple[int, str, np.ndarray, float | None] | None = None
     has_item = False
     done = False
     error: BaseException | None = None
@@ -349,7 +398,7 @@ def _stream_drop_frames(
     def _producer() -> None:
         nonlocal latest_item, has_item, done, error
         try:
-            for idx, (src, img) in enumerate(
+            for idx, (src, img, ts) in enumerate(
                 _iter_source(
                     source,
                     kind,
@@ -363,7 +412,7 @@ def _stream_drop_frames(
                 if stop_event.is_set():
                     break
                 with cond:
-                    latest_item = (idx, src, img)
+                    latest_item = (idx, src, img, ts)
                     has_item = True
                     cond.notify_all()
                 if max_frames is not None and idx + 1 >= max_frames:
@@ -387,7 +436,7 @@ def _stream_drop_frames(
                     cond.wait(timeout=0.1)
                 if has_item:
                     assert latest_item is not None
-                    idx, src, img = latest_item
+                    idx, src, img, ts = latest_item
                     latest_item = None
                     has_item = False
                 elif error is not None:
@@ -398,9 +447,9 @@ def _stream_drop_frames(
                     continue
 
             if triage_gate is not None:
-                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id)
+                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id, ts)
             else:
-                yield _run_single(detector, idx, src, img, call_kwargs)
+                yield _run_single(detector, idx, src, img, call_kwargs, ts)
     finally:
         stop_event.set()
         with cond:
@@ -438,7 +487,7 @@ def _stream_queued(
 
     def _producer() -> None:
         try:
-            for idx, (src, img) in enumerate(
+            for idx, (src, img, ts) in enumerate(
                 _iter_source(
                     source,
                     kind,
@@ -451,7 +500,7 @@ def _stream_queued(
             ):
                 if stop_event.is_set():
                     return
-                if not _put((idx, src, img)):
+                if not _put((idx, src, img, ts)):
                     return
                 if max_frames is not None and idx + 1 >= max_frames:
                     break
@@ -466,7 +515,7 @@ def _stream_queued(
     thread = threading.Thread(target=_producer, name="odii-stream-reader", daemon=True)
     thread.start()
     use_batch = triage_gate is None and batch_size > 1
-    batch: list[tuple[int, str, np.ndarray]] = []
+    batch: list[tuple[int, str, np.ndarray, float | None]] = []
     try:
         while True:
             try:
@@ -488,16 +537,16 @@ def _stream_queued(
                     batch.clear()
                 raise item.exc
 
-            idx, src, img = item
+            idx, src, img, ts = item
             if triage_gate is not None:
-                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id)
+                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id, ts)
             elif use_batch:
-                batch.append((idx, src, img))
+                batch.append((idx, src, img, ts))
                 if len(batch) >= batch_size:
                     yield from _run_batch(detector, batch, batch_size, call_kwargs)
                     batch.clear()
             else:
-                yield _run_single(detector, idx, src, img, call_kwargs)
+                yield _run_single(detector, idx, src, img, call_kwargs, ts)
     finally:
         stop_event.set()
         thread.join(timeout=2.0)

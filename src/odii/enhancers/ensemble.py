@@ -158,6 +158,12 @@ class EnsemblePipeline:
 
         return _stream(self, source, **kwargs)
 
+    def track(self, source, **kwargs):
+        """Stream ``source`` through this ensemble pipeline and give each object an id."""
+        from odii.tracking.run import track as _track
+
+        return _track(self, source, **kwargs)
+
     def _resolve_params(
         self,
         conf: float | dict | None,

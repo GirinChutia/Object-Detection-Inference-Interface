@@ -374,3 +374,143 @@ def test_stream_literal_bracket_filename_not_glob(tmp_path):
     res = list(stream(det, str(p)))
     assert len(res) == 1
     assert res[0].source == str(p)
+
+
+def _write_video(path, frames=12, fps=30.0):
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), fps, (64, 64))
+    assert writer.isOpened()
+    for i in range(frames):
+        writer.write(np.full((64, 64, 3), i * 20, np.uint8))
+    writer.release()
+    return path
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"batch_size": 5}, {"triage_gate": QualityGate(accept_conf=0.7, review_conf=0.3)}])
+def test_video_file_timestamps_are_time_within_video(tmp_path, kwargs):
+    vid = _write_video(tmp_path / "clip.avi")
+    res = list(stream(_StubStreamDet(), vid, **kwargs))
+    assert [r.timestamp for r in res] == pytest.approx([i / 30 for i in range(12)], abs=1e-4)
+    # timestamps belong to their frames (frame i is filled with i * 20, within JPEG error)
+    assert [round(float(r.image.mean()) / 20) for r in res] == [round(r.timestamp * 30) for r in res]
+
+
+def test_video_file_timestamps_with_drop_frames_match_their_frames(tmp_path):
+    vid = _write_video(tmp_path / "clip.avi")
+    res = list(stream(_StubStreamDet(delay_s=0.02), vid, drop_frames=True))
+    assert res[-1].index == 11
+    for r in res:
+        assert r.timestamp == pytest.approx(r.index / 30, abs=1e-4)
+
+
+class _ScriptedCap:
+    """Fake capture: one frame per entry of ``positions``, reporting it as POS_MSEC."""
+
+    def __init__(self, positions, fps=25.0, delays=None):
+        self.positions = positions
+        self.fps = fps
+        self.delays = delays or [0.0] * len(positions)
+        self.n = 0
+        self.read_times: list[float] = []
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        if self.n >= len(self.positions):
+            return False, None
+        time.sleep(self.delays[self.n])
+        self.n += 1
+        self.read_times.append(time.monotonic())
+        return True, np.full((8, 8, 3), self.n, np.uint8)
+
+    def get(self, prop):
+        if prop == cv2.CAP_PROP_POS_MSEC:
+            return self.positions[self.n - 1]
+        if prop == cv2.CAP_PROP_FPS:
+            return self.fps
+        return 0.0
+
+    def release(self):
+        pass
+
+
+@pytest.mark.parametrize(
+    "positions, fps, expected",
+    [
+        ([0.0] * 4, 25.0, [0.0, 0.04, 0.08, 0.12]),  # backend never reports a position
+        ([float("nan"), float("inf"), None, -5.0], 25.0, [0.0, 0.04, 0.08, 0.12]),
+        ([0.0, 40.0, 0.0, 120.0, 100.0, 120.0], 25.0, [0.0, 0.04, 0.08, 0.12, 0.16, 0.2]),
+        ([0.0, 0.0, 1000 / 30], 30.0, [0.0, 1 / 30, 2 / 30]),  # repeat of a fallback value
+        ([500.0, 700.0], 25.0, [0.5, 0.7]),  # good values are kept as reported
+        ([0.0] * 3, 0.0, [0.0, 1 / 30, 2 / 30]),  # invalid fps means 30
+        ([0.0] * 3, float("nan"), [0.0, 1 / 30, 2 / 30]),
+    ],
+)
+def test_bad_video_positions_give_increasing_timestamps(tmp_path, positions, fps, expected):
+    vid = tmp_path / "clip.mp4"
+    vid.touch()
+    with patch("cv2.VideoCapture", return_value=_ScriptedCap(positions, fps)):
+        got = [r.timestamp for r in stream(_StubStreamDet(), vid)]
+    assert got == pytest.approx(expected, abs=1e-9)
+    assert np.all(np.diff(got) > 0.01)
+
+
+def test_finite_http_video_uses_video_time():
+    with patch("cv2.VideoCapture", return_value=_ScriptedCap([0.0, 40.0, 80.0])):
+        res = list(stream(_StubStreamDet(), "http://example.invalid/clip.mp4"))
+    assert [r.timestamp for r in res] == pytest.approx([0.0, 0.04, 0.08])
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"batch_size": 3}, {"triage_gate": QualityGate(accept_conf=0.7, review_conf=0.3)}])
+def test_live_timestamps_are_read_time_not_processing_time(kwargs):
+    cap = _ScriptedCap([0.0] * 6, delays=[0.0, 0.01, 0.03, 0.01, 0.01, 0.01])
+    det = _StubStreamDet(delay_s=0.05)
+    with patch("cv2.VideoCapture", return_value=cap):
+        res = list(stream(det, 0, reconnect=False, prefetch=10, **kwargs))
+    assert [r.index for r in res] == list(range(6))
+    assert [int(r.image[0, 0, 0]) for r in res] == [1, 2, 3, 4, 5, 6]
+    assert [r.timestamp for r in res] == pytest.approx(cap.read_times, abs=0.005)
+
+
+def test_live_timestamps_with_drop_frames_reflect_capture_time():
+    cap = _ScriptedCap([0.0] * 15, delays=[0.01] * 15)
+    with patch("cv2.VideoCapture", return_value=cap):
+        res = list(stream(_StubStreamDet(delay_s=0.04), 0, reconnect=False, drop_frames=True))
+    assert 1 < len(res) < 15  # frames were skipped
+    for r in res:
+        assert r.timestamp == pytest.approx(cap.read_times[r.index], abs=0.005)
+
+
+def test_live_timestamps_keep_increasing_across_reconnects():
+    caps = [_ScriptedCap([0.0, 0.0]), _ScriptedCap([0.0, 0.0])]
+    with patch("cv2.VideoCapture", side_effect=caps):
+        res = list(
+            stream(_StubStreamDet(), "rtsp://example.invalid/live", max_frames=4, reconnect_delay=0.02)
+        )
+    got = [r.timestamp for r in res]
+    assert np.all(np.diff(got) > 0)
+    assert got[2] - got[1] >= 0.02  # the reconnect wait is real elapsed time
+
+
+def test_image_sources_have_no_timestamp(tmp_path):
+    img = np.zeros((16, 16, 3), np.uint8)
+    path = tmp_path / "a.png"
+    cv2.imwrite(str(path), img)
+    for source in ([img, img], [path], path, tmp_path, str(tmp_path / "*.png")):
+        for kwargs in ({}, {"batch_size": 2}, {"drop_frames": True}):
+            res = list(stream(_StubStreamDet(), source, **kwargs))
+            assert res and all(r.timestamp is None for r in res)
+
+
+def test_ogv_file_is_read_as_a_video(tmp_path):
+    # OpenCV goes by content, so an AVI under this name is enough to test the routing.
+    avi = tmp_path / "clip.avi"
+    writer = cv2.VideoWriter(str(avi), cv2.VideoWriter_fourcc(*"MJPG"), 10, (64, 48))
+    for _ in range(3):
+        writer.write(np.zeros((48, 64, 3), np.uint8))
+    writer.release()
+    path = avi.rename(tmp_path / "clip.ogv")
+
+    frames = list(stream(lambda image, **kw: Detections.empty(), path))
+    assert len(frames) == 3
+    assert all(f.timestamp is not None for f in frames)

@@ -1,8 +1,9 @@
-"""`odii` command line: models, predict, export, serve, diff, bench, eval."""
+"""`odii` command line: models, predict, export, serve, diff, bench, eval, track."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -148,6 +149,39 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print the report as JSON instead of markdown")
     v.add_argument("--device", default="auto")
     v.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
+
+    t = sub.add_parser("track", help="detect and follow objects in a video, folder or camera")
+    t.add_argument("model", metavar="MODEL_OR_BUNDLE")
+    t.add_argument("source", metavar="SOURCE",
+                   help="video, image folder, glob, URL, or camera index such as 0")
+    t.add_argument("--weights", help="model weights (required for non-bundle models)")
+    t.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
+    t.add_argument("--exp", help="YOLOX experiment file (custom models)")
+    t.add_argument("--names", help="class names file (one per line)")
+    t.add_argument("--tracker", choices=("bytetrack", "cbiou", "botsort"), default="bytetrack",
+                   help="default: %(default)s; botsort corrects for camera motion")
+    t.add_argument("--conf", type=float,
+                   help="score that starts or holds a strong track "
+                        "(default: 0.5 for D-FINE, else 0.4)")
+    t.add_argument("--iou", type=float, help="NMS IoU threshold")
+    t.add_argument("--lost-seconds", type=float,
+                   help="drop a track unseen for this long (default: 1)")
+    t.add_argument("--fps", type=float,
+                   help="frame rate of image folders, and of --save for cameras, rtsp and "
+                        "sources that report none (default: 30)")
+    t.add_argument("--drop-frames", action="store_true",
+                   help="skip to the newest frame when the detector is slower than the source; "
+                        "for live streams: always on for cameras and rtsp, refused for "
+                        "local files")
+    t.add_argument("--batch-size", type=int, default=1)
+    t.add_argument("--max-frames", type=int)
+    t.add_argument("--classes", help="comma-separated class names to track")
+    t.add_argument("--save", help="write an annotated video here (.mp4, .mov, .m4v, .avi, .mkv)")
+    t.add_argument("--json", metavar="FILE",
+                   help="write one JSON line per frame here; - for stdout")
+    t.add_argument("--device", default="auto")
+    t.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
     return p
 
@@ -343,6 +377,203 @@ def _cmd_eval(args) -> int:
     return 0
 
 
+_FOURCC = {".mp4": "mp4v", ".mov": "mp4v", ".m4v": "mp4v", ".avi": "MJPG", ".mkv": "mp4v"}
+
+
+def _source_files(source) -> list[Path]:
+    """Local files a track source reads, so that no output is written over one."""
+    import glob
+
+    if not isinstance(source, str):
+        return []
+    path = Path(source)
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        return [p for p in path.iterdir() if p.is_file()]
+    return [Path(p) for p in glob.glob(source) if Path(p).is_file()]
+
+
+def _check_outputs(args, source) -> None:
+    if args.save and Path(args.save).suffix.lower() not in _FOURCC:
+        raise ValueError(f"--save needs a {', '.join(_FOURCC)} file, got {args.save!r}")
+    outputs = [Path(p) for p in (args.save, args.json) if p and p != "-"]
+    if len(outputs) == 2 and outputs[0].resolve() == outputs[1].resolve():
+        raise ValueError("--save and --json must be different files")
+    inputs = _source_files(source)
+    for out in outputs:
+        if out.exists() and any(out.samefile(p) for p in inputs):
+            raise ValueError(f"Refusing to write over the input file {out}")
+
+
+def _source_fps(source) -> float | None:
+    """Frame rate a video or camera reports, or None."""
+    from .io.stream import _LIVE_PREFIXES, _VIDEO_EXTS
+
+    local = isinstance(source, str) and not source.lower().startswith(_LIVE_PREFIXES)
+    if local and not (Path(source).is_file() and Path(source).suffix.lower() in _VIDEO_EXTS):
+        return None
+    import cv2
+
+    cap = cv2.VideoCapture(source)
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS)
+    finally:
+        cap.release()
+    return fps if 0 < fps <= 1000 else None  # NaN and backend placeholders fail this
+
+
+_MAX_FILL_SECONDS = 5  # the most one gap between dropped frames is padded in --save
+
+
+class _TimedWriter:
+    """Writes frames so that a video with dropped frames still plays at real speed."""
+
+    def __init__(self, writer, fps: float):
+        self.writer, self.fps = writer, fps
+        self.start, self.written, self.previous = None, 0, None
+
+    def write(self, image, timestamp: float | None) -> None:
+        """Write ``image``; with a timestamp, keep the frame count in step with elapsed time."""
+        if timestamp is None:
+            self.writer.write(image)
+            return
+        if self.start is None:
+            self.start = timestamp
+        gap = round((timestamp - self.start) * self.fps) + 1 - self.written
+        previous, self.previous = self.previous, image
+        if gap <= 0:  # the source is faster than the video
+            return
+        fill = gap - 1
+        cap = round(_MAX_FILL_SECONDS * self.fps)
+        if fill > cap:
+            fill = cap
+            self.start = timestamp - (self.written + fill) / self.fps  # don't catch up later
+        for _ in range(fill):  # the previous frame, so objects don't appear early
+            self.writer.write(previous)
+        self.writer.write(image)
+        self.written += fill + 1
+
+    def release(self) -> None:
+        self.writer.release()
+
+
+def _cmd_track(args) -> int:
+    # with --json -, stdout carries the JSON lines and nothing else
+    stdout = sys.stdout
+    if args.json != "-":
+        return _track(args, stdout)
+    with contextlib.redirect_stdout(sys.stderr):
+        return _track(args, stdout)
+
+
+def _track(args, stdout) -> int:
+    import cv2
+    import numpy as np
+
+    import odii
+
+    from .io.stream import _classify_source
+    from .pipeline import Pipeline, _display_image
+
+    source = args.source
+    if source.isdigit() and not Path(source).exists():
+        source = int(source)
+    kind = _classify_source(source)
+    if kind == "path" and not Path(source).exists():
+        raise FileNotFoundError(f"Source not found: {source}")
+    if args.drop_frames and kind != "live":
+        raise ValueError("--drop-frames is for live streams: local files are read faster than "
+                         "they play, so nearly every frame would be skipped")
+    _check_outputs(args, source)
+    camera = isinstance(source, int) or str(source).lower().startswith("rtsp://")
+    drop = camera or args.drop_frames
+    if drop and args.batch_size > 1:
+        why = "cameras and rtsp always drop frames" if camera else "--drop-frames is on"
+        raise ValueError(f"--batch-size must be 1 here: {why}, and a batch would wait "
+                         "for frames that are being dropped")
+
+    det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
+                names=args.names, device=args.device, trust=args.trust)
+    if args.classes is not None:
+        if not isinstance(det, Pipeline):
+            raise ValueError(f"--classes needs an ODII Pipeline, got {type(det).__name__}")
+        wanted = [c.strip() for c in args.classes.split(",") if c.strip()]
+        unknown = [c for c in wanted if c not in det.class_names]
+        if unknown or not wanted:
+            raise ValueError(f"Unknown class in --classes {args.classes!r}. "
+                             f"Known classes: {', '.join(det.class_names)}")
+        det.classes = wanted
+    frames = odii.track(det, source, tracker=args.tracker, conf=args.conf, iou=args.iou,
+                        lost_seconds=args.lost_seconds, fps=args.fps,
+                        batch_size=args.batch_size, max_frames=args.max_frames,
+                        drop_frames=drop)
+    fps = None
+    if args.save:  # a camera or rtsp stream is not opened a second time just to ask
+        fps = (None if camera else _source_fps(source)) or args.fps or 30.0
+
+    count, latencies, tracks = 0, [], {}
+    writer, size, lines, interrupted = None, None, None, False
+
+    def _open_json():
+        if args.json == "-":
+            return stdout
+        _make_parent(args.json)
+        return open(args.json, "w", encoding="utf-8")
+
+    try:
+        for frame in frames:
+            found = frame.detections
+            line = None
+            if args.json:
+                lines = lines or _open_json()
+                line = json.dumps({"index": frame.index, "source": frame.source,
+                                   "timestamp": frame.timestamp, **found.to_dict()})
+            if args.save:
+                image = found.plot(_display_image(det, frame.image))
+                if writer is None:
+                    size = (image.shape[1], image.shape[0])
+                    _make_parent(args.save)
+                    fourcc = cv2.VideoWriter_fourcc(*_FOURCC[Path(args.save).suffix.lower()])
+                    opened = cv2.VideoWriter(args.save, fourcc, fps, size)
+                    if not opened.isOpened():
+                        raise ValueError(f"Could not open a video writer for {args.save}")
+                    writer = _TimedWriter(opened, fps)
+                if (image.shape[1], image.shape[0]) != size:
+                    image = cv2.resize(image, size)
+                writer.write(image, frame.timestamp if drop else None)
+            # counted before the JSON line: flushing it can block, and Ctrl+C then lands there
+            count += 1
+            latencies.append(frame.latency_ms)
+            for track_id, name in zip(found.track_ids.tolist(), found.labels()):
+                tracks.setdefault(name, set()).add(track_id)
+            if line is not None:
+                print(line, file=lines, flush=True)
+        if args.json and lines is None:
+            lines = _open_json()  # no frames: an empty file, not a stale one
+    except KeyboardInterrupt:
+        interrupted = True
+    finally:
+        if hasattr(frames, "close"):
+            frames.close()
+        if writer is not None:
+            writer.release()
+        if lines is not None and lines is not stdout:
+            lines.close()
+
+    if count == 0 and not interrupted and args.max_frames != 0:
+        raise ValueError(f"No frames could be read from {args.source}")
+    out = sys.stderr if args.json == "-" else stdout
+    print(f"frames: {count}", file=out)
+    per_class = ", ".join(f"{name} {len(ids)}" for name, ids in sorted(tracks.items()))
+    print(f"tracks: {sum(map(len, tracks.values()))}" + (f" ({per_class})" if per_class else ""),
+          file=out)
+    if latencies:
+        print(f"median detector time: {np.median(latencies):.1f} ms", file=out)
+    # Ctrl+C is how a live source is meant to stop; elsewhere the output is incomplete
+    return 130 if interrupted and kind != "live" else 0
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "models":
@@ -350,10 +581,11 @@ def main(argv=None) -> int:
         return 0
     import odii
 
-    if args.cmd in ("diff", "bench", "eval"):
-        handlers = {"diff": _cmd_diff, "bench": _cmd_bench, "eval": _cmd_eval}
+    if args.cmd in ("diff", "bench", "eval", "track"):
+        handlers = {"diff": _cmd_diff, "bench": _cmd_bench, "eval": _cmd_eval,
+                    "track": _cmd_track}
         errors = (KeyError, FileNotFoundError, ValueError, ImportError)
-        if args.cmd == "eval":  # an unreadable baseline or folder is a usage error too
+        if args.cmd in ("eval", "track"):  # unreadable or unwritable files are usage errors
             errors += (OSError,)
         try:
             return handlers[args.cmd](args)

@@ -6,6 +6,8 @@ _LAZY = {
     "register": "api",
     "Pipeline": "pipeline",
     "Detections": "detections",
+    "Tracker": "tracking.tracker",
+    "track": "tracking.run",
     "set_num_threads": "device",
     "diff": "eval.diff",
     "evaluate": "eval.accuracy",
