@@ -1,59 +1,86 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="270" viewBox="0 0 900 270" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="278" viewBox="0 0 900 278" role="img" aria-labelledby="t d">
   <title id="t">ODII pipeline</title>
   <desc id="d">An image passes through a preprocessor, a model and a postprocessor and comes out as Detections. The preprocessor also hands a PreprocessMeta record to the postprocessor.</desc>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M0 0 L10 5 L0 10 z" fill="#9ca3af"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#334155" stroke-width="0.5" stroke-opacity="0.3"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 1 L10 5 L0 9 z" fill="#94a3b8"/>
     </marker>
-    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M0 0 L10 5 L0 10 z" fill="#f59e0b"/>
+    <marker id="metaArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 1 L10 5 L0 9 z" fill="#f59e0b"/>
     </marker>
+    <clipPath id="clip">
+      <rect width="900" height="278" rx="14"/>
+    </clipPath>
   </defs>
-  <rect width="900" height="270" rx="14" fill="#111827"/>
-  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
-    <!-- endpoints -->
-    <rect x="24" y="86" width="104" height="64" rx="8" fill="#1f2937" stroke="#4b5563"/>
-    <text x="76" y="114" font-size="14" font-weight="600" fill="#f9fafb">image</text>
-    <text x="76" y="134" font-size="11" fill="#9ca3af">path · BGR · PIL</text>
 
-    <rect x="772" y="86" width="104" height="64" rx="8" fill="#1f2937" stroke="#4b5563"/>
-    <text x="824" y="114" font-size="14" font-weight="600" fill="#f9fafb">Detections</text>
-    <text x="824" y="134" font-size="11" fill="#9ca3af">xyxy · scores · ids</text>
+  <g clip-path="url(#clip)">
+    <rect width="900" height="278" fill="url(#bg)"/>
+    <rect width="900" height="278" fill="url(#grid)"/>
 
-    <!-- stages -->
-    <rect x="186" y="78" width="160" height="80" rx="8" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.5"/>
-    <text x="266" y="110" font-size="15" font-weight="700" fill="#f0f9ff">Preprocessor</text>
-    <text x="266" y="132" font-size="11" fill="#bae6fd">resize · pad · to tensor</text>
+    <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
+      <!-- endpoint: image -->
+      <rect x="28" y="90" width="108" height="68" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.25"/>
+      <text x="82" y="120" font-size="14" font-weight="700" fill="#f8fafc">image</text>
+      <text x="82" y="140" font-size="11" fill="#94a3b8">path · BGR · PIL</text>
 
-    <rect x="370" y="78" width="160" height="80" rx="8" fill="#14532d" stroke="#34d399" stroke-width="1.5"/>
-    <text x="450" y="110" font-size="15" font-weight="700" fill="#f0fdf4">ModelStage</text>
-    <text x="450" y="132" font-size="11" fill="#bbf7d0">any torch.nn.Module</text>
+      <!-- endpoint: Detections -->
+      <rect x="764" y="90" width="108" height="68" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.25"/>
+      <text x="818" y="120" font-size="14" font-weight="700" fill="#f8fafc">Detections</text>
+      <text x="818" y="140" font-size="11" fill="#94a3b8">xyxy · scores · ids</text>
 
-    <rect x="554" y="78" width="160" height="80" rx="8" fill="#78350f" stroke="#f59e0b" stroke-width="1.5"/>
-    <text x="634" y="110" font-size="15" font-weight="700" fill="#fffbeb">Postprocessor</text>
-    <text x="634" y="132" font-size="11" fill="#fde68a">NMS · map to original px</text>
+      <!-- stage: Preprocessor -->
+      <rect x="178" y="82" width="160" height="84" rx="10" fill="#0c2a44" stroke="#38bdf8" stroke-width="1.5"/>
+      <rect x="178" y="82" width="160" height="4" rx="2" fill="#38bdf8"/>
+      <text x="258" y="116" font-size="15" font-weight="700" fill="#f0f9ff">Preprocessor</text>
+      <text x="258" y="138" font-size="11" fill="#bae6fd">resize · pad · to tensor</text>
 
-    <!-- flow arrows -->
-    <g stroke="#9ca3af" stroke-width="1.6" fill="none" marker-end="url(#a)">
-      <path d="M128 118 H182"/>
-      <path d="M346 118 H366"/>
-      <path d="M530 118 H550"/>
-      <path d="M714 118 H768"/>
+      <!-- stage: ModelStage -->
+      <rect x="370" y="82" width="160" height="84" rx="10" fill="#0b2e1f" stroke="#34d399" stroke-width="1.5"/>
+      <rect x="370" y="82" width="160" height="4" rx="2" fill="#34d399"/>
+      <text x="450" y="116" font-size="15" font-weight="700" fill="#ecfdf5">ModelStage</text>
+      <text x="450" y="138" font-size="11" fill="#a7f3d0">any torch.nn.Module</text>
+
+      <!-- stage: Postprocessor -->
+      <rect x="562" y="82" width="160" height="84" rx="10" fill="#3b230a" stroke="#f59e0b" stroke-width="1.5"/>
+      <rect x="562" y="82" width="160" height="4" rx="2" fill="#f59e0b"/>
+      <text x="642" y="116" font-size="15" font-weight="700" fill="#fffbeb">Postprocessor</text>
+      <text x="642" y="138" font-size="11" fill="#fde68a">NMS · map to orig. px</text>
+
+      <!-- connectors -->
+      <g stroke="#94a3b8" stroke-width="1.6" fill="none" marker-end="url(#arrow)">
+        <path d="M136 124 H174"/>
+        <path d="M338 124 H366"/>
+        <path d="M530 124 H558"/>
+        <path d="M722 124 H760"/>
+      </g>
+
+      <!-- format tag pills -->
+      <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5">
+        <rect x="292" y="34" width="124" height="22" rx="11" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+        <text x="354" y="49" fill="#cbd5e1">rgb_float01_nchw</text>
+        <path d="M354 56 V78" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
+
+        <rect x="480" y="34" width="132" height="22" rx="11" fill="#1e293b" stroke="#475569" stroke-width="1"/>
+        <text x="546" y="49" fill="#cbd5e1">yolo_xywh_obj_cls</text>
+        <path d="M546 56 V78" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
+      </g>
+
+      <!-- PreprocessMeta bypass -->
+      <path d="M258 166 V214 Q258 220 264 220 H636 Q642 220 642 214 V170" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#metaArrow)"/>
+      <rect x="296" y="206" width="308" height="24" rx="12" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1"/>
+      <text x="450" y="222" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#fbbf24">PreprocessMeta: size · ratio · padding</text>
+
+      <!-- footer caption -->
+      <text x="450" y="256" font-size="11.5" fill="#94a3b8">Format tags are verified on build and stage swap — mismatched stages raise a clear ValueError.</text>
     </g>
-
-    <!-- meta path -->
-    <path d="M266 158 V206 H634 V162" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#m)"/>
-    <text x="450" y="198" font-size="12" fill="#fbbf24" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">PreprocessMeta: original size · ratio · padding</text>
-
-    <!-- format tags -->
-    <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" fill="#9ca3af">
-      <text x="358" y="62">rgb_float01_nchw</text>
-      <text x="542" y="62">yolo_xywh_obj_cls</text>
-    </g>
-    <g stroke="#4b5563" stroke-width="1">
-      <path d="M358 68 V76"/>
-      <path d="M542 68 V76"/>
-    </g>
-    <text x="450" y="248" font-size="12" fill="#9ca3af">Format tags on each hand-off are checked, so a mismatched stage fails with a clear error.</text>
   </g>
+
+  <rect x="0.75" y="0.75" width="898.5" height="276.5" rx="13.25" fill="none" stroke="#334155" stroke-width="1.5"/>
 </svg>
