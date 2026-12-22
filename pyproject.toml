@@ -17,8 +17,6 @@ dependencies = [
     "loguru>=0.7",
     "pillow>=9",
     "packaging>=21",
-    "torch>=2.1",
-    "torchvision>=0.16",
 ]
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
@@ -28,7 +26,8 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5", "jupyter"]
+torch = ["torch>=2.1", "torchvision>=0.16"]  # needed for .pt/.pth/.weights models
+dev = ["odii[torch]", "pytest>=8", "ruff>=0.5", "jupyter"]
 supervision = ["supervision>=0.20"]
 plot = ["matplotlib>=3.7"]  # only for the deprecated odii.plot_results
 onnx = ["onnxruntime>=1.16"]

@@ -52,12 +52,20 @@ def load(
         kwargs["dtype"] = dtype
     if fixed_size is not None:
         kwargs["fixed_size"] = fixed_size
-    pipeline = entry.factory(
-        weights=weights,
-        device=device,
-        class_names=class_names,
-        **kwargs,
-    )
+    try:
+        pipeline = entry.factory(
+            weights=weights,
+            device=device,
+            class_names=class_names,
+            **kwargs,
+        )
+    except ModuleNotFoundError as exc:
+        if exc.name not in ("torch", "torchvision"):
+            raise
+        raise ImportError(
+            f"{name!r} needs PyTorch; install it with `pip install \"odii[torch]\"` "
+            "(exported ONNX bundles only need `odii[onnx]`)"
+        ) from exc
     if pre_hooks is not None:
         pipeline.pre_hooks = pre_hooks
     if quality_gate is not None:
