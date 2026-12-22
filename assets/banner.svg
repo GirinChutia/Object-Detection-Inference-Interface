@@ -1,80 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="220" viewBox="0 0 900 220" role="img" aria-labelledby="t d">
-  <title id="t">ODII — Object Detection Inference Interface</title>
-  <desc id="d">YOLOX, YOLOv3, YOLOv4, YOLOv6, and YOLOv7 behind one PyTorch API</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="240" viewBox="0 0 900 240" role="img" aria-labelledby="t d">
+  <title id="t">ODII: Object Detection Inference Interface</title>
+  <desc id="d">A person with a suitcase walks a dog past a parked car. Each one is outlined by a labelled detection box.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="60%" stop-color="#111827"/>
-      <stop offset="100%" stop-color="#1e293b"/>
-    </linearGradient>
-    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#334155" stroke-width="0.6" stroke-opacity="0.35"/>
-    </pattern>
-    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#0f172a" stop-opacity="0.9"/>
-      <stop offset="55%" stop-color="#0f172a" stop-opacity="0.25"/>
-      <stop offset="100%" stop-color="#0f172a" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="clip">
-      <rect width="900" height="220" rx="14"/>
-    </clipPath>
+    <clipPath id="clip"><rect width="900" height="240" rx="12"/></clipPath>
   </defs>
 
   <g clip-path="url(#clip)">
-    <rect width="900" height="220" fill="url(#bg)"/>
-    <rect width="900" height="220" fill="url(#grid)"/>
-    <rect width="900" height="220" fill="url(#fade)"/>
+    <rect width="411" height="240" fill="#17211f"/>
 
-    <!-- subtle glow behind detection motif -->
-    <circle cx="745" cy="112" r="145" fill="#38bdf8" fill-opacity="0.06"/>
-    <circle cx="670" cy="145" r="95" fill="#f59e0b" fill-opacity="0.05"/>
+    <!-- scene -->
+    <rect x="410" width="490" height="240" fill="#f1e7d6"/>
+    <rect x="410" y="196" width="490" height="44" fill="#d9cab1"/>
 
-    <!-- detection-box motif (labels match real YOLOv7 output on test_image.jpg) -->
     <!-- car -->
     <g>
-      <rect x="614" y="42" width="234" height="142" rx="4" fill="#f59e0b" fill-opacity="0.04" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="4 4"/>
-      <path d="M614 60 V42 H632 M830 42 H848 V60 M614 166 V184 H632 M830 184 H848 V166" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-linecap="round"/>
-      <rect x="614" y="21" width="70" height="18" rx="3" fill="#f59e0b"/>
-      <text x="621" y="34" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#0f172a">car 0.83</text>
+      <path d="M648 188 V160 Q648 150 660 147 L682 142 L708 111 Q713 105 722 105 H790 Q800 105 807 112 L834 142 L866 149 Q880 152 880 164 V188 Q880 194 874 194 H654 Q648 194 648 188 Z" fill="#2f6f73"/>
+      <path d="M720 117 H748 V142 H699 Z M757 117 H788 Q793 117 797 121 L816 142 H757 Z" fill="#cfe3df"/>
+      <path d="M757 154 H770" stroke="#1d4c50" stroke-width="3" stroke-linecap="round"/>
+      <path d="M752.500 142 V194 M648 176 H880" stroke="#265c60" stroke-width="2"/>
+      <path d="M868 153 Q878 155 879 164 H868 Z" fill="#f6d27a"/>
+      <rect x="648" y="156" width="7" height="12" fill="#b5402a"/>
+      <circle cx="696" cy="194" r="20" fill="#17211f"/><circle cx="696" cy="194" r="9" fill="#d9cab1"/>
+      <circle cx="832" cy="194" r="20" fill="#17211f"/><circle cx="832" cy="194" r="9" fill="#d9cab1"/>
     </g>
 
+    <g transform="translate(-14 0)">
+    <!-- suitcase -->
+    <path d="M462 166 V152 H478 V166" fill="none" stroke="#6b5a45" stroke-width="3"/>
+    <rect x="452" y="165" width="36" height="44" rx="5" fill="#e0a526"/>
+    <path d="M462 171 V203 M470 171 V203 M478 171 V203" stroke="#b98212" stroke-width="2"/>
+    <circle cx="459" cy="211" r="3" fill="#17211f"/><circle cx="481" cy="211" r="3" fill="#17211f"/>
+
     <!-- person -->
-    <g>
-      <rect x="668" y="64" width="98" height="106" rx="4" fill="#38bdf8" fill-opacity="0.06" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.25"/>
-      <path d="M668 80 V64 H684 M750 64 H766 V80 M668 154 V170 H684 M750 170 H766 V154" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
-      <rect x="692" y="44" width="84" height="18" rx="3" fill="#38bdf8"/>
-      <text x="699" y="57" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#0f172a">person 0.94</text>
+    <path d="M511 150 L505 207 M531 150 L539 207" stroke="#37506b" stroke-width="13" stroke-linecap="round"/>
+    <path d="M501 211 H514 M535 211 H549" stroke="#17211f" stroke-width="6" stroke-linecap="round"/>
+    <path d="M508 108 L494 132 L478 151" fill="none" stroke="#273b52" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M534 108 L545 128 L557 143" fill="none" stroke="#273b52" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M505 107 Q507 99 516 98 H527 Q536 99 537 107 L541 158 H501 Z" fill="#344f6c"/>
+    <rect x="516" y="88" width="10" height="13" fill="#c98f68"/>
+    <circle cx="522" cy="80" r="12" fill="#dba57c"/>
+    <path d="M509 86 Q504 66 521 65 Q535 65 535 77 Q524 78 518 74 Q518 84 512 91 Z" fill="#4a2f22"/>
+
     </g>
 
     <!-- dog -->
+    <g transform="translate(-4 0)">
+    <path d="M547 144 Q566 172 601 177" fill="none" stroke="#6b5a45" stroke-width="2"/>
+    <path d="M573 186 Q562 182 562 170" fill="none" stroke="#8a5a34" stroke-width="5" stroke-linecap="round"/>
+    <path d="M576 194 V211 M584 194 V211 M600 194 V211 M608 194 V211" stroke="#7a4e2c" stroke-width="5" stroke-linecap="round"/>
+    <path d="M572 188 Q572 180 582 180 H598 L602 164 Q604 158 611 158 Q619 158 620 164 L629 167 Q631 174 624 175 H616 L612 193 Q611 199 604 199 H580 Q572 199 572 188 Z" fill="#9a663c"/>
+    <path d="M604 160 Q597 164 599 175 Q606 176 608 163 Z" fill="#6d4426"/>
+    <circle cx="614" cy="165" r="1.600" fill="#17211f"/>
+    <path d="M599 178 L613 182" stroke="#e4572e" stroke-width="3"/>
+    </g>
+
+    <!-- detections -->
+    <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" font-weight="600" fill="#fff">
     <g>
-      <rect x="632" y="108" width="60" height="54" rx="4" fill="#34d399" fill-opacity="0.08" stroke="#34d399" stroke-opacity="0.7" stroke-width="1.25"/>
-      <path d="M632 120 V108 H644 M680 108 H692 V120 M632 150 V162 H644 M680 162 H692 V150" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>
-      <rect x="632" y="166" width="68" height="18" rx="3" fill="#34d399"/>
-      <text x="639" y="179" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#0f172a">dog 0.84</text>
+      <rect x="640" y="99" width="246" height="119" fill="none" stroke="#e4572e" stroke-width="2"/>
+      <rect x="639" y="83" width="34" height="16" fill="#e4572e"/>
+      <text x="645" y="94.8" textLength="22" lengthAdjust="spacingAndGlyphs">car</text>
     </g>
-
-    <!-- suitcase -->
     <g>
-      <rect x="780" y="118" width="52" height="52" rx="4" fill="#c084fc" fill-opacity="0.08" stroke="#c084fc" stroke-opacity="0.7" stroke-width="1.25"/>
-      <path d="M780 130 V118 H792 M820 118 H832 V130 M780 158 V170 H792 M820 170 H832 V158" fill="none" stroke="#c084fc" stroke-width="2.5" stroke-linecap="round"/>
-      <rect x="752" y="98" width="88" height="18" rx="3" fill="#c084fc"/>
-      <text x="759" y="111" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5" font-weight="700" fill="#0f172a">suitcase 0.86</text>
+      <rect x="432" y="147" width="48" height="70" fill="none" stroke="#e4572e" stroke-width="2"/>
+      <rect x="431" y="217" width="68" height="16" fill="#e4572e"/>
+      <text x="437" y="228.8" textLength="56" lengthAdjust="spacingAndGlyphs">suitcase</text>
+    </g>
+    <g>
+      <rect x="458" y="60" width="92" height="157" fill="none" stroke="#e4572e" stroke-width="2"/>
+      <rect x="457" y="44" width="54" height="16" fill="#e4572e"/>
+      <text x="463" y="55.8" textLength="42" lengthAdjust="spacingAndGlyphs">person</text>
+    </g>
+    <g>
+      <rect x="553" y="153" width="79" height="64" fill="none" stroke="#e4572e" stroke-width="2"/>
+      <rect x="552" y="137" width="34" height="16" fill="#e4572e"/>
+      <text x="558" y="148.8" textLength="22" lengthAdjust="spacingAndGlyphs">dog</text>
+    </g>
     </g>
 
-    <!-- left copy -->
-    <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">
-      <rect x="48" y="34" width="164" height="22" rx="11" fill="#1e293b" stroke="#334155" stroke-width="1"/>
-      <circle cx="62" cy="45" r="3.5" fill="#34d399"/>
-      <text x="72" y="49" font-size="10.5" fill="#cbd5e1" letter-spacing="0.4">PYTORCH · ONE API</text>
-    </g>
-
+    <!-- name -->
     <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
-      <text x="48" y="114" font-size="60" font-weight="800" fill="#f8fafc" letter-spacing="1.5">ODII</text>
-      <text x="50" y="144" font-size="19" font-weight="500" fill="#e2e8f0">Object Detection Inference Interface</text>
-      <text x="50" y="176" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" fill="#94a3b8">YOLOX  ·  YOLOv3  ·  YOLOv4  ·  YOLOv6  ·  YOLOv7</text>
+      <text x="44" y="126" font-size="84" font-weight="800" fill="#f1e7d6" letter-spacing="-1">ODII</text>
+      <text x="48" y="164" font-size="19" font-weight="500" fill="#c9c3b4">Object Detection Inference Interface</text>
     </g>
   </g>
-
-  <rect x="0.75" y="0.75" width="898.5" height="218.5" rx="13.25" fill="none" stroke="#334155" stroke-width="1.5"/>
 </svg>

@@ -5,23 +5,22 @@
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/pytorch-2.1%2B-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch 2.1+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
 </p>
 
 <p align="center">
-  Run <strong>YOLOX</strong>, <strong>YOLOv3</strong>, <strong>YOLOv4</strong>, <strong>YOLOv6</strong> and <strong>YOLOv7</strong> through one PyTorch API.<br>
-  Upstream pre/post-processing preserved — three small stages you can swap or reuse for your own detector.
+  Run any object detector in Python, whether it's your own PyTorch or ONNX model or one of the built-in ones.<br>
+  ODII adds tiling, test-time augmentation, video streaming, and an HTTP server on top.
 </p>
 
 <p align="center">
   <a href="#install">Install</a> &nbsp;&middot;&nbsp;
-  <a href="#models">Models</a> &nbsp;&middot;&nbsp;
   <a href="#how-it-works">Pipeline</a> &nbsp;&middot;&nbsp;
+  <a href="#use-your-own-detector">Your own detector</a> &nbsp;&middot;&nbsp;
+  <a href="#built-in-models">Built-in models</a> &nbsp;&middot;&nbsp;
   <a href="#working-with-results">API</a> &nbsp;&middot;&nbsp;
   <a href="#onnx-export-and-serving">ONNX &amp; serving</a> &nbsp;&middot;&nbsp;
   <a href="#command-line">CLI</a> &nbsp;&middot;&nbsp;
-  <a href="#your-own-models">Custom models</a> &nbsp;&middot;&nbsp;
   <a href="#development">Development</a>
 </p>
 
@@ -30,8 +29,8 @@
 <table>
   <tr>
     <td width="48%" valign="top">
-      <img src="assets/models-compare.gif" alt="All five ODII models (YOLOv7, YOLOX-s, YOLOv6-s, YOLOv4, YOLOv3) running on test_image.jpg at conf=0.5, iou=0.45" width="100%">
-      <p align="center"><sub>Real outputs from all five models &middot; <code>conf=0.5, iou=0.45</code></sub></p>
+      <img src="assets/models-compare.gif" alt="The built-in models (YOLOv7, YOLOX-s, YOLOv6-s, YOLOv4, YOLOv3) running on test_image.jpg at conf=0.5, iou=0.45" width="100%">
+      <p align="center"><sub>Output from the built-in models &middot; <code>conf=0.5, iou=0.45</code></sub></p>
     </td>
     <td width="52%" valign="top">
 
@@ -39,7 +38,7 @@
 import cv2
 import odii
 
-# device="auto": CUDA, then MPS, then CPU
+# Picks CUDA, then MPS, then CPU
 det = odii.load("yolov7", weights="weights/yolov7.pt")
 
 # Accepts a file path, BGR ndarray, or PIL image
@@ -55,25 +54,21 @@ print(dets.xyxy)
 dets.save(image, "out.jpg")
 ```
 
-<sub>Walk through the full API with runnable cells in <a href="examples/usage_examples.ipynb"><code>examples/usage_examples.ipynb</code></a>.</sub>
+<sub>For more, run the <a href="examples/usage_examples.ipynb">examples notebook</a>.</sub>
 
 </td>
   </tr>
 </table>
 
-| Upstream parity | Swappable stages | Explicit weights |
-| :--- | :--- | :--- |
-| Each model keeps the pre- and post-processing and coordinate rounding of its original repo. | `Preprocessor → ModelStage → Postprocessor` with format-tag checks on build and swap. | No hidden downloads — pass `weights=`. Darknet `.cfg` and YOLOX exp files ship in-package. |
-
 ## Install
 
-`odii` is not published on PyPI yet. Install the PyTorch build for your machine first (see [pytorch.org](https://pytorch.org/get-started/locally/)), then install from GitHub:
+`odii` isn't on PyPI yet. Install the PyTorch build for your machine from [pytorch.org](https://pytorch.org/get-started/locally/), then install ODII from GitHub:
 
 ```bash
 pip install "odii[torch] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 ```
 
-Or clone and install locally:
+To work from a clone instead:
 
 ```bash
 git clone https://github.com/GirinChutia/Object-Detection-Inference-Interface.git
@@ -81,24 +76,71 @@ cd Object-Detection-Inference-Interface
 pip install ".[torch]"   # or `pip install -e ".[torch]"` for an editable install
 ```
 
-Needs **Python 3.10+**. Running `.pt`, `.pth` or darknet weights needs **torch 2.1+** (the `torch` extra); exported ONNX bundles run without it (the `onnx` extra).
+ODII needs Python 3.10 or later. The `torch` extra (torch 2.1 or later) runs `.pt`, `.pth`, and darknet weights.
 
-<details>
-<summary><strong>Optional extras</strong></summary>
+To install a different extra, replace `torch` in the command. You can combine extras, as in `odii[torch,export]`.
 
-| Extra | Purpose | Local install | GitHub install |
-| :--- | :--- | :--- | :--- |
-| `torch` | Run PyTorch models | `pip install ".[torch]"` | `pip install "odii[torch] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` |
-| `onnx` | Run exported ONNX bundles | `pip install ".[onnx]"` | `pip install "odii[onnx] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` |
-| `export` | `odii export` | `pip install ".[export]"` | `pip install "odii[export] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` |
-| `supervision` | `Detections.to_supervision()` | `pip install ".[supervision]"` | `pip install "odii[supervision] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` |
-| `plot` | Deprecated `plot_results` | `pip install ".[plot]"` | `pip install "odii[plot] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` |
+| Extra | Use it to |
+| :--- | :--- |
+| `torch` | Run PyTorch models |
+| `onnx` | Run ONNX models without PyTorch |
+| `export` | Export models with `odii export` |
+| `supervision` | Convert results with `Detections.to_supervision()` |
+| `plot` | Call the deprecated `plot_results` |
 
-</details>
+## How it works
 
-ODII does not download checkpoints. Grab the COCO weights for the model you want below and pass the path via `weights=`.
+<p align="center">
+  <img src="assets/pipeline.svg" alt="Images, video, or streams go through preprocess, model, and postprocess steps and come out as detections. Tiling, TTA, and ensembles are optional. ONNX export, an HTTP server, model comparison, testing on live traffic, and benchmarking are also included." width="100%">
+</p>
 
-## Models
+Boxes always come back in original-image pixels. You can replace any of the three steps on a loaded detector. For example, this runs YOLOv7 at a larger input size:
+
+```python
+from odii.models.yolov7 import Yolov7Preprocessor
+
+det.pre = Yolov7Preprocessor(size=1280)
+```
+
+ODII checks that the new step fits the others and raises an error if it doesn't. The [custom models guide](docs/custom-models.md) explains how the check works.
+
+## Use your own detector
+
+Write a postprocessor that turns your model's output into `Detections`. This example wraps Faster R-CNN from torchvision:
+
+```python
+import odii
+from odii import Detections, Pipeline
+from odii.pre import Letterbox
+from odii.stages import Postprocessor
+from torchvision.models.detection import fasterrcnn_mobilenet_v3_large_fpn as faster_rcnn
+
+
+class FasterRCNNPost(Postprocessor):
+    def __call__(self, raw, meta, conf, iou):
+        out = raw[0]                                      # torchvision already applied NMS
+        keep = out["scores"] >= conf
+        boxes = out["boxes"][keep].cpu().numpy()
+        boxes = (boxes - [*meta.pad, *meta.pad]) / meta.ratio[0]   # back to original pixels
+        return Detections(boxes, out["scores"][keep].cpu().numpy(), out["labels"][keep].cpu().numpy())
+
+
+det = Pipeline(Letterbox(640), faster_rcnn(weights="DEFAULT"), FasterRCNNPost())
+dets = det("tests/images/test_image.jpg")
+tiled = odii.tiled(det)
+```
+
+Pass `class_names=[...]` to `Pipeline` to get label names.
+
+For an ONNX model, use `OnnxStage("model.onnx")` from `odii.runtime` as the model stage; it doesn't need PyTorch. You can also skip `Pipeline`: tiling, TTA, ensembles, streaming, and `odii.diff` accept any callable that takes an image or a list of images, plus `conf` and `iou`, and returns `Detections`.
+
+To load your detector by name in Python and on the command line, expose it from your package through the `odii.models` entry point. Within a single script, `odii.register` is enough.
+
+`odii.export` only supports built-in pre- and postprocessors, such as `Letterbox` and `YoloNMS`. For a longer walkthrough, see the [custom models guide](docs/custom-models.md).
+
+## Built-in models
+
+Load a built-in model with `odii.load(name, weights=...)`. ODII doesn't download weights, so get the COCO checkpoints from the links in this table.
 
 | Name | Weights | Input | Boxes | NMS | Checkpoints | License |
 | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
@@ -108,33 +150,16 @@ ODII does not download checkpoints. Grab the COCO weights for the model you want
 | `yolov6` `-n` `-s` `-m` `-l` | `.pt` | 640 | int | per class | [YOLOv6 releases](https://github.com/meituan/YOLOv6#benchmark) | GPL-3.0 |
 | `yolov7` | `.pt` | 640 | int | class-agnostic | [YOLOv7 releases](https://github.com/WongKinYiu/yolov7#performance) | GPL-3.0 |
 
-> Legacy aliases (`yolox_s`, `yolov6s`, …) still work. Default thresholds are `conf=0.5, iou=0.45` for every model.
-> **Boxes** notes how each upstream project rounds coordinates; ODII preserves that behaviour and returns `float32` either way. Run `odii models` to print the table directly from the registry.
+Each model keeps the pre- and postprocessing of its original project, including how it rounds boxes (the **Boxes** column). ODII returns `float32` boxes either way. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work.
 
-> [!NOTE]
-> **Devices.** All five models are tested on **CPU** and **Apple Silicon (MPS)**. Any torch device string is accepted and CUDA-only calls were removed from the inference path, but **CUDA has not been tested**. MPS results can differ from CPU by ~1 px and ~`1e-3` in score.
+All five models are tested on CPU and Apple silicon (MPS), where results can differ by about 1 pixel and 0.001 in score. CUDA is untested.
 
-## How it works
+### Custom-trained checkpoints
 
-<p align="center">
-  <img src="assets/pipeline.svg" alt="image, Preprocessor, ModelStage, Postprocessor, Detections; PreprocessMeta passes from the preprocessor to the postprocessor" width="100%">
-</p>
+For YOLOv6 and YOLOv7, pass `class_names=` as a list or a `.names` file. ODII checks its length against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, and YOLOX accepts `exp="my_exp.py"`. If a non-COCO model has no names, ODII warns you and uses `class_0`, `class_1`, and so on.
 
-The preprocessor records what it did to the image (original size, scale, padding) in a `PreprocessMeta`; the postprocessor uses it to map boxes back to original-image pixels.
-
-Stages carry format tags such as `yolo_xywh_obj_cls`. `Pipeline` verifies tags when building or swapping a stage — a mismatch raises a `ValueError` naming both sides:
-
-```text
-_V7Stage produces `yolo_xywh_obj_cls` but `NeedsDarknet` expects `darknet_boxes_confs`
-```
-
-On failure the pipeline keeps its previous stage. Swapping a compatible stage just works:
-
-```python
-from odii.models.yolov7 import Yolov7Preprocessor
-
-det.pre = Yolov7Preprocessor(size=1280)
-```
+> [!WARNING]
+> Only load checkpoints from sources you trust. YOLOv6 and YOLOv7 checkpoints are pickled models, so loading one can run code stored in the file.
 
 ## Working with results
 
@@ -154,19 +179,19 @@ dets.to_dict()             # JSON-serialisable
 dets.plot(image)           # copy of BGR image
 ```
 
-Passing a list of inputs returns a list of `Detections`: `det([path_a, array_b, pil_c])`.
+Pass a list of images to get a list of `Detections`.
 
 </td>
     <td width="50%" valign="top">
       <img src="assets/conf-sweep.gif" alt="YOLOv7 confidence threshold sweep from 0.20 to 0.80 on crowded_474028.jpg" width="100%">
-      <p align="center"><sub><code>det(image, conf=...)</code> &middot; live threshold sweep on <code>crowded_474028.jpg</code></sub></p>
+      <p align="center"><sub><code>det(image, conf=...)</code> &middot; confidence threshold from 0.20 to 0.80</sub></p>
     </td>
   </tr>
 </table>
 
-## Pre-processing hooks and filters
+## Hooks and filters
 
-Pass these to `odii.load(...)`. Coordinates are always original-image pixels.
+Hooks change the image before the model runs, and filters drop detections afterward. Both use original-image pixels.
 
 ```python
 from odii.pre import InputQualityGate, ROICrop, Windowing
@@ -182,11 +207,11 @@ det = odii.load(
 )
 ```
 
-16-bit images (X-ray, thermal, depth) need `Windowing()` in `pre_hooks` to map them to 8 bits. Without it, a 16-bit file raises an error.
+To run a 16-bit image, such as an X-ray or a depth map, add `Windowing()` to `pre_hooks`. ODII raises an error if you leave it out.
 
-## Tiling, TTA and ensembles
+## Tiling, test-time augmentation, and ensembles
 
-Each wrapper is called like the detector it wraps, and they can be nested.
+Call a wrapped detector the same way as the original. You can nest wrappers.
 
 ```python
 tiled = odii.tiled(det, tile_size=640, overlap=0.2)            # small objects in large images
@@ -194,9 +219,11 @@ tta = odii.tta(det, flips=("h",), scales=(1.0, 1.5))           # flips and input
 both = odii.ensemble([det, odii.load("yolox-s", weights="weights/yolox_s.pth")])
 ```
 
-- **`scales`** changes the network's input size. Models with a fixed input size, such as fixed-size ONNX bundles, raise an error.
-- **Hooks and filters:** when a pipeline has an ROI crop, a zone or size filter, or a custom hook, TTA and tiling apply all its hooks and filters once to the whole image. Ensemble members wrapped this way must share the same hooks and filters.
-- **Ensembles** match classes by name. A model that doesn't know a class doesn't lower that class's score.
+`scales` changes the network's input size, so it raises an error for models with a fixed one, such as fixed-size ONNX bundles.
+
+If a pipeline has an ROI crop, a zone or size filter, or a custom hook, tiling and TTA apply all its hooks and filters once, to the whole image. To wrap an ensemble, give its members the same hooks and filters.
+
+Ensembles match classes by name. A model that doesn't know a class has no effect on that class's score.
 
 ## Video and streams
 
@@ -207,7 +234,9 @@ for frame in stream(det, "clip.mp4"):      # also a folder, glob, camera index, 
     print(frame.index, frame.detections.labels())
 ```
 
-For live sources, `drop_frames=True` skips stale frames. Dropped connections are retried up to `max_reconnects` times. `odii.io` also has `export_yolo_dir`, `export_coco_json` and `export_csv`.
+For live sources, set `drop_frames=True` to skip stale frames. ODII retries a dropped connection up to `max_reconnects` times.
+
+To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from `odii.io`.
 
 ## ONNX export and serving
 
@@ -217,23 +246,27 @@ odii serve bundle/ --port 8080
 curl --data-binary @tests/images/test_image.jpg "http://127.0.0.1:8080/predict?conf=0.5"
 ```
 
-A bundle holds `model.onnx` and `odii.json`. Load it with `odii.load("bundle/")`; it needs only the `onnx` extra, not PyTorch. Export compares the ONNX model with the PyTorch one and writes nothing if they disagree. Use `--verify-image` with a real photo so there are detections to compare. YOLOv6 and YOLOv7 also need `--fixed-size`.
+The bundle contains `model.onnx` and `odii.json`. Load it with `odii.load("bundle/")`; it needs the `onnx` extra but not PyTorch.
 
-On macOS, bundles use CoreML when it is available, which can shift results slightly. For the closest match to PyTorch, use `odii.load("bundle/", providers=["CPUExecutionProvider"])`.
+`odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass a real photo to `--verify-image` so there are detections to compare. For YOLOv6 and YOLOv7, add `--fixed-size`.
 
-The server also has `GET /health` and `GET /info`, and `/predict?annotate=1` returns a JPEG. PyTorch models handle one request at a time; ONNX bundles run up to `--max-concurrency`.
+On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`.
+
+The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a `/predict` request to get a JPEG with the boxes drawn. ONNX bundles handle up to `--max-concurrency` requests at once; PyTorch models handle one.
 
 > [!IMPORTANT]
-> `odii serve` listens on `127.0.0.1` by default. In a container, or to accept remote clients, pass `--host 0.0.0.0`. The server has no authentication, so put it behind a proxy or firewall.
+> The server doesn't have authentication, so it only accepts local connections by default. To run it in a container or accept remote clients, pass `--host 0.0.0.0` and put it behind a proxy or firewall.
 
-## Comparing and benchmarking
+## Compare and benchmark models
 
 ```bash
 odii diff yolox-s bundle/ tests/images --baseline-weights weights/yolox_s.pth --report diff.html --assert-no-regression
 odii bench yolox-s --weights weights/yolox_s.pth --image tests/images/test_image.jpg --batch-sizes 1,4
 ```
 
-`diff` matches detections by class name and box overlap; with `--assert-no-regression` it exits 1 when the candidate is worse. To compare a candidate on live traffic, `odii.shadow(primary, candidate, log_dir="shadow/")` returns the primary's results and logs differences in the background.
+`odii diff` matches detections by class name and box overlap. With `--assert-no-regression`, it exits with status 1 if the candidate exceeds the default error thresholds.
+
+To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir="shadow/")`. It returns the primary model's results and logs the differences in the background.
 
 ## Command line
 
@@ -243,7 +276,7 @@ odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --co
 odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --json
 ```
 
-`odii export`, `serve`, `diff` and `bench` are covered above. Run `odii <command> --help` for all options.
+Run `odii <command> --help` to see every option.
 
 <details>
 <summary><strong>Sample <code>--json</code> output</strong></summary>
@@ -254,14 +287,6 @@ odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --js
 
 </details>
 
-## Your own models
-
-- **Custom-trained YOLO checkpoints.** For YOLOv6 and YOLOv7, pass `class_names=` (a list or `.names` file); its length is validated against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, YOLOX accepts `exp="my_exp.py"`. Without names on a non-COCO model, ODII warns and falls back to `class_0`, `class_1`, …
-- **Any PyTorch detector.** Wrap an `nn.Module` in a `Pipeline`, reuse built-in stages or write your own, register it with `odii.register`, and optionally expose it through the `odii.models` entry point. See [docs/custom-models.md](docs/custom-models.md) for a complete example whose code blocks are executed by the test suite.
-
-> [!WARNING]
-> **Checkpoints are pickles.** Loading a PyTorch checkpoint runs code stored in the file. YOLOv6 and YOLOv7 checkpoints are whole-model pickles, so ODII loads them with `weights_only=False`. Only load files from sources you trust.
-
 ## Development
 
 ```bash
@@ -270,11 +295,11 @@ pytest                                    # fast tests, no weights needed
 ODII_WEIGHTS_DIR=~/weights pytest         # adds parity tests against tests/baselines
 ```
 
-The baselines in `tests/baselines/*.json` record the 0.1 implementation's CPU output (`scripts/capture_baselines.py`; torch 2.2.2, OpenCV 4.9) across three images at two thresholds. Parity tests are skipped when your OpenCV minor version differs from the baseline, because `cv2.resize` output changes between versions.
+The files in `tests/baselines` record CPU output from ODII 0.1 with torch 2.2.2 and OpenCV 4.9. The parity tests skip themselves if your OpenCV minor version is different, because `cv2.resize` output changes between versions.
 
 ## License
 
-GPL-3.0 — see [LICENSE](LICENSE). Inference code from the original projects is vendored under `src/odii/_vendor/`, each with its own license file:
+ODII is licensed under [GPL-3.0](LICENSE). It includes inference code from these projects, each with its own license file:
 
 | Project | Vendored path | License |
 | :--- | :--- | :--- |

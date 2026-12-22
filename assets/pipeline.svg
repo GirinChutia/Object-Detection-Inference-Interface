@@ -1,86 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="278" viewBox="0 0 900 278" role="img" aria-labelledby="t d">
-  <title id="t">ODII pipeline</title>
-  <desc id="d">An image passes through a preprocessor, a model and a postprocessor and comes out as Detections. The preprocessor also hands a PreprocessMeta record to the postprocessor.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="330" viewBox="0 0 900 330" role="img" aria-labelledby="t d">
+  <title id="t">How ODII works</title>
+  <desc id="d">An image, video or live stream goes through three steps: preprocess, model and postprocess. The result is a set of detections you can draw or save. Tiling, test-time augmentation and ensembles can be added around the three steps. ODII also includes ONNX export, an HTTP server, model comparison, testing on live traffic and benchmarking.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="100%" stop-color="#111827"/>
-    </linearGradient>
-    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#334155" stroke-width="0.5" stroke-opacity="0.3"/>
-    </pattern>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M0 1 L10 5 L0 9 z" fill="#94a3b8"/>
-    </marker>
-    <marker id="metaArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M0 1 L10 5 L0 9 z" fill="#f59e0b"/>
-    </marker>
-    <clipPath id="clip">
-      <rect width="900" height="278" rx="14"/>
-    </clipPath>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#17211f"/></marker>
+    <symbol id="scene" viewBox="422 50 222 185">
+    <rect x="422" y="50" width="222" height="185" fill="#fbf6ec"/>
+    <rect x="422" y="196" width="222" height="39" fill="#d9cab1"/>
+    <g transform="translate(-14 0)">
+    <!-- suitcase -->
+    <path d="M462 166 V152 H478 V166" fill="none" stroke="#6b5a45" stroke-width="3"/>
+    <rect x="452" y="165" width="36" height="44" rx="5" fill="#e0a526"/>
+    <path d="M462 171 V203 M470 171 V203 M478 171 V203" stroke="#b98212" stroke-width="2"/>
+    <circle cx="459" cy="211" r="3" fill="#17211f"/><circle cx="481" cy="211" r="3" fill="#17211f"/>
+
+    <!-- person -->
+    <path d="M511 150 L505 207 M531 150 L539 207" stroke="#37506b" stroke-width="13" stroke-linecap="round"/>
+    <path d="M501 211 H514 M535 211 H549" stroke="#17211f" stroke-width="6" stroke-linecap="round"/>
+    <path d="M508 108 L494 132 L478 151" fill="none" stroke="#273b52" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M534 108 L545 128 L557 143" fill="none" stroke="#273b52" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M505 107 Q507 99 516 98 H527 Q536 99 537 107 L541 158 H501 Z" fill="#344f6c"/>
+    <rect x="516" y="88" width="10" height="13" fill="#c98f68"/>
+    <circle cx="522" cy="80" r="12" fill="#dba57c"/>
+    <path d="M509 86 Q504 66 521 65 Q535 65 535 77 Q524 78 518 74 Q518 84 512 91 Z" fill="#4a2f22"/>
+
+    </g>
+
+    <!-- dog -->
+    <g transform="translate(-4 0)">
+    <path d="M547 144 Q566 172 601 177" fill="none" stroke="#6b5a45" stroke-width="2"/>
+    <path d="M573 186 Q562 182 562 170" fill="none" stroke="#8a5a34" stroke-width="5" stroke-linecap="round"/>
+    <path d="M576 194 V211 M584 194 V211 M600 194 V211 M608 194 V211" stroke="#7a4e2c" stroke-width="5" stroke-linecap="round"/>
+    <path d="M572 188 Q572 180 582 180 H598 L602 164 Q604 158 611 158 Q619 158 620 164 L629 167 Q631 174 624 175 H616 L612 193 Q611 199 604 199 H580 Q572 199 572 188 Z" fill="#9a663c"/>
+    <path d="M604 160 Q597 164 599 175 Q606 176 608 163 Z" fill="#6d4426"/>
+    <circle cx="614" cy="165" r="1.600" fill="#17211f"/>
+    <path d="M599 178 L613 182" stroke="#e4572e" stroke-width="3"/>
+    </g>
+    </symbol>
   </defs>
 
-  <g clip-path="url(#clip)">
-    <rect width="900" height="278" fill="url(#bg)"/>
-    <rect width="900" height="278" fill="url(#grid)"/>
+  <rect width="900" height="330" rx="12" fill="#f1e7d6"/>
 
-    <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
-      <!-- endpoint: image -->
-      <rect x="28" y="90" width="108" height="68" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.25"/>
-      <text x="82" y="120" font-size="14" font-weight="700" fill="#f8fafc">image</text>
-      <text x="82" y="140" font-size="11" fill="#94a3b8">path · BGR · PIL</text>
+  <use href="#scene" x="18" y="94" width="120" height="100"/>
+  <use href="#scene" x="762" y="94" width="120" height="100"/>
+  <svg x="762" y="94" width="120" height="100" viewBox="422 50 222 185">
+    <g fill="none" stroke="#e4572e" stroke-width="3.500"><rect x="432" y="147" width="48" height="70"/><rect x="458" y="60" width="92" height="157"/><rect x="553" y="153" width="79" height="64"/></g>
+  </svg>
 
-      <!-- endpoint: Detections -->
-      <rect x="764" y="90" width="108" height="68" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.25"/>
-      <text x="818" y="120" font-size="14" font-weight="700" fill="#f8fafc">Detections</text>
-      <text x="818" y="140" font-size="11" fill="#94a3b8">xyxy · scores · ids</text>
+  <!-- optional wrappers -->
+  <rect x="166" y="40" width="568" height="200" rx="8" fill="none" stroke="#e4572e" stroke-width="2"/>
 
-      <!-- stage: Preprocessor -->
-      <rect x="178" y="82" width="160" height="84" rx="10" fill="#0c2a44" stroke="#38bdf8" stroke-width="1.5"/>
-      <rect x="178" y="82" width="160" height="4" rx="2" fill="#38bdf8"/>
-      <text x="258" y="116" font-size="15" font-weight="700" fill="#f0f9ff">Preprocessor</text>
-      <text x="258" y="138" font-size="11" fill="#bae6fd">resize · pad · to tensor</text>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" text-anchor="middle">
+    <text x="450" y="69" font-size="14" fill="#17211f"><tspan font-weight="700">Optional:</tspan> tiling, test-time augmentation (TTA), ensembles</text>
+    <rect x="180" y="88" width="164" height="136" rx="6" fill="#17211f"/>
+    <text x="262" y="117" font-size="17" font-weight="700" fill="#f1e7d6">Preprocess</text>
+    <text x="262" y="143" font-size="13" fill="#d8d1c1">Resize and pad</text>
+    <text x="262" y="163" font-size="13" fill="#d8d1c1">Crop to a region</text>
+    <text x="262" y="183" font-size="13" fill="#d8d1c1">Fix contrast</text>
+    <text x="262" y="203" font-size="13" fill="#d8d1c1">Check image quality</text>
+    <rect x="368" y="88" width="164" height="136" rx="6" fill="#17211f"/>
+    <text x="450" y="117" font-size="17" font-weight="700" fill="#f1e7d6">Model</text>
+    <text x="450" y="143" font-size="13" fill="#d8d1c1">PyTorch</text>
+    <text x="450" y="163" font-size="13" fill="#d8d1c1">ONNX</text>
+    <text x="450" y="183" font-size="13" fill="#d8d1c1">Your own code</text>
+    <text x="450" y="203" font-size="13" fill="#d8d1c1">Built-in YOLO models</text>
+    <rect x="556" y="88" width="164" height="136" rx="6" fill="#17211f"/>
+    <text x="638" y="117" font-size="17" font-weight="700" fill="#f1e7d6">Postprocess</text>
+    <text x="638" y="143" font-size="13" fill="#d8d1c1">Remove duplicates</text>
+    <text x="638" y="163" font-size="13" fill="#d8d1c1">Filter by class</text>
+    <text x="638" y="183" font-size="13" fill="#d8d1c1">Filter by zone</text>
+    <text x="638" y="203" font-size="13" fill="#d8d1c1">Filter by size</text>
 
-      <!-- stage: ModelStage -->
-      <rect x="370" y="82" width="160" height="84" rx="10" fill="#0b2e1f" stroke="#34d399" stroke-width="1.5"/>
-      <rect x="370" y="82" width="160" height="4" rx="2" fill="#34d399"/>
-      <text x="450" y="116" font-size="15" font-weight="700" fill="#ecfdf5">ModelStage</text>
-      <text x="450" y="138" font-size="11" fill="#a7f3d0">any torch.nn.Module</text>
+    <g fill="#17211f">
+      <text x="78" y="214" font-size="15" font-weight="700">Input</text>
+      <text x="78" y="233" font-size="12.500">Images, video,</text>
+      <text x="78" y="250" font-size="12.500">cameras, streams</text>
+      <text x="822" y="214" font-size="15" font-weight="700">Detections</text>
+      <text x="822" y="233" font-size="12.500">Draw, or save as</text>
+      <text x="822" y="250" font-size="12.500">CSV, COCO, YOLO</text>
+    </g>
 
-      <!-- stage: Postprocessor -->
-      <rect x="562" y="82" width="160" height="84" rx="10" fill="#3b230a" stroke="#f59e0b" stroke-width="1.5"/>
-      <rect x="562" y="82" width="160" height="4" rx="2" fill="#f59e0b"/>
-      <text x="642" y="116" font-size="15" font-weight="700" fill="#fffbeb">Postprocessor</text>
-      <text x="642" y="138" font-size="11" fill="#fde68a">NMS · map to orig. px</text>
-
-      <!-- connectors -->
-      <g stroke="#94a3b8" stroke-width="1.6" fill="none" marker-end="url(#arrow)">
-        <path d="M136 124 H174"/>
-        <path d="M338 124 H366"/>
-        <path d="M530 124 H558"/>
-        <path d="M722 124 H760"/>
-      </g>
-
-      <!-- format tag pills -->
-      <g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10.5">
-        <rect x="292" y="34" width="124" height="22" rx="11" fill="#1e293b" stroke="#475569" stroke-width="1"/>
-        <text x="354" y="49" fill="#cbd5e1">rgb_float01_nchw</text>
-        <path d="M354 56 V78" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
-
-        <rect x="480" y="34" width="132" height="22" rx="11" fill="#1e293b" stroke="#475569" stroke-width="1"/>
-        <text x="546" y="49" fill="#cbd5e1">yolo_xywh_obj_cls</text>
-        <path d="M546 56 V78" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
-      </g>
-
-      <!-- PreprocessMeta bypass -->
-      <path d="M258 166 V214 Q258 220 264 220 H636 Q642 220 642 214 V170" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#metaArrow)"/>
-      <rect x="296" y="206" width="308" height="24" rx="12" fill="#0f172a" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1"/>
-      <text x="450" y="222" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="11" fill="#fbbf24">PreprocessMeta: size · ratio · padding</text>
-
-      <!-- footer caption -->
-      <text x="450" y="256" font-size="11.5" fill="#94a3b8">Format tags are verified on build and stage swap — mismatched stages raise a clear ValueError.</text>
+    <path d="M18 278 H882" stroke="#cdbd9f" stroke-width="1"/>
+    <g font-size="13.500" fill="#17211f">
+      <text x="18" y="306" font-weight="700" text-anchor="start">Also included</text>
+      <text x="182" y="306">ONNX export</text>
+      <text x="318" y="306">HTTP server</text>
+      <text x="472" y="306">Model comparison</text>
+      <text x="655" y="306">Testing on live traffic</text>
+      <text x="838" y="306">Benchmarking</text>
     </g>
   </g>
 
-  <rect x="0.75" y="0.75" width="898.5" height="276.5" rx="13.25" fill="none" stroke="#334155" stroke-width="1.5"/>
+  <g stroke="#17211f" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M141 156 H177"/><path d="M345 156 H366"/><path d="M533 156 H554"/><path d="M721 156 H759"/>
+  </g>
 </svg>
