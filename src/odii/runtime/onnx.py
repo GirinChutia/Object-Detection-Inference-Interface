@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,8 @@ class OnnxStage(ModelStage):
             num_classes=num_classes,
             dtype="fp32",
         )
+        #: rebuilds a CPU-only session if an auto-selected accelerator fails at run time
+        self._cpu_fallback = None
         if session is not None:
             self.onnx_path = Path(onnx_path) if onnx_path is not None else None
             self.session = session
@@ -67,6 +70,10 @@ class OnnxStage(ModelStage):
             chosen = _select_providers(ort, providers)
             self.onnx_path = path
             self.session = ort.InferenceSession(str(path), providers=chosen)
+            if providers is None and chosen[0] != "CPUExecutionProvider":
+                self._cpu_fallback = lambda: ort.InferenceSession(
+                    str(path), providers=["CPUExecutionProvider"]
+                )
 
         inputs = self.session.get_inputs()
         input_meta = inputs[0]
@@ -83,7 +90,21 @@ class OnnxStage(ModelStage):
         arr = np.asarray(x, dtype=self._input_dtype)
         if not arr.flags.c_contiguous:
             arr = np.ascontiguousarray(arr)
-        outputs = self.session.run(self._output_names, {self._input_name: arr})
+        feed = {self._input_name: arr}
+        try:
+            outputs = self.session.run(self._output_names, feed)
+        except Exception as exc:
+            if self._cpu_fallback is None:
+                raise
+            # e.g. CoreML cannot build an execution plan for the YOLOv4 graph
+            warnings.warn(
+                f"onnxruntime accelerator failed ({str(exc)[:200]}); falling back to "
+                "CPUExecutionProvider",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            self.session, self._cpu_fallback = self._cpu_fallback(), None
+            outputs = self.session.run(self._output_names, feed)
         if len(outputs) == 1:
             return outputs[0]
         return list(outputs)

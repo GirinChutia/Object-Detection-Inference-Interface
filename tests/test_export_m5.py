@@ -222,3 +222,27 @@ def test_unwrap_output_preserves_darknet_boxes_confs_pair():
     single_wrapped = _make_unwrap_output(_PairModule(), "yolo_xywh_obj_cls")
     out_single = single_wrapped(torch.zeros((1, 3, 32, 32)))
     assert out_single is boxes
+
+
+def test_real_exporter_round_trip(tmp_path):
+    """Runs the real torch -> ONNX -> onnxruntime path when the export extra is installed."""
+    pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    import torch
+
+    from odii.pipeline import Pipeline
+    from odii.post import YoloNMS
+    from odii.pre import Letterbox
+
+    class Head(torch.nn.Module):
+        def forward(self, x):
+            row = torch.tensor([320.0, 320.0, 100.0, 100.0, 0.9, 0.9, 0.05])
+            return row.expand(x.shape[0], 1, 7) + x.mean(dim=(1, 2, 3)).view(-1, 1, 1) * 0
+
+    pre, post = Letterbox(640), YoloNMS()
+    pipe = Pipeline(
+        pre, Head(), post, class_names=["a", "b"], device="cpu",
+        model_input_format=pre.output_format, model_output_format=post.input_format,
+    )
+    out = odii.export(pipe, tmp_path / "bundle")
+    assert len(odii.load(out, providers=["CPUExecutionProvider"])(np.zeros((64, 64, 3), np.uint8)))

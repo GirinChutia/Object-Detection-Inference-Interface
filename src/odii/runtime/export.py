@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -110,6 +111,11 @@ def _default_onnx_export(
         output_names = ["output"]
         dynamic_axes = {"images": {0: "batch"}, "output": {0: "batch"}} if dynamic_batch else None
 
+    # torch>=2.9 defaults to the dynamo exporter, which needs onnxscript and ignores
+    # dynamic_axes; keep the TorchScript exporter this function is written for.
+    legacy_kwargs = (
+        {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
+    )
     torch.onnx.export(
         wrapped,
         dummy,
@@ -118,6 +124,7 @@ def _default_onnx_export(
         input_names=["images"],
         output_names=output_names,
         dynamic_axes=dynamic_axes,
+        **legacy_kwargs,
     )
 
 
@@ -196,5 +203,12 @@ def export(
         )
         report = diff(export_pipe, onnx_pipe, imgs)
         report.assert_no_regression()
+        if not (report.total_matched or report.total_only_baseline or report.total_only_candidate):
+            warnings.warn(
+                "ONNX parity check is inconclusive: the verification images produced no "
+                "detections. Pass verify_images= (CLI: --verify-image) with real examples.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     return target_dir
