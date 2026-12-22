@@ -199,13 +199,14 @@ class _V6Stage(ModelStage):
         return y
 
 
-def _load_model(path):
+def _load_model(path, trust: bool = False):
     import torch
+
+    ckpt = load_checkpoint(path, aliases=ALIASES, trust=trust)  # fails before the vendor imports
 
     from .._vendor.yolov6.layers.common import RepVGGBlock
     from .._vendor.yolov6.utils.torch_utils import fuse_model
 
-    ckpt = load_checkpoint(path, aliases=ALIASES)
     model = fuse_model(ckpt["ema" if ckpt.get("ema") else "model"].float()).eval()
     for layer in model.modules():  # upstream `model_switch` to deploy mode
         if isinstance(layer, RepVGGBlock):
@@ -216,11 +217,11 @@ def _load_model(path):
 
 
 def build(variant: str = "", *, weights=None, device="auto", class_names=None, size: int = 640,
-          dtype: str = "fp32", fixed_size: bool = False, **_):
+          dtype: str = "fp32", fixed_size: bool = False, trust: bool = False, **_):
     import warnings
 
     p = check_weights_path(weights, ".pt", WEIGHTS_URL)
-    model = _load_model(p)
+    model = _load_model(p, trust)
     nc = int(model.detect.nc) if hasattr(getattr(model, "detect", None), "nc") else 80
     if class_names is None:
         if nc == 80:

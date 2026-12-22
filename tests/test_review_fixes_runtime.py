@@ -197,7 +197,7 @@ def test_export_after_running_on_accelerator(weights_dir, tmp_path, name, weight
     else:
         pytest.skip("needs MPS or CUDA")
 
-    kw = {"fixed_size": True} if name == "yolov7" else {}
+    kw = {"fixed_size": True, "trust": True} if name == "yolov7" else {}
     pipe = odii.load(name, weights=weights_dir / weight, device=device, **kw)
     pipe(np.zeros((480, 640, 3), np.uint8))  # fills the grid caches on the accelerator
     with pytest.warns(UserWarning):  # random verification image finds nothing

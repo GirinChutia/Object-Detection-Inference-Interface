@@ -167,10 +167,10 @@ class Yolov7Postprocessor(Postprocessor):
         return [self._post_single(pred[i], meta, conf, iou) for i, meta in enumerate(metas)]
 
 
-def _load_model(path):
+def _load_model(path, trust: bool = False):
     from torch import nn
 
-    ckpt = load_checkpoint(path, aliases=ALIASES)
+    ckpt = load_checkpoint(path, aliases=ALIASES, trust=trust)
     model = ckpt["ema" if ckpt.get("ema") else "model"].float().fuse().eval()
     for m in model.modules():  # upstream compatibility updates
         if type(m) in (nn.Hardswish, nn.LeakyReLU, nn.ReLU, nn.ReLU6, nn.SiLU):
@@ -181,11 +181,11 @@ def _load_model(path):
 
 
 def build(variant: str = "", *, weights=None, device="auto", class_names=None, size: int = 640,
-          dtype: str = "fp32", fixed_size: bool = False, **_):
+          dtype: str = "fp32", fixed_size: bool = False, trust: bool = False, **_):
     import warnings
 
     p = check_weights_path(weights, ".pt", WEIGHTS_URL)
-    model = _load_model(p)
+    model = _load_model(p, trust)
     nc = int(model.nc) if hasattr(model, "nc") else len(model.names)
     if class_names is None:
         if nc == 80:

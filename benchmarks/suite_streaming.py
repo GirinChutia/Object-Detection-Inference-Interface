@@ -217,6 +217,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--model", required=True, help="Registered ODII model name (e.g. yolov7).")
     p.add_argument("--weights", default=None, help="Path to model weights file.")
+    p.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints (YOLOv6/YOLOv7), which can run code; only for files you trust")
     p.add_argument(
         "--source",
         default=None,
@@ -248,7 +250,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def _run_suite(args: argparse.Namespace, source_path: Path, synthetic: bool) -> int:
-    det = odii.load(args.model, weights=args.weights, device=args.device)
+    det = odii.load(args.model, weights=args.weights, device=args.device,
+                    **({"trust": True} if args.trust else {}))
     loaded_device = str(det.device) if det.device is not None else "none"
     env = _collect_env(loaded_device)
     _print_env(env)

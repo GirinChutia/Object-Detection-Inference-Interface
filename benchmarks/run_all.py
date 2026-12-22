@@ -32,6 +32,8 @@ def build_command(name: str, args: argparse.Namespace, out_dir: Path) -> list[st
     cmd = [sys.executable, str(_HERE / script), "--out", str(out_dir / f"{name}.json")]
     if needs_model:
         cmd += ["--model", args.model, "--weights", args.weights]
+        if args.trust:
+            cmd.append("--trust")
     if name == "deployment":
         # suite 3 is CPU-only and compares against a bundle when one is given
         if args.bundle:
@@ -47,6 +49,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--weights", help="weights for --model (needed by model suites)")
     p.add_argument("--bundle", help="exported ONNX bundle, compared in the deployment suite")
     p.add_argument("--device", default="auto")
+    p.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints (YOLOv6/YOLOv7), which can run code")
     p.add_argument("--suites", default=",".join(SUITES), help="comma-separated subset")
     p.add_argument("--cooldown", type=float, default=0.0,
                    help="seconds between suites (use ~10 on fanless laptops)")

@@ -38,8 +38,8 @@ To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir=
 
 ```bash
 odii models
-odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --conf 0.5 --save out.jpg
-odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --json
+odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --conf 0.5 --save out.jpg
+odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --json
 ```
 
 Run `odii <command> --help` to see every option.

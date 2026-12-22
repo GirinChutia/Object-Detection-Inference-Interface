@@ -39,6 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--device", default="auto")
     q.add_argument("--save", help="write an annotated image here")
     q.add_argument("--json", action="store_true", help="print detections as JSON")
+    q.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
 
     e = sub.add_parser("export", help="export a model to a self-contained ODII ONNX bundle")
     e.add_argument("model")
@@ -56,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--allow-partial", action="store_true")
     e.add_argument("--half", action="store_true")
     e.add_argument("--device", default="auto")
+    e.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
 
     s = sub.add_parser("serve", help="serve a model or ODII bundle over HTTP")
     s.add_argument("model", metavar="MODEL_OR_BUNDLE")
@@ -70,6 +74,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-concurrency", type=int, default=4)
     s.add_argument("--no-warmup", action="store_true")
     s.add_argument("--device", default="auto")
+    s.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
 
     d = sub.add_parser("diff", help="compare two models or bundles on the same images")
     d.add_argument("baseline", metavar="BASELINE", help="model name or bundle directory")
@@ -87,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--assert-no-regression", action="store_true",
                    help="exit 1 if the candidate breaches the default parity thresholds")
     d.add_argument("--device", default="auto")
+    d.add_argument("--baseline-trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
+    d.add_argument("--candidate-trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
 
     b = sub.add_parser("bench", help="profile latency and memory of a model or bundle")
     b.add_argument("model", metavar="MODEL_OR_BUNDLE")
@@ -101,16 +111,20 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--enhancer", choices=("tta", "tiled"), help="profile behind an enhancer")
     b.add_argument("--out", help="write JSON results here")
     b.add_argument("--device", default="auto")
+    b.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
     return p
 
 
-def _load(name, *, weights, config, exp, names, device):
+def _load(name, *, weights, config, exp, names, device, trust=False):
     """Load a bundle directory or a registered model for diff/bench."""
     import odii
 
     if Path(name).is_dir() and (Path(name) / "odii.json").is_file():
         return odii.load(name)
     kw = {k: v for k, v in (("config", config), ("exp", exp)) if v}
+    if trust:
+        kw["trust"] = True
     return odii.load(name, weights=weights, device=device, class_names=names, **kw)
 
 
@@ -144,6 +158,7 @@ def _cmd_diff(args) -> int:
             exp=getattr(args, f"{side}_exp"),
             names=args.names,
             device=args.device,
+            trust=getattr(args, f"{side}_trust"),
         )
         sides[side].warmup()
     report = odii.diff(
@@ -174,7 +189,7 @@ def _cmd_bench(args) -> int:
     batch_sizes = [int(x) for x in args.batch_sizes.split(",") if x.strip()]
     images = _expand_images(args.image) if args.image else None
     det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
-                names=args.names, device=args.device)
+                names=args.names, device=args.device, trust=args.trust)
     name = Path(args.model).name
     if args.enhancer:
         det = getattr(odii, args.enhancer)(det)
@@ -214,6 +229,8 @@ def main(argv=None) -> int:
             kw["exp"] = args.exp
         if args.fixed_size:
             kw["fixed_size"] = True
+        if args.trust:
+            kw["trust"] = True
         try:
             det = odii.load(
                 args.model,
@@ -266,6 +283,8 @@ def main(argv=None) -> int:
                     kw["config"] = args.config
                 if args.exp:
                     kw["exp"] = args.exp
+                if args.trust:
+                    kw["trust"] = True
                 det = odii.load(
                     args.model,
                     weights=args.weights,
@@ -293,6 +312,8 @@ def main(argv=None) -> int:
         kw["config"] = args.config
     if args.exp:
         kw["exp"] = args.exp
+    if args.trust:
+        kw["trust"] = True
     try:
         det = odii.load(args.model, weights=args.weights, device=args.device,
                         class_names=args.names, **kw)

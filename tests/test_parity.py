@@ -66,6 +66,11 @@ CFG_FILES = {"yolov3": "yolov3.cfg", "yolov4": "yolov4.cfg"}
 NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4), "yolov6s": (0.0, 1e-4), "yolov4": (0.0, 1e-4), "yolov3": (0.0, 1e-4)}  # models are added here as they are ported
 
 
+def _trust(model):
+    """YOLOv6 and YOLOv7 checkpoints are pickled models and need trust=True."""
+    return {"trust": True} if model in ("yolov6s", "yolov7") else {}
+
+
 def _to_record(det, conf, iou):
     return {"conf": conf, "iou": iou, "boxes": det.xyxy.tolist(), "scores": det.scores.tolist(),
             "classes": det.class_ids.tolist()}
@@ -81,7 +86,7 @@ def test_new_api_matches_baseline(model, weights_dir):
     if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
         pytest.skip(f"baseline captured with OpenCV {base['opencv']}, have {cv2.__version__} "
                     "(cv2.resize output differs across versions)")
-    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "cpu"}
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "cpu", **_trust(model)}
     if model in CFG_FILES:
         kw["config"] = weights_dir / CFG_FILES[model]
     det = odii.load(model, **kw)
@@ -111,7 +116,7 @@ def test_all_models_load_in_one_process_and_run(weights_dir):
 
     dets = {}
     for m in ["yolov7", "yolov6s", "yolox-s", "yolov4", "yolov3", "yolov7", "yolov6s"]:
-        kw = {"weights": weights_dir / WEIGHT_FILES[m], "device": "cpu"}
+        kw = {"weights": weights_dir / WEIGHT_FILES[m], "device": "cpu", **_trust(m)}
         dets[m] = odii.load(m, **kw)
         out = dets[m](str(ROOT / "tests" / "images" / "test_image.jpg"))
         assert len(out) >= 2, m
@@ -140,7 +145,7 @@ def test_mps_close_to_cpu_baseline(model, weights_dir):
     base = _load(BASELINES / f"{model}.json")
     if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
         pytest.skip("OpenCV version differs from baseline")
-    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "mps"}
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "mps", **_trust(model)}
     if model in CFG_FILES:
         kw["config"] = weights_dir / CFG_FILES[model]
     det = odii.load(model, **kw)

@@ -188,7 +188,8 @@ def test_tta_scales_with_real_models(weights_dir, name, weight):
     from pathlib import Path
 
     img = cv2.imread(str(next(iter(sorted((Path(__file__).parent / "images").glob("*.jpg"))))))
-    pipe = odii.load(name, weights=weights_dir / weight, device="cpu")
+    trust = name in ("yolov6s", "yolov7")  # pickled checkpoints
+    pipe = odii.load(name, weights=weights_dir / weight, device="cpu", trust=trust)
     base = pipe(img)
     assert len(base)
     for scale in (0.75, 1.25):

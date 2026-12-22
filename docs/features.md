@@ -50,6 +50,7 @@ from odii.post import SizeFilter, ZoneFilter
 det = odii.load(
     "yolov7",
     weights="weights/yolov7.pt",
+    trust=True,  # YOLOv7 is a pickled checkpoint; use only files you trust
     pre_hooks=[ROICrop((60, 20, 880, 610))],
     quality_gate=InputQualityGate(min_blur=20.0),       # flags poor inputs in dets.meta["quality"]
     post_filters=[ZoneFilter([[(0, 0), (450, 0), (450, 613), (0, 613)]]), SizeFilter(min_area=500)],

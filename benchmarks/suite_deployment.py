@@ -59,6 +59,7 @@ def _run_target_subprocess(
     image_path: str,
     runs: int,
     warmup: int,
+    trust: bool = False,
 ) -> dict[str, Any]:
     """Benchmark a single runtime target (``onnx`` bundle or ``torch`` model) in a fresh process.
 
@@ -77,6 +78,7 @@ weights = sys.argv[3] or None
 image_path = sys.argv[4]
 runs = int(sys.argv[5])
 warmup = int(sys.argv[6])
+trust = sys.argv[7] == "1"
 
 img = read_image(image_path)
 
@@ -84,7 +86,7 @@ t_load_0 = time.perf_counter()
 if mode == "onnx":
     det = odii.load(target, providers=["CPUExecutionProvider"])
 else:
-    det = odii.load(target, weights=weights, device="cpu")
+    det = odii.load(target, weights=weights, device="cpu", **({"trust": True} if trust else {}))
 load_ms = (time.perf_counter() - t_load_0) * 1000.0
 
 for _ in range(warmup):
@@ -131,6 +133,7 @@ print(json.dumps(payload))
             image_path,
             str(runs),
             str(warmup),
+            "1" if trust else "0",
         ],
         check=True,
         capture_output=True,
@@ -146,11 +149,13 @@ def _measure_parity(
     model_name: str,
     weights: str | None,
     image_path: str,
+    trust: bool = False,
 ) -> dict[str, Any]:
     """Run ``odii.diff`` comparing the PyTorch model (baseline) against the ONNX bundle."""
     import odii
 
-    baseline = odii.load(model_name, weights=weights, device="cpu")
+    baseline = odii.load(model_name, weights=weights, device="cpu",
+                         **({"trust": True} if trust else {}))
     candidate = odii.load(bundle_dir, providers=["CPUExecutionProvider"])
     report = odii.diff(baseline, candidate, [image_path])
     return report.summary()
@@ -197,6 +202,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--bundle", default=None, help="Path to exported ODII ONNX bundle directory.")
     p.add_argument("--model", default=None, help="Registered ODII PyTorch model name (e.g. yolov7).")
     p.add_argument("--weights", default=None, help="Path to PyTorch model weights file.")
+    p.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints (YOLOv6/YOLOv7), which can run code; only for files you trust")
     p.add_argument(
         "--image",
         default="tests/images/test_image.jpg",
@@ -248,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             image_path=args.image,
             runs=args.runs,
             warmup=args.warmup,
+            trust=args.trust,
         )
         results.append(res)
         if args.cooldown > 0 and idx < len(targets) - 1:
@@ -259,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     parity: dict[str, Any] | None = None
     if args.bundle and args.model:
         print()
-        parity = _measure_parity(args.bundle, args.model, args.weights, args.image)
+        parity = _measure_parity(args.bundle, args.model, args.weights, args.image, args.trust)
         print("## Parity (`odii.diff`)")
         print(
             f"- **matched:** {parity['total_matched']} | "

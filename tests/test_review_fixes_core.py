@@ -55,7 +55,7 @@ def test_yolov6_ml_heads_unpickle(tmp_path, module, anchors):
         assert type(head).__module__ == f"yolov6.{module}"
         torch.save({"model": head}, path)
 
-    loaded = load_checkpoint(path, aliases=ALIASES)["model"].eval()
+    loaded = load_checkpoint(path, aliases=ALIASES, trust=True)["model"].eval()
     feats = [torch.zeros(1, 8, n, n) for n in (8, 4, 2)]
     with torch.no_grad():
         out = loaded(feats)
@@ -389,5 +389,5 @@ def test_yolov6_ml_architecture_loads_and_runs(tmp_path, fuse_ab):
     path = tmp_path / "m.pt"
     torch.save({"model": Model(config, num_classes=2, fuse_ab=fuse_ab), "ema": None}, path)
 
-    pipe = odii.load("yolov6s", weights=path, device="cpu", class_names=["a", "b"])
+    pipe = odii.load("yolov6s", weights=path, device="cpu", class_names=["a", "b"], trust=True)
     assert len(pipe(np.zeros((96, 128, 3), np.uint8), conf=0.9)) == 0

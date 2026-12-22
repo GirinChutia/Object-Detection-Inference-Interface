@@ -77,6 +77,6 @@ def test_cli_runs_via_entry_module(tmp_path):
 def test_cli_predict_json(weights_dir, capfd):
     img = Path(__file__).parent / "images" / "test_image.jpg"
     assert cli.main(["predict", "yolov7", str(img), "--weights", str(weights_dir / "yolov7.pt"),
-                     "--device", "cpu", "--json"]) == 0
+                     "--device", "cpu", "--json", "--trust"]) == 0
     data = json.loads(capfd.readouterr().out)
     assert len(data["boxes"]) == 4 and data["class_names"]

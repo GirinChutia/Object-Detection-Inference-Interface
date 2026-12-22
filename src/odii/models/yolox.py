@@ -139,7 +139,7 @@ def load_exp_file(path):
 
 
 def build(variant: str = "s", *, weights=None, device="auto", class_names=None, exp=None,
-          size: int = 640, dtype: str = "fp32", **_):
+          size: int = 640, dtype: str = "fp32", trust: bool = False, **_):
     p = check_weights_path(weights, ".pth", WEIGHTS_URL)
     if exp is None:
         with as_file(files("odii").joinpath(f"data/yolox_exps/yolox_{variant}.py")) as f:
@@ -165,7 +165,7 @@ def build(variant: str = "s", *, weights=None, device="auto", class_names=None, 
                          f"has num_classes={num_classes}; pass exp= for a custom model")
 
     model = exp_obj.get_model()
-    ckpt = load_checkpoint(p)
+    ckpt = load_checkpoint(p, trust=trust)
     model.load_state_dict(ckpt["model"])
     stage = ModelStage(model, input_format="yolox_bgr255_nchw",
                        output_format="yolox_decoded_xywh_obj_cls", num_classes=num_classes,

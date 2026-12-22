@@ -21,10 +21,16 @@ def load(
     post_filters=None,
     provenance: bool = False,
     providers=None,
+    trust: bool = False,
     _session=None,
     **kwargs,
 ):
-    """Build a Pipeline for a registered model or an ODII bundle directory."""
+    """Build a Pipeline for a registered model or an ODII bundle directory.
+
+    Checkpoints load in PyTorch's safe mode. YOLOv6 and YOLOv7 files are pickled
+    models, so they need ``trust=True``, which lets the file run code. Use it only for
+    files whose source you trust. Bundles ignore ``trust``.
+    """
     bundle_path = Path(name)
     if bundle_path.is_dir() and (bundle_path / "odii.json").is_file():
         from .runtime.bundle import load_bundle
@@ -52,6 +58,8 @@ def load(
         kwargs["dtype"] = dtype
     if fixed_size is not None:
         kwargs["fixed_size"] = fixed_size
+    if trust:  # passed only when set, so factories without a `trust` parameter still work
+        kwargs["trust"] = True
     try:
         pipeline = entry.factory(
             weights=weights,

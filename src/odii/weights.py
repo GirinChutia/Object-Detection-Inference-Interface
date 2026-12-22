@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib
+import pickle
 import sys
 from pathlib import Path
 
@@ -59,10 +60,26 @@ def module_aliases(aliases: dict[str, str]):
                 sys.modules[k] = before[k]
 
 
-def load_checkpoint(path, aliases: dict[str, str] | None = None):
-    """torch.load on CPU. weights_only=False is required for full-model pickles:
-    loading executes pickled code, so only load checkpoints you trust."""
+def load_checkpoint(path, aliases: dict[str, str] | None = None, trust: bool = False):
+    """torch.load on CPU.
+
+    By default the file is read in PyTorch's safe mode (weights_only=True), which
+    refuses pickled Python objects. Full-model pickles (YOLOv6, YOLOv7) need
+    ``trust=True``. Loading them runs code stored in the file, so only use it for
+    files whose source you trust.
+    """
     import torch
+
+    if not trust:
+        try:
+            return torch.load(str(path), map_location="cpu", weights_only=True)
+        except pickle.UnpicklingError as exc:
+            name = Path(path).name
+            raise ValueError(
+                f"{name} contains pickled Python objects, or it is damaged. Loading it "
+                "can run code stored in the file. If you trust its source, pass "
+                "trust=True to odii.load (or --trust on the command line)."
+            ) from exc
 
     ctx = module_aliases(aliases) if aliases else contextlib.nullcontext()
     with ctx:

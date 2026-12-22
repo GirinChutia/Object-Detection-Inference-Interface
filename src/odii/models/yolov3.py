@@ -16,7 +16,7 @@ from .._kernels import batched_nms
 from ..detections import Detections
 from ..pipeline import Pipeline
 from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
-from ..weights import check_weights_path
+from ..weights import check_weights_path, load_checkpoint
 from .yolov4 import _bundled_cfg, darknet_names
 
 WEIGHTS_URL = "https://pjreddie.com/media/files/yolov3.weights"
@@ -175,9 +175,7 @@ class _DarknetV3Stage(ModelStage):
 
 
 def build(variant: str = "", *, weights=None, device="auto", class_names=None, config=None,
-          size: int = 416, dtype: str = "fp32", **_):
-    import torch
-
+          size: int = 416, dtype: str = "fp32", trust: bool = False, **_):
     from .._vendor.yolov3.models import Darknet
     from .._vendor.yolov3.utils.utils import weights_init_normal
 
@@ -194,7 +192,7 @@ def build(variant: str = "", *, weights=None, device="auto", class_names=None, c
     names = darknet_names(class_names, nc)
     model.apply(weights_init_normal)
     if p.suffix.lower() == ".pth":
-        model.load_state_dict(torch.load(str(p), map_location="cpu"))
+        model.load_state_dict(load_checkpoint(p, trust=trust))
     else:
         model.load_darknet_weights(str(p))
     stage = _DarknetV3Stage(model, input_format="rgb_float01_nchw",

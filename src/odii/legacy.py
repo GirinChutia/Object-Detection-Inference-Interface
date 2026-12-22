@@ -176,6 +176,8 @@ class INFERENCE:
             kw = {"weights": self.model_paths["weights"], "device": self.device}
             if self.model_name in ("yolov3", "yolov4"):
                 kw["config"] = self.model_paths["config"]
+            if self.model_name in ("yolov6", "yolov7"):  # 0.1.x loaded these pickles without asking
+                kw["trust"] = True
             self._pipeline = odii.load(self.model_name.replace("_", "-"), **kw)
             self.model_loaded = True
         return self._pipeline

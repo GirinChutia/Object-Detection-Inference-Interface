@@ -139,7 +139,7 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 These are tested on CPU and Apple silicon (MPS). CUDA is untested. You can load your own trained weights too: see the [built-in models guide](docs/models.md).
 
 > [!WARNING]
-> Only load checkpoints from sources you trust. YOLOv6 and YOLOv7 checkpoints are pickled models, so loading one can run code stored in the file.
+> ODII loads checkpoints in PyTorch's safe mode. YOLOv6 and YOLOv7 files are pickled models, so they need `trust=True` (or `--trust` on the command line). Trusting a file lets it run code, so only do this for files whose source you trust. Use a recent PyTorch too, because safe mode itself has had security fixes.
 
 ## Learn more
 

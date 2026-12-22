@@ -19,7 +19,7 @@ All five models are tested on CPU and Apple silicon (MPS), where results can dif
 For YOLOv6 and YOLOv7, pass `class_names=` as a list or a `.names` file. ODII checks its length against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, and YOLOX accepts `exp="my_exp.py"`. If a non-COCO model has no names, ODII warns you and uses `class_0`, `class_1`, and so on.
 
 > [!WARNING]
-> Only load checkpoints from sources you trust. YOLOv6 and YOLOv7 checkpoints are pickled models, so loading one can run code stored in the file.
+> ODII loads checkpoints in PyTorch's safe mode. YOLOv6 and YOLOv7 files are pickled models, so they need `trust=True` (or `--trust` on the command line). Trusting a file lets it run code, so only do this for files whose source you trust. Use a recent PyTorch too, because safe mode itself has had security fixes.
 
 ## Swap a step
 

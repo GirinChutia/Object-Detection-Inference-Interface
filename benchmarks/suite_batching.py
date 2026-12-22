@@ -81,6 +81,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument("--model", required=True, help="Registered ODII model name (e.g. yolov7).")
     p.add_argument("--weights", default=None, help="Path to model weights file.")
+    p.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints (YOLOv6/YOLOv7), which can run code; only for files you trust")
     p.add_argument(
         "--image",
         default="tests/images/test_image.jpg",
@@ -143,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
             }
             if args.fixed_size:
                 load_kwargs["fixed_size"] = True
+            if args.trust:
+                load_kwargs["trust"] = True
             det = odii.load(args.model, **load_kwargs)
             loaded_device = str(det.device) if det.device is not None else "none"
             active_dtype = dtype

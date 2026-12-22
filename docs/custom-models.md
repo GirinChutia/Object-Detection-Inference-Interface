@@ -126,4 +126,6 @@ my-detector = "my_package.odii_plugin:build_my_detector"
   their upstream projects do (see [Built-in models](models.md)).
 - Checkpoints are loaded with `map_location="cpu"` and then moved to the device, so the same
   weights work on CUDA, Apple Silicon (MPS) and CPU.
-- Loading a pickled checkpoint executes code. Only load files you trust.
+- ODII loads checkpoints in PyTorch's safe mode and refuses pickled ones. YOLOv6 and YOLOv7 files are
+  pickled, so they need `trust=True` (or `--trust`), which lets the file run code. Only use it for
+  files you trust.
