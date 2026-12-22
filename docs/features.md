@@ -95,7 +95,7 @@ ODII runs the original and each flip at every scale, so `flips=("h",)` with `sca
 
 With the default merge, a box that only some passes find gets a lower score, so TTA can remove doubtful boxes as well as add missed ones. On those photos, the number of objects changed by two at most. Try it on your own images before you pay for the extra time.
 
-`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. To pull out boxes for a person to check:
+`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. In [our tests on COCO](evaluation.md#results), a low score was a better sign of a wrong box than high disagreement, so check both on your own images. To pull out boxes for a person to check:
 
 ```python
 dets = tta(image, conf=0.25)

@@ -64,6 +64,7 @@ Replace `torch` with another extra, or combine them, as in `odii[torch,export]`:
 | `export` | Export models with `odii export` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
 | `plot` | Call the deprecated `plot_results` |
+| `eval` | Measure accuracy with `odii.evaluate` or `odii eval` |
 
 </details>
 
@@ -76,7 +77,7 @@ Replace `torch` with another extra, or combine them, as in `odii[torch,export]`:
   <br><sub>YOLOX-s, 416-pixel tiles, <code>conf=0.25</code>. Counts are for the whole photo, cropped here. Photo: David Kernan, <a href="examples/images/SOURCES.md">CC BY 4.0</a></sub>
 </p>
 
-**Double-check each detection.** Test-time augmentation (TTA) runs the same photo several times, for example as it is, mirrored, and enlarged. ODII merges the results into one set of boxes and tells you how much the passes disagreed about each box, so you can spot the doubtful ones.
+**Get a second opinion.** Test-time augmentation (TTA) runs the same photo several times, for example as it is, mirrored, and enlarged. ODII merges the results into one set of boxes and reports how much the passes disagreed about each one.
 
 ```python
 tta = odii.tta(det, flips=("h",), scales=(1.0, 1.5))   # 4 passes: 2 sizes, each also mirrored
@@ -98,6 +99,7 @@ Wrap or extend any detector in a line or two:
 | Read video, folders, or cameras | `det.stream("clip.mp4")` | [Notebook 5](examples/05_video_and_streams.ipynb) |
 | Run without PyTorch | `odii.export(det, "bundle/")` | [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb) |
 | Serve over HTTP | `odii serve bundle/` | [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb) |
+| Measure accuracy (mAP) on labelled images | `odii.evaluate(det, "data.yaml")` | [Evaluation guide](docs/evaluation.md) |
 | Compare two models | `odii.diff(det_a, det_b, images)` | [Notebook 7](examples/07_compare_and_monitor.ipynb) |
 | Try a new model on live traffic | `odii.shadow(det_a, det_b, "logs/")` | [Notebook 7](examples/07_compare_and_monitor.ipynb) |
 
@@ -149,6 +151,7 @@ These are tested on CPU and Apple silicon (MPS). CUDA is untested. You can load 
 | [Built-in models](docs/models.md) | Input sizes, custom checkpoints, and swapping steps |
 | [Custom models](docs/custom-models.md) | Bringing your own network |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, comparing models, and the command line |
+| [Evaluation](docs/evaluation.md) | Accuracy (mAP) on labelled images, comparing two models, and checking TTA and tiling |
 
 The seven [example notebooks](examples/README.md) have their outputs saved, so you can read them on GitHub. Start with the [quickstart](examples/01_quickstart.ipynb).
 

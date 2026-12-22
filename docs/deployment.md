@@ -30,7 +30,7 @@ odii diff yolox-s bundle/ tests/images --baseline-weights weights/yolox_s.pth --
 odii bench yolox-s --weights weights/yolox_s.pth --image tests/images/test_image.jpg --batch-sizes 1,4
 ```
 
-`odii diff` matches detections by class name and box overlap. With `--assert-no-regression`, it exits with status 1 if the candidate exceeds the default error thresholds.
+`odii diff` matches detections by class name and box overlap. With `--assert-no-regression`, it exits with status 1 if the candidate exceeds the default error thresholds. To measure accuracy against labelled images instead of agreement, see the [evaluation guide](evaluation.md).
 
 To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir="shadow/")`. It returns the primary model's results and logs the differences in the background.
 
