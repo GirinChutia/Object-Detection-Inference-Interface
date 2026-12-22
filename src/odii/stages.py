@@ -151,11 +151,19 @@ class ModelStage:
             return self.module(x)
 
 
-def _slice_batch_item(raw, i: int):
+def _slice_batch_item(raw, i: int, _top: bool = True):
+    """Image ``i`` of a batched model output, shaped like the output for a batch of one."""
+    if _top and isinstance(raw, (list, tuple)) and raw and all(isinstance(r, dict) for r in raw):
+        return type(raw)([raw[i]])  # one dict per image (torchvision detectors)
+    if isinstance(raw, dict):  # one dict of batched arrays (DETR-style)
+        items = {k: _slice_batch_item(v, i, False) for k, v in raw.items()}
+        return items if type(raw) is dict else type(raw)(**items)
     if isinstance(raw, list):
-        return [_slice_batch_item(item, i) for item in raw]
+        return [_slice_batch_item(item, i, False) for item in raw]
     if isinstance(raw, tuple):
-        return tuple(_slice_batch_item(item, i) for item in raw)
+        return tuple(_slice_batch_item(item, i, False) for item in raw)
+    if raw is None:
+        return None
     return raw[i : i + 1]
 
 
