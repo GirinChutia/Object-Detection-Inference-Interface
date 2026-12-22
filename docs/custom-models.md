@@ -123,7 +123,7 @@ my-detector = "my_package.odii_plugin:build_my_detector"
 ## Notes
 
 - Boxes from reusable stages are float; the built-in postprocessors round or truncate exactly as
-  their upstream projects do (see [Built-in models](../README.md#built-in-models)).
+  their upstream projects do (see [Built-in models](models.md)).
 - Checkpoints are loaded with `map_location="cpu"` and then moved to the device, so the same
   weights work on CUDA, Apple Silicon (MPS) and CPU.
 - Loading a pickled checkpoint executes code. Only load files you trust.
