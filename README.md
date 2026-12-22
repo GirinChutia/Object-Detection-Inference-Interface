@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Run any object detector in Python, whether it's your own PyTorch or ONNX model or one of the built-in ones.<br>
+  Run any object detector in Python, whether it's your own PyTorch or ONNX model or one of the built-in RF-DETR, D-FINE, and YOLO models.<br>
   ODII adds tiling, test-time augmentation, video streaming, and an HTTP server on top.
 </p>
 
@@ -141,7 +141,15 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 | `yolov6` `-n` `-s` `-m` `-l` | [`.pt` files](https://github.com/meituan/YOLOv6#benchmark) | GPL-3.0 |
 | `yolov7` | [`.pt` files](https://github.com/WongKinYiu/yolov7#performance) | GPL-3.0 |
 
-These are tested on CPU and Apple silicon (MPS). CUDA is untested. You can load your own trained weights too: see the [built-in models guide](docs/models.md).
+RF-DETR and D-FINE were the most accurate in our tests. They need the `detr` extra, and ODII downloads their weights when you pass a Hugging Face ID:
+
+```python
+det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
+```
+
+On 500 COCO photos, `rfdetr-s` scored 55.3 AP, `dfine-s` 50.5, `yolov6-s` 46.4, and `yolox-s` 42.5. The [models guide](docs/models.md#rf-detr-and-d-fine) has the details.
+
+The built-in models are tested on CPU and Apple silicon (MPS). CUDA is untested. You can load your own trained weights too: see the [built-in models guide](docs/models.md).
 
 > [!WARNING]
 > ODII loads checkpoints in PyTorch's safe mode. YOLOv6 and YOLOv7 files are pickled models, so they need `trust=True` (or `--trust` on the command line). Trusting a file lets it run code, so only do this for files whose source you trust. Use a recent PyTorch too, because safe mode itself has had security fixes.
@@ -151,7 +159,7 @@ These are tested on CPU and Apple silicon (MPS). CUDA is untested. You can load 
 | Guide | Covers |
 | :--- | :--- |
 | [Features](docs/features.md) | Results, hooks, filters, tiling, TTA, ensembles, and video |
-| [Built-in models](docs/models.md) | Input sizes, custom checkpoints, and swapping steps |
+| [Built-in models](docs/models.md) | RF-DETR and D-FINE, input sizes, custom checkpoints, and swapping steps |
 | [Custom models](docs/custom-models.md) | Bringing your own network |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, comparing models, and the command line |
 | [Evaluation](docs/evaluation.md) | Accuracy (mAP) on labelled images, comparing two models, and checking TTA and tiling |
