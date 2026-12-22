@@ -191,12 +191,24 @@ def test_empty_and_zero_area_and_validation():
         soft_nms(zero_b, zero_s, sigma=0.0, method="gaussian")
 
 
-def test_wbf_avg_caps_score_at_one_with_duplicate_source_boxes():
-    # Single source with two identical high-score boxes would sum to 1.8 / 1.0 without capping
+def test_wbf_duplicate_boxes_from_one_source_do_not_add_up():
     b = np.array([[10, 10, 50, 50], [10, 10, 50, 50]], np.float32)
     s = np.array([0.9, 0.9], np.float32)
     lbl = np.array([0, 0], np.int64)
     _, scores, _, _ = wbf([b], [s], [lbl], conf_type="avg")
     assert len(scores) == 1
-    assert scores[0] <= 1.0
-    assert scores[0] == pytest.approx(1.0)
+    assert scores[0] == pytest.approx(0.9)
+
+
+def test_wbf_counts_each_pass_once_per_cluster():
+    # one pass repeats its box, as models without NMS do
+    box = np.array([[10, 10, 50, 50]], np.float32)
+    near = np.array([[10, 10, 50, 50], [12, 10, 52, 50], [11, 11, 51, 51]], np.float32)
+    boxes, scores, _, disagreement = wbf(
+        [near, box], [np.array([0.8, 0.5, 0.4]), np.array([0.6])],
+        [np.zeros(3, int), np.zeros(1, int)], iou_threshold=0.5,
+    )
+    assert len(boxes) == 1
+    np.testing.assert_allclose(scores, [0.7], atol=1e-6)  # (0.8 + 0.6) / 2
+    np.testing.assert_allclose(boxes[0], box[0], atol=1e-5)
+    np.testing.assert_allclose(disagreement, [0.0], atol=1e-6)

@@ -465,7 +465,7 @@ def wbf(
     ``(M,)``, ``(M,)``, ``(M,)`` and dtypes ``(float32, float32, int64, float32)``.
     ``disagreement`` is ``clip(0.5 * (1 - m / K) + 0.5 * (1 - mean_cluster_iou), 0.0, 1.0)``
     where ``m`` is the number of unique source passes contributing to a cluster
-    and ``K = len(boxes_list)``.
+    and ``K = len(boxes_list)``. Each pass counts once per cluster, with its best box.
     """
     if conf_type not in ("avg", "max"):
         raise ValueError(f"Unsupported wbf conf_type: {conf_type!r}. Expected 'avg' or 'max'.")
@@ -587,6 +587,10 @@ def wbf(
                 cluster_sources.append({src})
             else:
                 c = best_cluster
+                if src in cluster_sources[c]:
+                    # one vote per pass: its best box is already in (scores are descending).
+                    # Models without NMS repeat boxes, which would inflate the score.
+                    continue
                 sum_w_score[c] += ws
                 sum_w_box[c] += box * ws
                 max_w_score[c] = max(max_w_score[c], ws)
