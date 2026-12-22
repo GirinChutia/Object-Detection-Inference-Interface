@@ -81,6 +81,64 @@ def _load_image(image, has_windowing: bool) -> np.ndarray:
     return read_image(image, preserve_depth=False)
 
 
+def _detector_has_windowing(detector) -> bool:
+    """True if ``detector`` (or what it wraps) converts high-bit-depth input itself."""
+    if detector is None:
+        return False
+    if getattr(detector, "_has_windowing", False):
+        return True
+    pre_hooks = getattr(detector, "pre_hooks", None)
+    if pre_hooks is not None:
+        if isinstance(pre_hooks, Windowing):
+            return True
+        hooks = getattr(pre_hooks, "hooks", pre_hooks)
+        if isinstance(hooks, (list, tuple)) and any(isinstance(h, Windowing) for h in hooks):
+            return True
+    for attr in ("detector", "primary"):
+        inner = getattr(detector, attr, None)
+        if inner is not None and inner is not detector:
+            return _detector_has_windowing(inner)
+    inners = getattr(detector, "detectors", None)
+    if isinstance(inners, (list, tuple)) and inners:
+        return all(_detector_has_windowing(d) for d in inners)
+    return False
+
+
+def _wraps_pipeline(detector) -> bool:
+    if isinstance(detector, Pipeline):
+        return True
+    for attr in ("detector", "primary"):
+        inner = getattr(detector, attr, None)
+        if inner is not None and inner is not detector:
+            return _wraps_pipeline(inner)
+    inners = getattr(detector, "detectors", None)
+    return isinstance(inners, (list, tuple)) and any(_wraps_pipeline(d) for d in inners)
+
+
+def _load_for(detector, image) -> np.ndarray:
+    """Load ``image`` for ``detector`` the way ``Pipeline.__call__`` would.
+
+    Detectors that don't wrap any ``Pipeline`` keep the plain 8-bit ``read_image``.
+    """
+    if _detector_has_windowing(detector):
+        return _load_image(image, True)
+    if _wraps_pipeline(detector):
+        return _load_image(image, False)
+    return read_image(image)
+
+
+def _display_image(detector, image: np.ndarray) -> np.ndarray:
+    """8-bit BGR version of a loaded image, for drawing: windowed as ``detector`` does."""
+    if image.dtype == np.uint8 and image.ndim == 3 and image.shape[2] == 3:
+        return image
+    pre_hooks = getattr(detector, "pre_hooks", None)
+    hooks = getattr(pre_hooks, "hooks", ())
+    window = next((h for h in hooks if isinstance(h, Windowing)), None)
+    if window is None and image.dtype == np.uint8:
+        window = lambda im: read_image(im[:, :, :3] if im.ndim == 3 else im)
+    return (window or Windowing())(image)
+
+
 def read_image(image, preserve_depth: bool = False) -> np.ndarray:
     """Normalise path / ndarray (BGR) / PIL image to a ndarray.
 

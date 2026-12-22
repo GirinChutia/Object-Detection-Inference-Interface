@@ -10,15 +10,17 @@ import math
 import queue
 import threading
 import time
+import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import numpy as np
 
 from odii.detections import Detections
-from odii.pipeline import _load_image
+from odii.pipeline import _detector_has_windowing, _load_image
 
 _LIVE_PREFIXES = ("rtsp://", "http://", "https://")
 _VIDEO_EXTS = frozenset({".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"})
@@ -26,6 +28,11 @@ _IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".web
 _GLOB_CHARS = ("*", "?", "[")
 
 _EOF = object()
+
+#: a connection must survive this long (frames or seconds) before it restores the
+#: reconnect budget, so a source that drops after one frame can't retry forever
+_STABLE_FRAMES = 30
+_STABLE_SECONDS = 10.0
 
 
 @dataclass
@@ -79,29 +86,6 @@ def _validate_params(
         )
 
 
-def _detector_has_windowing(detector: Any) -> bool:
-    if detector is None:
-        return False
-    if getattr(detector, "_has_windowing", False):
-        return True
-    pre_hooks = getattr(detector, "pre_hooks", None)
-    if pre_hooks is not None:
-        from odii.pre.hooks import Windowing
-
-        if isinstance(pre_hooks, Windowing):
-            return True
-        hooks = getattr(pre_hooks, "hooks", pre_hooks)
-        if isinstance(hooks, (list, tuple)) and any(isinstance(h, Windowing) for h in hooks):
-            return True
-    inner = getattr(detector, "detector", None)
-    if inner is not None and inner is not detector:
-        return _detector_has_windowing(inner)
-    inners = getattr(detector, "detectors", None)
-    if isinstance(inners, (list, tuple)) and inners:
-        return all(_detector_has_windowing(d) for d in inners)
-    return False
-
-
 def _classify_source(source: Any) -> str:
     if _is_int(source):
         return "live"
@@ -120,6 +104,20 @@ def _classify_source(source: Any) -> str:
     raise TypeError(f"Unsupported stream source type: {type(source).__name__}")
 
 
+def _is_finite_http(source: Any, cap: Any) -> bool:
+    """True for an HTTP(S) URL that is a finite file rather than a live stream."""
+    if not isinstance(source, str) or not source.lower().startswith(("http://", "https://")):
+        return False
+    if Path(urlparse(source).path).suffix.lower() in _VIDEO_EXTS | _IMAGE_EXTS:
+        return True
+    if not cap.isOpened():
+        return False
+    import cv2
+
+    count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+    return math.isfinite(count) and count > 0
+
+
 def _iter_video_capture(
     source: Any,
     *,
@@ -134,11 +132,16 @@ def _iter_video_capture(
     src_label = str(source)
     cap = cv2.VideoCapture(source)
     attempt = 0
+    finite = False
+    yielded = False
+    frames_on_connection = 0
+    connected_at = 0.0
     try:
         if not is_live and not cap.isOpened():
             raise ValueError(f"Could not open video source: {source!r}")
 
         while not stop_event.is_set():
+            finite = finite or (is_live and _is_finite_http(source, cap))
             if not cap.isOpened():
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     break
@@ -148,10 +151,13 @@ def _iter_video_capture(
                     break
                 cap.release()
                 cap = cv2.VideoCapture(source)
+                frames_on_connection = 0
                 continue
 
             ok, frame = cap.read()
             if not ok or frame is None:
+                if finite and yielded:
+                    break  # end of file; reconnecting would replay it
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     break
                 delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
@@ -160,9 +166,18 @@ def _iter_video_capture(
                     break
                 cap.release()
                 cap = cv2.VideoCapture(source)
+                frames_on_connection = 0
                 continue
 
-            attempt = 0
+            if frames_on_connection == 0:
+                connected_at = time.monotonic()
+            frames_on_connection += 1
+            if (
+                frames_on_connection >= _STABLE_FRAMES
+                or time.monotonic() - connected_at >= _STABLE_SECONDS
+            ):
+                attempt = 0
+            yielded = True
             yield src_label, frame
     finally:
         cap.release()
@@ -249,9 +264,10 @@ def _run_triage(
     src: str,
     img: np.ndarray,
     iou: float | None,
+    run_id: str,
 ) -> FrameResult:
     t0 = time.perf_counter()
-    res = triage_gate.evaluate(detector, img, iou=iou, frame_id=f"frame_{idx:06d}")
+    res = triage_gate.evaluate(detector, img, iou=iou, frame_id=f"{run_id}_frame_{idx:06d}")
     latency_ms = (time.perf_counter() - t0) * 1000.0
     return FrameResult(
         index=idx,
@@ -361,6 +377,7 @@ def _stream_drop_frames(
                 done = True
                 cond.notify_all()
 
+    run_id = uuid.uuid4().hex[:12]  # keeps review files of different streams apart
     thread = threading.Thread(target=_producer, name="odii-stream-reader", daemon=True)
     thread.start()
     try:
@@ -381,7 +398,7 @@ def _stream_drop_frames(
                     continue
 
             if triage_gate is not None:
-                yield _run_triage(triage_gate, detector, idx, src, img, iou)
+                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id)
             else:
                 yield _run_single(detector, idx, src, img, call_kwargs)
     finally:
@@ -445,6 +462,7 @@ def _stream_queued(
             if not stop_event.is_set():
                 _put(_EOF)
 
+    run_id = uuid.uuid4().hex[:12]  # keeps review files of different streams apart
     thread = threading.Thread(target=_producer, name="odii-stream-reader", daemon=True)
     thread.start()
     use_batch = triage_gate is None and batch_size > 1
@@ -472,7 +490,7 @@ def _stream_queued(
 
             idx, src, img = item
             if triage_gate is not None:
-                yield _run_triage(triage_gate, detector, idx, src, img, iou)
+                yield _run_triage(triage_gate, detector, idx, src, img, iou, run_id)
             elif use_batch:
                 batch.append((idx, src, img))
                 if len(batch) >= batch_size:

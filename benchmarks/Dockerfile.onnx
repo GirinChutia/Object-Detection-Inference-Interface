@@ -27,4 +27,5 @@ RUN pip install --no-cache-dir --no-deps .
 # Guarantee PyTorch is neither installed nor imported.
 RUN python -c "import importlib.util, sys, odii; assert importlib.util.find_spec('torch') is None, 'torch must not be installed'; assert 'torch' not in sys.modules, 'torch must not be imported'"
 
+# `odii serve` binds to 127.0.0.1 by default; in a container pass `--host 0.0.0.0`.
 ENTRYPOINT ["odii"]

@@ -16,6 +16,7 @@ import numpy as np
 
 from .._kernels import box_match
 from ..pipeline import read_image
+from .diff import shared_class_ids
 
 _GALLERY_WIDTH = 640
 _SIZE_BANDS = (("small (< 32²)", 0.0, 32.0**2), ("medium (32² - 96²)", 32.0**2, 96.0**2),
@@ -115,7 +116,8 @@ def _draw(img: np.ndarray, dets, unmatched: set[int], colour) -> str:
 
 def _match(item, iou_match: float):
     a, b = item.baseline, item.candidate
-    return box_match(a.xyxy, a.class_ids, b.xyxy, b.class_ids, iou_threshold=iou_match)
+    a_ids, b_ids = shared_class_ids(a, b)
+    return box_match(a.xyxy, a_ids, b.xyxy, b_ids, iou_threshold=iou_match)
 
 
 def _gallery(report, max_gallery: int) -> str:

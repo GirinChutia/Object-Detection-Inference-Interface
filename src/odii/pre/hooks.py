@@ -95,8 +95,15 @@ class Windowing(PreHook):
             )
 
         h, w = image.shape[:2]
+        # integer inputs can't hold NaN/inf, so they skip the scan
+        finite = None if image.dtype.kind in "uib" else np.isfinite(data)
+        if finite is not None and finite.all():
+            finite = None
         if self.mode == "percentile":
-            lo, hi = np.percentile(data, [self.low, self.high])
+            values = data if finite is None else data[finite]
+            if values.size == 0:
+                return np.zeros((h, w, 3), dtype=np.uint8)
+            lo, hi = np.percentile(values, [self.low, self.high])
         else:
             assert self.level is not None and self.width is not None
             lo = self.level - self.width / 2.0
@@ -105,6 +112,8 @@ class Windowing(PreHook):
         if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
             return np.zeros((h, w, 3), dtype=np.uint8)
 
+        if finite is not None:
+            data = np.nan_to_num(data, nan=lo, neginf=lo, posinf=hi)
         scaled = np.clip((data - lo) / (hi - lo), 0.0, 1.0) * 255.0
         out = np.rint(scaled).astype(np.uint8)
         if single_channel:

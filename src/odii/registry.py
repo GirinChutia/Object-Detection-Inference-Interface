@@ -20,13 +20,15 @@ class ModelEntry:
 
 def register(name: str, factory: Callable[..., Any], aliases=(), **metadata) -> None:
     """Register `factory(weights=..., device=..., class_names=..., **kw) -> Pipeline`."""
-    _REGISTRY[name] = ModelEntry(name, factory, metadata, tuple(aliases))
+    name = name.lower()  # resolve() looks up lowercase keys
+    aliases = tuple(a.lower() for a in aliases)
+    _REGISTRY[name] = ModelEntry(name, factory, metadata, aliases)
     for a in aliases:
         _ALIASES[a] = name
 
 
 def unregister(name: str) -> None:
-    entry = _REGISTRY.pop(name, None)
+    entry = _REGISTRY.pop(name.lower(), None)
     if entry:
         for a in entry.aliases:
             _ALIASES.pop(a, None)
@@ -47,7 +49,7 @@ def _load_entry_points() -> None:
     for ep in entry_points(group="odii.models"):
         try:
             obj = ep.load()
-            if callable(obj) and ep.name not in _REGISTRY:
+            if callable(obj) and ep.name.lower() not in _REGISTRY:
                 register(ep.name, obj)
         except Exception as e:  # noqa: BLE001  # a broken add-on must not break odii
             import warnings
@@ -62,7 +64,7 @@ def resolve(name: str) -> ModelEntry:
     if key in _REGISTRY:
         return _REGISTRY[key]
     known = sorted(_REGISTRY)
-    close = difflib.get_close_matches(name, known + sorted(_ALIASES), n=3)
+    close = difflib.get_close_matches(name.lower(), known + sorted(_ALIASES), n=3)
     hint = f" Did you mean: {', '.join(close)}?" if close else ""
     raise KeyError(f"Unknown model {name!r}.{hint} Available: {', '.join(known) or '(none)'}")
 

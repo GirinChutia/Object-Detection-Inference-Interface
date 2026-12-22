@@ -276,7 +276,7 @@ def test_build_parser_serve_all_flags():
 
 def test_build_parser_serve_defaults():
     args = cli.build_parser().parse_args(["serve", "bundle_dir"])
-    assert args.host == "0.0.0.0"
+    assert args.host == "127.0.0.1"
     assert args.port == 8080
     assert args.max_concurrency == 4
     assert args.no_warmup is False
@@ -414,7 +414,7 @@ def test_cli_serve_bundle_and_model(tmp_path, monkeypatch):
     assert calls[1] == (
         "serve",
         sentinel,
-        {"host": "0.0.0.0", "port": 8080, "max_concurrency": 4, "warmup": True, "info": None},
+        {"host": "127.0.0.1", "port": 8080, "max_concurrency": 4, "warmup": True, "info": None},
     )
 
 

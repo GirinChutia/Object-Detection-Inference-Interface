@@ -63,7 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     s.add_argument("--exp", help="YOLOX experiment file (custom models)")
     s.add_argument("--names", help="class names file (one per line)")
-    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--host", default="127.0.0.1",
+                   help="interface to bind (default: %(default)s, local only; "
+                        "use --host 0.0.0.0 in a container or to accept remote clients)")
     s.add_argument("--port", type=int, default=8080)
     s.add_argument("--max-concurrency", type=int, default=4)
     s.add_argument("--no-warmup", action="store_true")
@@ -235,6 +237,9 @@ def main(argv=None) -> int:
         except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
             print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
             return 2
+        except AssertionError as e:
+            print(f"error: ONNX parity check failed, no bundle was written. {e}", file=sys.stderr)
+            return 1
         print(out_path)
         return 0
 
@@ -281,7 +286,7 @@ def main(argv=None) -> int:
             return 2
         return 0
 
-    from odii.pipeline import read_image
+    from odii.pipeline import _display_image, _load_for
 
     kw = {}
     if args.config:
@@ -291,13 +296,13 @@ def main(argv=None) -> int:
     try:
         det = odii.load(args.model, weights=args.weights, device=args.device,
                         class_names=args.names, **kw)
-        img = read_image(args.image)
+        img = _load_for(det, args.image)
         res = det(img, conf=args.conf, iou=args.iou)
     except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
         print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
         return 2
     if args.save:
-        res.save(img, args.save)
+        res.save(_display_image(det, img), args.save)
     if args.json:
         print(json.dumps(res.to_dict()))
     else:

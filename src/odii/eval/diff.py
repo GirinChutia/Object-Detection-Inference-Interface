@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from .._kernels import box_match
 from ..detections import Detections
 from ..stages import Detector
@@ -121,15 +123,42 @@ def _source_label(image: Any, index: int) -> str:
     return f"image_{index}"
 
 
+def shared_class_ids(baseline: Detections, candidate: Detections):
+    """Class ids of both sides in one name-based id space (raw ids if names are missing).
+
+    The k-th occurrence of a repeated name matches the k-th occurrence on the other side.
+    """
+    if not baseline.class_names or not candidate.class_names:
+        return baseline.class_ids, candidate.class_ids
+    vocab: dict[Any, int] = {}
+
+    def remap(dets: Detections) -> np.ndarray:
+        keys = []
+        seen: dict[str, int] = {}
+        for name in dets.class_names:
+            seen[name] = seen.get(name, -1) + 1
+            keys.append((name, seen[name]))
+        return np.array(
+            [
+                vocab.setdefault(keys[c] if 0 <= c < len(keys) else (f"class_{c}", 0), len(vocab))
+                for c in dets.class_ids.tolist()
+            ],
+            dtype=np.int64,
+        )
+
+    return remap(baseline), remap(candidate)
+
+
 def compare_detections(
     baseline: Detections, candidate: Detections, iou_match: float = 0.5
 ) -> dict[str, Any]:
     """Match two results for one image; score delta is ``candidate - baseline``."""
+    base_ids, cand_ids = shared_class_ids(baseline, candidate)
     matched, only_base, only_cand = box_match(
         baseline.xyxy,
-        baseline.class_ids,
+        base_ids,
         candidate.xyxy,
-        candidate.class_ids,
+        cand_ids,
         iou_threshold=iou_match,
     )
     if matched:

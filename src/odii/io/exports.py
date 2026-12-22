@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import warnings
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -13,16 +15,50 @@ from odii.detections import Detections
 ExportItem = tuple[str, tuple[int, int], Detections]
 
 
+def _label_stems(sources: Sequence[str]) -> list[str]:
+    """One label file name per source: the file stem, qualified only where stems collide."""
+    stems = [Path(s).stem for s in sources]
+    # casefold: names differing only in case are one file on macOS and Windows
+    counts = Counter(s.casefold() for s in stems)
+    taken = {s.casefold() for s in stems if counts[s.casefold()] == 1}
+    qualified = [f"{Path(src).parent.name}_{s}".lstrip("_") for src, s in zip(sources, stems)]
+    q_counts = Counter(q.casefold() for q in qualified)
+    out: list[str] = []
+    for stem, name in zip(stems, qualified):
+        if counts[stem.casefold()] == 1:
+            out.append(stem)
+            continue
+        candidate, n = name, 0
+        while candidate.casefold() in taken or (q_counts[name.casefold()] > 1 and candidate == name):
+            candidate = f"{name}_{n:06d}"
+            n += 1
+        taken.add(candidate.casefold())
+        out.append(candidate)
+    renamed = sum(a != b for a, b in zip(out, stems))
+    if renamed:
+        warnings.warn(
+            f"export_yolo_dir: {renamed} sources share a file stem; their label files are "
+            "named <parent>_<stem>[_NNNNNN] in input order.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return out
+
+
 def export_yolo_dir(
     results: Sequence[ExportItem],
     out_dir: str | Path,
     include_conf: bool = False,
 ) -> Path:
-    """Write one YOLO ``.txt`` label file per item into ``out_dir``."""
+    """Write one YOLO ``.txt`` label file per item into ``out_dir``.
+
+    Files are named after the source's stem. Sources sharing a stem (``cam1/0001.jpg`` and
+    ``cam2/0001.jpg``, frames of one video) get ``<parent>_<stem>[_NNNNNN]`` in input order.
+    """
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
-    for source_name, image_shape, dets in results:
-        stem = Path(source_name).stem
+    items = list(results)
+    for stem, (_, image_shape, dets) in zip(_label_stems([it[0] for it in items]), items):
         lines = dets.to_yolo(image_shape, include_conf=include_conf)
         content = ("\n".join(lines) + "\n") if lines else ""
         (target / f"{stem}.txt").write_text(content, encoding="utf-8")

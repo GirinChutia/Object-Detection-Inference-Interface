@@ -60,9 +60,11 @@ def test_ensemble_aligns_classes_by_name_and_fuses_with_disagreement():
     img = np.zeros((200, 200, 3), np.uint8)
     out = ens(img, conf=0.3)
     assert out.labels() == ["cat", "bird"]
-    # "cat" seen by 2/2 -> low disagreement; "bird" seen by 1/2 -> disagreement == 0.25
+    # "cat" seen by 2/2 -> low disagreement. "bird" is only in d2's vocabulary, so d1
+    # can't disagree about it (and doesn't dilute its score).
     assert out.disagreement[0] < 0.15
-    assert out.disagreement[1] == pytest.approx(0.25, abs=1e-5)
+    assert out.disagreement[1] == pytest.approx(0.0, abs=1e-5)
+    assert out.scores[1] == pytest.approx(0.7, abs=1e-5)
     assert d1.seen_confs[-1] == pytest.approx(0.1) and d2.seen_confs[-1] == pytest.approx(0.1)
 
 

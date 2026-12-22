@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 
-from ..pipeline import Pipeline, read_image
+from ..pipeline import Pipeline, _concat_batch, _load_for, _shape_key
 
 _STAGES = ("pre", "model", "post")
 
@@ -79,20 +79,32 @@ def _time_stages(pipe: Pipeline, batch: list, conf, iou, device_type: str) -> di
         for hook in other_hooks:
             img = hook(img)
         images.append(img)
+    # as Pipeline._call_batch: mixed output shapes (fixed_size=False) run as separate groups
+    fixed = bool(getattr(pipe.pre, "fixed_size", False))
     if len(images) == 1:
         x, meta = pipe.pre(images[0], pipe.device)
-        metas = [meta]
+        batches = [(x, [meta])]
+    elif fixed or len({im.shape[:2] for im in images}) == 1:
+        batches = [pipe.pre.pre_batch(images, pipe.device)]
     else:
-        x, metas = pipe.pre.pre_batch(images, pipe.device)
+        items = [pipe.pre(im, pipe.device) for im in images]
+        groups: dict[tuple, list] = {}
+        for pos, item in enumerate(items):
+            groups.setdefault(_shape_key(item[0], pos), []).append(item)
+        batches = [
+            (g[0][0] if len(g) == 1 else _concat_batch([x for x, _ in g]), [m for _, m in g])
+            for g in groups.values()
+        ]
     _sync(device_type)
     t1 = time.perf_counter()
-    raw = pipe.model(x)
+    raws = [pipe.model(x) for x, _ in batches]
     _sync(device_type)
     t2 = time.perf_counter()
-    if len(images) == 1:
-        pipe.post(raw, metas[0], eff_conf, eff_iou)
-    else:
-        pipe.post.post_batch(raw, metas, eff_conf, eff_iou)
+    for raw, (_, metas) in zip(raws, batches):
+        if len(images) == 1:
+            pipe.post(raw, metas[0], eff_conf, eff_iou)
+        else:
+            pipe.post.post_batch(raw, metas, eff_conf, eff_iou)
     _sync(device_type)
     t3 = time.perf_counter()
     n = len(images)
@@ -233,9 +245,6 @@ def bench(
         images = [images]
     if not images:
         raise ValueError("images must not be empty")
-    # decode once so file I/O stays out of the timings
-    frames = [im if isinstance(im, np.ndarray) else read_image(im) for im in images]
-
     detectors = dict(detector) if isinstance(detector, Mapping) else {None: detector}
     call_kwargs: dict[str, Any] = {}
     if conf is not None:
@@ -246,10 +255,12 @@ def bench(
     rows: list[BenchRow] = []
     for name, det in detectors.items():
         label = name or getattr(det, "model_name", None) or type(det).__name__
+        # decode once so file I/O stays out of the timings; per detector, as depth handling differs
+        frames = [im if isinstance(im, np.ndarray) else _load_for(det, im) for im in images]
         device_type = _device_type(det)
         for batch_size in batch_sizes:
 
-            def batch_at(i: int, size: int = batch_size) -> list:
+            def batch_at(i: int, size: int = batch_size, frames: list = frames) -> list:
                 return [frames[(i * size + j) % len(frames)] for j in range(size)]
 
             def run(i: int, size: int = batch_size, det: Any = det) -> None:

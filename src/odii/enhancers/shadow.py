@@ -173,12 +173,16 @@ class ShadowPipeline:
         else:
             source = f"frame_{index}"
             payload = image.copy() if isinstance(image, (np.ndarray,)) else read_image(image).copy()
-        try:
-            self._queue.put_nowait(
-                (index, source, payload, _snapshot(det), dict(call_kwargs), primary_ms)
-            )
-        except queue.Full:
-            self._bump("dropped")
+        item = (index, source, payload, _snapshot(det), dict(call_kwargs), primary_ms)
+        # recheck under the lock close() sets _closed with: nothing may follow _STOP
+        with self._lock:
+            if self._closed:
+                self._counts["dropped"] += 1
+                return
+            try:
+                self._queue.put_nowait(item)
+            except queue.Full:
+                self._counts["dropped"] += 1
 
     def _run(self) -> None:
         while True:

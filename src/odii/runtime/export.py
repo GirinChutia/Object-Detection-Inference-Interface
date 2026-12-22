@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import copy
 import inspect
+import os
+import shutil
+import uuid
 import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -16,7 +19,12 @@ from ..models.yolov6 import Yolov6Preprocessor
 from ..models.yolov7 import Yolov7Preprocessor
 from ..pipeline import Pipeline
 from ..weights import file_sha256
-from .bundle import load_bundle, serialize_pipeline_manifest, write_manifest
+from .bundle import (
+    MANIFEST_NAME,
+    load_bundle,
+    serialize_pipeline_manifest,
+    write_manifest,
+)
 
 
 def _clone_fixed_size_pre(pre: Any) -> Any:
@@ -67,6 +75,32 @@ def _make_unwrap_output(inner: Any, output_format: str) -> Any:
     return _UnwrapOutput(inner)
 
 
+def _cpu_copy(module: Any) -> Any:
+    """Deep copy on the CPU, including tensors cached as plain attributes.
+
+    ``.cpu()`` only moves parameters and buffers; YOLOv7/v3 heads also keep their grids
+    (and strides) as ordinary attributes, which stay on MPS/CUDA after a run there.
+    """
+    import torch
+
+    clone = copy.deepcopy(module).cpu().eval()
+    for m in clone.modules():
+        for name, value in list(vars(m).items()):
+            if name.startswith("_"):
+                continue
+            if isinstance(value, torch.Tensor):
+                setattr(m, name, torch.zeros(1) if name == "grid" else value.cpu())
+            elif isinstance(value, list) and value and all(
+                isinstance(v, torch.Tensor) for v in value
+            ):
+                setattr(
+                    m,
+                    name,
+                    [torch.zeros(1) for _ in value] if name == "grid" else [v.cpu() for v in value],
+                )
+    return clone
+
+
 def _default_onnx_export(
     pipeline: Pipeline,
     onnx_path: Path,
@@ -93,7 +127,7 @@ def _default_onnx_export(
         raise ValueError("odii.export() requires pipeline.model.module to be set.")
 
     output_format = getattr(pipeline.model, "output_format", "")
-    wrapped = _make_unwrap_output(copy.deepcopy(inner).cpu().eval(), output_format)
+    wrapped = _make_unwrap_output(_cpu_copy(inner), output_format)
     dtype = torch.float16 if half else torch.float32
     if half:
         wrapped = wrapped.half()
@@ -171,44 +205,96 @@ def export(
     )
 
     target_dir = Path(out_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    onnx_path = target_dir / "model.onnx"
+    if target_dir.exists() and not target_dir.is_dir():
+        raise ValueError(f"Export target is not a directory: {target_dir}")
 
-    if _onnx_exporter is not None:
-        _onnx_exporter(
+    # build and verify elsewhere, so a failure can't leave (or damage) a bundle
+    staging = _make_staging(target_dir)
+    try:
+        onnx_path = staging / "model.onnx"
+        exporter = _onnx_exporter if _onnx_exporter is not None else _default_onnx_export
+        exporter(
             export_pipe,
             onnx_path,
             opset=opset,
             dynamic_batch=dynamic_batch,
             half=half,
         )
-    else:
-        _default_onnx_export(
-            export_pipe,
-            onnx_path,
-            opset=opset,
-            dynamic_batch=dynamic_batch,
-            half=half,
-        )
+        manifest["onnx_sha256"] = file_sha256(onnx_path)
+        write_manifest(manifest, staging)
 
-    manifest["onnx_sha256"] = file_sha256(onnx_path)
-    write_manifest(manifest, target_dir)
-
-    if verify:
-        onnx_pipe = load_bundle(target_dir, _session=_verify_session)
-        imgs = (
-            list(verify_images)
-            if verify_images is not None
-            else _default_verify_images(export_pipe.pre)
-        )
-        report = diff(export_pipe, onnx_pipe, imgs)
-        report.assert_no_regression()
-        if not (report.total_matched or report.total_only_baseline or report.total_only_candidate):
-            warnings.warn(
-                "ONNX parity check is inconclusive: the verification images produced no "
-                "detections. Pass verify_images= (CLI: --verify-image) with real examples.",
-                UserWarning,
-                stacklevel=2,
+        if verify:
+            onnx_pipe = load_bundle(staging, _session=_verify_session)
+            imgs = (
+                list(verify_images)
+                if verify_images is not None
+                else _default_verify_images(export_pipe.pre)
             )
+            report = diff(export_pipe, onnx_pipe, imgs)
+            report.assert_no_regression()
+            if not (
+                report.total_matched
+                or report.total_only_baseline
+                or report.total_only_candidate
+            ):
+                warnings.warn(
+                    "ONNX parity check is inconclusive: the verification images produced no "
+                    "detections. Pass verify_images= (CLI: --verify-image) with real examples.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            del onnx_pipe  # release the model file before moving it
+        _promote(staging, target_dir)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
     return target_dir
+
+
+def _make_staging(target: Path) -> Path:
+    """A new empty directory next to ``target`` (inside it if the parent can't be used)."""
+    resolved = target.resolve()
+    name = f".{resolved.name}.tmp-{uuid.uuid4().hex[:8]}"
+    resolved.parent.mkdir(parents=True, exist_ok=True)
+    if not resolved.is_mount():  # a rename can't cross into a mounted directory
+        try:
+            staging = resolved.parent / name
+            staging.mkdir()
+            return staging
+        except PermissionError:
+            pass
+    resolved.mkdir(exist_ok=True)
+    staging = resolved / name
+    staging.mkdir()
+    return staging
+
+
+def _promote(staging: Path, target: Path) -> None:
+    """Move the finished bundle into ``target``, keeping any other files already there.
+
+    Files being replaced are set aside first and put back if a move fails.
+    """
+    if not target.exists():
+        os.replace(staging, target)
+        return
+    backup = staging / ".previous"
+    backup.mkdir()
+    moved: list[str] = []
+    # manifest last: it is what makes the directory loadable
+    names = sorted(
+        (p.name for p in staging.iterdir() if p.name != backup.name),
+        key=lambda n: (n == MANIFEST_NAME, n),
+    )
+    try:
+        for name in names:
+            if (target / name).exists():
+                os.replace(target / name, backup / name)
+            moved.append(name)
+            os.replace(staging / name, target / name)
+    except BaseException:
+        for name in moved:
+            if (backup / name).exists():
+                os.replace(backup / name, target / name)
+            else:
+                (target / name).unlink(missing_ok=True)
+        raise

@@ -7,6 +7,7 @@ keeps passing 0.5 / 0.45 to every model, exactly as 0.1.x did.
 
 from __future__ import annotations
 
+import copy
 import warnings
 
 import numpy as np
@@ -179,8 +180,31 @@ class INFERENCE:
             self.model_loaded = True
         return self._pipeline
 
-    def _infer(self, bgr_image, conf, iou):
-        det = self._load()(bgr_image, conf=conf, iou=iou)
+    def _pipeline_at(self, size):
+        """The loaded pipeline, preprocessing at ``size`` for this call only."""
+        pipeline = self._load()
+        pre = pipeline.pre
+        current = pre.size
+        square = isinstance(current, int)
+        if isinstance(size, int):
+            size = (size, size)
+        size = (int(size[0]), int(size[1]))
+        if size == ((current, current) if square else tuple(current)):
+            return pipeline
+        new_pre = copy.copy(pre)
+        if self.model_name == "yolov3":
+            new_pre = type(pre)(size[0])  # it caches a sampling grid per size
+        elif self.model_name == "yolov7":
+            new_pre.size = size[0]  # 0.1.x used test_size[0] only
+        else:
+            new_pre.size = size
+        pipeline = copy.copy(pipeline)
+        pipeline.pre = new_pre
+        return pipeline
+
+    def _infer(self, bgr_image, conf, iou, size=None):
+        pipeline = self._load() if size is None else self._pipeline_at(size)
+        det = pipeline(bgr_image, conf=conf, iou=iou)
         boxes = det.xyxy if self.model_name in _YOLOX else det.xyxy.astype(int)
         result = {"boxes": boxes.tolist(), "scores": det.scores.tolist(),
                   "classes": det.class_ids.tolist()}
@@ -189,21 +213,25 @@ class INFERENCE:
 
     def infer_yolox(self, bgr_image, test_size=(640, 640), num_classes=80,
                     conf_threshold=0.25, nms_threshold=0.45) -> dict:
-        return self._infer(bgr_image, conf_threshold, nms_threshold)
+        if num_classes != 80:
+            warnings.warn(f"infer_yolox ignores num_classes={num_classes}: the class count "
+                          "comes from the loaded model (use odii.load(..., exp=...) for a "
+                          "custom one)", stacklevel=2)
+        return self._infer(bgr_image, conf_threshold, nms_threshold, test_size)
 
     def infer_yolov3(self, bgr_image, test_size=(416, 416), conf_threshold=0.25,
                      nms_threshold=0.45) -> dict:
-        return self._infer(bgr_image, conf_threshold, nms_threshold)
+        return self._infer(bgr_image, conf_threshold, nms_threshold, test_size[0])
 
     def infer_yolov7(self, bgr_image, test_size=(640, 640), conf_threshold=0.5,
                      nms_threshold=0.2) -> dict:
-        return self._infer(bgr_image, conf_threshold, nms_threshold)
+        return self._infer(bgr_image, conf_threshold, nms_threshold, test_size[0])
 
     def infer_yolov4(self, bgr_image, conf_threshold=0.5, nms_threshold=0.2) -> dict:
         return self._infer(bgr_image, conf_threshold, nms_threshold)
 
     def infer_yolov6(self, bgr_image, conf_threshold=0.5, nms_threshold=0.2, img_size=640) -> dict:
-        return self._infer(bgr_image, conf_threshold, nms_threshold)
+        return self._infer(bgr_image, conf_threshold, nms_threshold, img_size)
 
     def infer_image(self, image_path, confidence_threshold=0.5, nms_threshold=0.45) -> dict:
         import cv2

@@ -8,7 +8,8 @@ import numpy as np
 
 from odii._kernels import wbf
 from odii.detections import Detections
-from odii.pipeline import read_image
+from odii.enhancers._chain import finish_frame, lift_spatial, prepare_frame, rejected_result
+from odii.pipeline import _load_for
 from odii.post import apply_per_class_conf, merge_boxes, resolve_per_class_conf
 
 _VALID_MERGERS = ("wbf", "nms", "soft_nms", "diou_nms")
@@ -243,7 +244,14 @@ class TiledPipeline:
         eff_inner_conf: float,
         eff_batch: int,
     ) -> Detections:
-        img = read_image(image)
+        detector, frame = lift_spatial(self.detector)
+        offset, quality = (0.0, 0.0), None
+        if frame is None:
+            img = _load_for(self.detector, image)
+        else:
+            img, offset, quality, rejected = prepare_frame(frame, image)
+            if rejected:
+                return rejected_result(self.class_names, quality)
         h, w = img.shape[:2]
         tile_h, tile_w = self.tile_size
         tiles, origins = _compute_tile_grid(img, tile_h, tile_w, self.overlap)
@@ -251,7 +259,7 @@ class TiledPipeline:
         extra_kwargs = (
             {"_inner_conf": eff_inner_conf} if self._inner_supports_inner_conf else {}
         )
-        tile_dets = self.detector(
+        tile_dets = detector(
             tiles, conf=eff_inner_conf, iou=eff_iou, batch_size=eff_batch, **extra_kwargs
         )
         passes: list[Detections] = [
@@ -260,7 +268,7 @@ class TiledPipeline:
         ]
 
         if self.full_image and len(tiles) > 1:
-            full_det = self.detector(img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs)
+            full_det = detector(img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs)
             passes.append(_translate_and_clip(full_det, 0, 0, w, h))
 
         names = self.class_names
@@ -271,10 +279,14 @@ class TiledPipeline:
                     break
 
         fused = self._fuse(passes, names, iou_threshold=eff_iou)
-        quality = _merge_quality_meta(passes)
+        if quality is None:
+            quality = _merge_quality_meta(passes)
         if quality is not None:
             fused.meta["quality"] = quality
-        return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+        fused = apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+        if frame is not None:
+            fused = finish_frame(frame, fused, offset, quality)
+        return fused
 
     def __call__(
         self,

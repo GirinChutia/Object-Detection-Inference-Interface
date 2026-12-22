@@ -11,7 +11,14 @@ import numpy as np
 
 from odii._kernels import wbf
 from odii.detections import Detections
-from odii.pipeline import Pipeline, read_image
+from odii.enhancers._chain import (
+    finish_frame,
+    lift_spatial,
+    prepare_frame,
+    rejected_result,
+    scale_detector,
+)
+from odii.pipeline import Pipeline, _load_for
 from odii.post import (
     ClassFilter,
     apply_per_class_conf,
@@ -211,6 +218,8 @@ class TTAPipeline:
         self.detector = detector
         self.merge = merge
         self._inner_supports_inner_conf = _supports_inner_conf(detector)
+        for scale in self.scales:
+            scale_detector(detector, scale)  # fail now if the input size can't change
 
     @property
     def class_names(self) -> list[str]:
@@ -315,14 +324,12 @@ class TTAPipeline:
         eff_inner_conf: float,
         eff_iou: float,
     ) -> list[Detections] | None:
-        det: Pipeline = self.detector
         h, w = img.shape[:2]
         passes: list[Detections] = []
 
         for scale in self.scales:
-            scaled_img, sx, sy = self._resize_for_scale(img, scale)
-            sh, sw = scaled_img.shape[:2]
-            x0, meta0 = det._pre(scaled_img, det.device)
+            det: Pipeline = scale_detector(self.detector, scale)
+            x0, meta0 = det._pre(img, det.device)
             if not _is_nchw_tensor_or_array(x0):
                 return None
 
@@ -344,7 +351,7 @@ class TTAPipeline:
                     import cv2
 
                     flip_code = 1 if flip == "h" else 0
-                    flipped_img = cv2.flip(scaled_img, flip_code)
+                    flipped_img = cv2.flip(img, flip_code)
                     xf, metaf = det._pre(flipped_img, det.device)
                     xs.append(xf)
                     metas.append(metaf)
@@ -357,13 +364,14 @@ class TTAPipeline:
 
             for d, flip, m, tf in zip(raw_dets, view_flips, metas, tensor_flipped):
                 if flip is not None:
-                    d = _invert_flip(d, flip, (sh, sw), meta=m, tensor_flipped=tf)
-                passes.append(_scale_and_clip(d, sx, sy, w, h))
+                    d = _invert_flip(d, flip, (h, w), meta=m, tensor_flipped=tf)
+                passes.append(_scale_and_clip(d, 1.0, 1.0, w, h))
 
         return passes
 
     def _run_fallback_passes(
         self,
+        detector,
         img: np.ndarray,
         eff_inner_conf: float,
         eff_iou: float,
@@ -377,10 +385,15 @@ class TTAPipeline:
         )
 
         for scale in self.scales:
-            scaled_img, sx, sy = self._resize_for_scale(img, scale)
+            det = scale_detector(detector, scale)
+            if det is None:  # no Pipeline inside: resize the image instead
+                det = detector
+                scaled_img, sx, sy = self._resize_for_scale(img, scale)
+            else:
+                scaled_img, sx, sy = img, 1.0, 1.0
             sh, sw = scaled_img.shape[:2]
 
-            d0 = self.detector(
+            d0 = det(
                 scaled_img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs
             )
             passes.append(_scale_and_clip(d0, sx, sy, w, h))
@@ -388,7 +401,7 @@ class TTAPipeline:
             for flip in self.flips:
                 flip_code = 1 if flip == "h" else 0
                 flipped_img = cv2.flip(scaled_img, flip_code)
-                df = self.detector(
+                df = det(
                     flipped_img, conf=eff_inner_conf, iou=eff_iou, **extra_kwargs
                 )
                 df = _invert_flip(df, flip, (sh, sw))
@@ -404,14 +417,22 @@ class TTAPipeline:
         eff_iou: float,
         eff_inner_conf: float,
     ) -> Detections:
-        img = read_image(image)
+        detector, frame = lift_spatial(self.detector)
+        offset, quality = (0.0, 0.0), None
+        if frame is None:
+            img = _load_for(self.detector, image)
+        else:
+            img, offset, quality, rejected = prepare_frame(frame, image)
+            if rejected:
+                return rejected_result(self.class_names, quality)
+
         used_fast = False
         passes: list[Detections] | None = None
         if self._can_use_fast_path():
             passes = self._run_fast_passes(img, eff_inner_conf, eff_iou)
             used_fast = passes is not None
         if passes is None:
-            passes = self._run_fallback_passes(img, eff_inner_conf, eff_iou)
+            passes = self._run_fallback_passes(detector, img, eff_inner_conf, eff_iou)
 
         names = self.class_names
         if not names:
@@ -421,7 +442,8 @@ class TTAPipeline:
                     break
 
         fused = self._fuse(passes, names, iou_threshold=eff_iou)
-        quality = _merge_quality_meta(passes)
+        if quality is None:
+            quality = _merge_quality_meta(passes)
         if quality is not None:
             fused.meta["quality"] = quality
         if (
@@ -432,7 +454,10 @@ class TTAPipeline:
             fused = ClassFilter(
                 self.detector.classes, self.detector.exclude_classes
             )(fused)
-        return apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+        fused = apply_per_class_conf(fused, eff_conf, default=default_scalar_conf)
+        if frame is not None:
+            fused = finish_frame(frame, fused, offset, quality)
+        return fused
 
     def __call__(
         self,

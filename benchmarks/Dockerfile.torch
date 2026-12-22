@@ -19,4 +19,5 @@ COPY src/ ./src/
 
 RUN pip install --no-cache-dir '.[torch]'
 
+# `odii serve` binds to 127.0.0.1 by default; in a container pass `--host 0.0.0.0`.
 ENTRYPOINT ["odii"]

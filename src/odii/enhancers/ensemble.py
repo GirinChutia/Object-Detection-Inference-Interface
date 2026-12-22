@@ -197,19 +197,7 @@ class EnsemblePipeline:
     ) -> Detections:
         names = list(self._class_names)
         if self.merge == "wbf":
-            boxes_list = [d.xyxy for d in passes]
-            scores_list = [d.scores for d in passes]
-            labels_list = [d.class_ids for d in passes]
-            boxes, scores, labels, disagreement = wbf(
-                boxes_list,
-                scores_list,
-                labels_list,
-                weights=self.weights,
-                iou_threshold=iou_threshold,
-                skip_box_thr=0.0,
-                conf_type="avg",
-            )
-            return Detections(boxes, scores, labels, names, disagreement=disagreement)
+            return self._fuse_wbf(passes, names, iou_threshold)
 
         non_empty = [d for d in passes if len(d) > 0]
         if not non_empty:
@@ -221,6 +209,41 @@ class EnsemblePipeline:
             boxes, scores, class_ids, iou_threshold=iou_threshold, method=self.merge
         )
         return Detections(boxes[idx], final_scores, class_ids[idx], names)
+
+    def _fuse_wbf(
+        self, passes: list[Detections], names: list[str], iou_threshold: float
+    ) -> Detections:
+        """WBF one class at a time, over only the members whose vocabulary has that class."""
+        vocabs = []
+        for det, result in zip(self.detectors, passes):
+            own = [*getattr(det, "class_names", ())]
+            # a member without names can't be ruled out for any class
+            vocab = {self._name_to_id[n] for n in own if n in self._name_to_id}
+            vocabs.append(vocab | set(result.class_ids.tolist()) if own else None)
+
+        parts = []
+        present = sorted({c for d in passes for c in d.class_ids.tolist()})
+        for cid in present:
+            known = [i for i, v in enumerate(vocabs) if v is None or cid in v]
+            masks = [passes[i].class_ids == cid for i in known]
+            parts.append(
+                wbf(
+                    [passes[i].xyxy[m] for i, m in zip(known, masks)],
+                    [passes[i].scores[m] for i, m in zip(known, masks)],
+                    [passes[i].class_ids[m] for i, m in zip(known, masks)],
+                    weights=None if self.weights is None else [self.weights[i] for i in known],
+                    iou_threshold=iou_threshold,
+                    skip_box_thr=0.0,
+                    conf_type="avg",
+                )
+            )
+        if not parts:
+            return Detections(class_names=names, disagreement=np.empty(0, np.float32))
+        boxes, scores, labels, disagreement = (np.concatenate(col) for col in zip(*parts))
+        order = np.argsort(-scores, kind="stable")
+        return Detections(
+            boxes[order], scores[order], labels[order], names, disagreement=disagreement[order]
+        )
 
     def _call_member(
         self,
