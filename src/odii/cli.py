@@ -1,4 +1,4 @@
-"""`odii` command line: `odii models`, `odii predict`, `odii export`, `odii serve`."""
+"""`odii` command line: models, predict, export, serve, diff, bench."""
 
 from __future__ import annotations
 
@@ -51,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--fixed-size", action="store_true")
     e.add_argument("--force-fixed-size", action="store_true")
     e.add_argument("--no-verify", action="store_true")
+    e.add_argument("--verify-image", action="append",
+                   help="image used for the ONNX parity check (repeatable)")
     e.add_argument("--allow-partial", action="store_true")
     e.add_argument("--half", action="store_true")
     e.add_argument("--device", default="auto")
@@ -66,7 +68,126 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-concurrency", type=int, default=4)
     s.add_argument("--no-warmup", action="store_true")
     s.add_argument("--device", default="auto")
+
+    d = sub.add_parser("diff", help="compare two models or bundles on the same images")
+    d.add_argument("baseline", metavar="BASELINE", help="model name or bundle directory")
+    d.add_argument("candidate", metavar="CANDIDATE", help="model name or bundle directory")
+    d.add_argument("images", nargs="+", help="image files or directories")
+    for side in ("baseline", "candidate"):
+        d.add_argument(f"--{side}-weights")
+        d.add_argument(f"--{side}-config")
+        d.add_argument(f"--{side}-exp")
+    d.add_argument("--names", help="class names file (one per line)")
+    d.add_argument("--conf", type=float)
+    d.add_argument("--iou", type=float)
+    d.add_argument("--iou-match", type=float, default=0.5)
+    d.add_argument("--report", help="write a single-file HTML report here")
+    d.add_argument("--assert-no-regression", action="store_true",
+                   help="exit 1 if the candidate breaches the default parity thresholds")
+    d.add_argument("--device", default="auto")
+
+    b = sub.add_parser("bench", help="profile latency and memory of a model or bundle")
+    b.add_argument("model", metavar="MODEL_OR_BUNDLE")
+    b.add_argument("--weights", help="model weights (required for non-bundle models)")
+    b.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
+    b.add_argument("--exp", help="YOLOX experiment file (custom models)")
+    b.add_argument("--names", help="class names file (one per line)")
+    b.add_argument("--image", action="append", help="input image (repeatable)")
+    b.add_argument("--batch-sizes", default="1", help="comma-separated, e.g. 1,4,8")
+    b.add_argument("--runs", type=int, default=50)
+    b.add_argument("--warmup", type=int, default=5)
+    b.add_argument("--enhancer", choices=("tta", "tiled"), help="profile behind an enhancer")
+    b.add_argument("--out", help="write JSON results here")
+    b.add_argument("--device", default="auto")
     return p
+
+
+def _load(name, *, weights, config, exp, names, device):
+    """Load a bundle directory or a registered model for diff/bench."""
+    import odii
+
+    if Path(name).is_dir() and (Path(name) / "odii.json").is_file():
+        return odii.load(name)
+    kw = {k: v for k, v in (("config", config), ("exp", exp)) if v}
+    return odii.load(name, weights=weights, device=device, class_names=names, **kw)
+
+
+def _expand_images(paths: list[str]) -> list[str]:
+    from .io.stream import _IMAGE_EXTS
+
+    out: list[str] = []
+    for raw in paths:
+        p = Path(raw)
+        if p.is_dir():
+            out += sorted(str(c) for c in p.iterdir() if c.suffix.lower() in _IMAGE_EXTS)
+        elif p.is_file():
+            out.append(str(p))
+        else:
+            raise FileNotFoundError(f"Image not found: {p}")
+    if not out:
+        raise FileNotFoundError(f"No images found in: {', '.join(paths)}")
+    return out
+
+
+def _cmd_diff(args) -> int:
+    import odii
+
+    images = _expand_images(args.images)
+    sides = {}
+    for side in ("baseline", "candidate"):
+        sides[side] = _load(
+            getattr(args, side),
+            weights=getattr(args, f"{side}_weights"),
+            config=getattr(args, f"{side}_config"),
+            exp=getattr(args, f"{side}_exp"),
+            names=args.names,
+            device=args.device,
+        )
+        sides[side].warmup()
+    report = odii.diff(
+        sides["baseline"],
+        sides["candidate"],
+        images,
+        conf=args.conf,
+        iou=args.iou,
+        iou_match=args.iou_match,
+        stages=bool(args.report),
+    )
+    print(json.dumps(report.summary(), indent=2))
+    if args.report:
+        report.to_html(args.report)
+        print(f"report: {args.report}", file=sys.stderr)
+    if args.assert_no_regression:
+        try:
+            report.assert_no_regression()
+        except AssertionError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def _cmd_bench(args) -> int:
+    import odii
+
+    batch_sizes = [int(x) for x in args.batch_sizes.split(",") if x.strip()]
+    images = _expand_images(args.image) if args.image else None
+    det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
+                names=args.names, device=args.device)
+    name = Path(args.model).name
+    if args.enhancer:
+        det = getattr(odii, args.enhancer)(det)
+        name = f"{args.enhancer}({name})"
+    if images is None:
+        print("note: no --image given; timing a random frame (few or no detections)",
+              file=sys.stderr)
+    report = odii.bench({name: det}, images, batch_sizes=batch_sizes, runs=args.runs,
+                        warmup=args.warmup)
+    print(report.to_markdown(), end="")
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(report.to_json() + "\n", encoding="utf-8")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -75,6 +196,13 @@ def main(argv=None) -> int:
         print(_models_table())
         return 0
     import odii
+
+    if args.cmd in ("diff", "bench"):
+        try:
+            return _cmd_diff(args) if args.cmd == "diff" else _cmd_bench(args)
+        except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
+            print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
+            return 2
 
     if args.cmd == "export":
         kw = {}
@@ -99,6 +227,9 @@ def main(argv=None) -> int:
                 half=args.half,
                 verify=not args.no_verify,
                 force_fixed_size=args.force_fixed_size,
+                verify_images=(
+                    _expand_images(args.verify_image) if args.verify_image else None
+                ),
                 allow_partial=args.allow_partial,
             )
         except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
@@ -162,7 +293,7 @@ def main(argv=None) -> int:
                         class_names=args.names, **kw)
         img = read_image(args.image)
         res = det(img, conf=args.conf, iou=args.iou)
-    except (KeyError, FileNotFoundError, ValueError) as e:
+    except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
         print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
         return 2
     if args.save:

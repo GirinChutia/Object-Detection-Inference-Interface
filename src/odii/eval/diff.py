@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from .._kernels import box_match
@@ -29,6 +29,10 @@ class ImageDiff:
     mean_score_delta: float
     baseline_ms: float
     candidate_ms: float
+    #: raw detections and input, kept for the HTML report
+    baseline: Detections | None = field(default=None, repr=False, compare=False)
+    candidate: Detections | None = field(default=None, repr=False, compare=False)
+    image: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -48,6 +52,15 @@ class DiffReport:
     mean_score_delta: float
     mean_baseline_ms: float
     mean_candidate_ms: float
+    iou_match: float = 0.5
+    #: ``{"baseline": {"pre": ms, "model": ms, "post": ms}, "candidate": {...}}``
+    stage_ms: dict[str, dict[str, float]] | None = None
+
+    def to_html(self, path: str | os.PathLike, max_gallery: int = 12) -> None:
+        """Write a self-contained interactive HTML report to ``path``."""
+        from .report import write_html
+
+        write_html(self, path, max_gallery=max_gallery)
 
     @property
     def miss_rate(self) -> float:
@@ -108,6 +121,34 @@ def _source_label(image: Any, index: int) -> str:
     return f"image_{index}"
 
 
+def compare_detections(
+    baseline: Detections, candidate: Detections, iou_match: float = 0.5
+) -> dict[str, Any]:
+    """Match two results for one image; score delta is ``candidate - baseline``."""
+    matched, only_base, only_cand = box_match(
+        baseline.xyxy,
+        baseline.class_ids,
+        candidate.xyxy,
+        candidate.class_ids,
+        iou_threshold=iou_match,
+    )
+    if matched:
+        mean_iou = sum(m_iou for _, _, m_iou in matched) / len(matched)
+        delta = sum(
+            float(candidate.scores[j]) - float(baseline.scores[i]) for i, j, _ in matched
+        ) / len(matched)
+    else:
+        mean_iou = 1.0 if not only_base and not only_cand else 0.0
+        delta = 0.0
+    return {
+        "matched": len(matched),
+        "only_baseline": len(only_base),
+        "only_candidate": len(only_cand),
+        "mean_iou": float(mean_iou),
+        "mean_score_delta": float(delta),
+    }
+
+
 def diff(
     baseline: Detector,
     candidate: Detector,
@@ -115,6 +156,7 @@ def diff(
     conf: float | None = None,
     iou: float | None = None,
     iou_match: float = 0.5,
+    stages: bool = False,
 ) -> DiffReport:
     """Compare ``candidate`` against ``baseline`` across ``images``.
 
@@ -131,6 +173,9 @@ def diff(
     - When both baseline and candidate produce zero detections, ``miss_rate=0.0``,
       ``mean_iou=1.0``, and ``mean_score_delta=0.0`` so
       :meth:`DiffReport.assert_no_regression` passes.
+
+    With ``stages=True``, ``Pipeline`` detectors are additionally timed per stage
+    (one extra pass per image) for the report's latency breakdown.
     """
     call_kwargs: dict[str, Any] = {}
     if conf is not None:
@@ -156,51 +201,26 @@ def diff(
         cand_dets: Detections = candidate(image, **call_kwargs)
         candidate_ms = (time.perf_counter() - t1) * 1000.0
 
-        matched, only_base, only_cand = box_match(
-            base_dets.xyxy,
-            base_dets.class_ids,
-            cand_dets.xyxy,
-            cand_dets.class_ids,
-            iou_threshold=iou_match,
-        )
-
-        n_matched = len(matched)
-        n_only_base = len(only_base)
-        n_only_cand = len(only_cand)
-
-        if n_matched > 0:
-            img_iou_sum = sum(m_iou for _, _, m_iou in matched)
-            img_delta_sum = sum(
-                float(cand_dets.scores[j]) - float(base_dets.scores[i])
-                for i, j, _ in matched
-            )
-            img_mean_iou = img_iou_sum / n_matched
-            img_mean_score_delta = img_delta_sum / n_matched
-            iou_sum += img_iou_sum
-            score_delta_sum += img_delta_sum
-        elif n_only_base == 0 and n_only_cand == 0:
-            img_mean_iou = 1.0
-            img_mean_score_delta = 0.0
-        else:
-            img_mean_iou = 0.0
-            img_mean_score_delta = 0.0
+        cmp = compare_detections(base_dets, cand_dets, iou_match)
+        n_matched = cmp["matched"]
+        iou_sum += cmp["mean_iou"] * n_matched
+        score_delta_sum += cmp["mean_score_delta"] * n_matched
 
         total_matched += n_matched
-        total_only_baseline += n_only_base
-        total_only_candidate += n_only_cand
+        total_only_baseline += cmp["only_baseline"]
+        total_only_candidate += cmp["only_candidate"]
         total_baseline_ms += baseline_ms
         total_candidate_ms += candidate_ms
 
         image_diffs.append(
             ImageDiff(
                 source=_source_label(image, idx),
-                matched=n_matched,
-                only_baseline=n_only_base,
-                only_candidate=n_only_cand,
-                mean_iou=img_mean_iou,
-                mean_score_delta=img_mean_score_delta,
                 baseline_ms=baseline_ms,
                 candidate_ms=candidate_ms,
+                baseline=base_dets,
+                candidate=cand_dets,
+                image=image,
+                **cmp,
             )
         )
 
@@ -218,6 +238,15 @@ def diff(
     mean_baseline_ms = total_baseline_ms / n_images if n_images > 0 else 0.0
     mean_candidate_ms = total_candidate_ms / n_images if n_images > 0 else 0.0
 
+    stage_ms: dict[str, dict[str, float]] = {}
+    if stages:
+        from .bench import profile_stages
+
+        for label, detector in (("baseline", baseline), ("candidate", candidate)):
+            timings = profile_stages(detector, images, conf=conf, iou=iou)
+            if timings:
+                stage_ms[label] = timings
+
     return DiffReport(
         images=image_diffs,
         total_matched=total_matched,
@@ -227,4 +256,6 @@ def diff(
         mean_score_delta=mean_score_delta,
         mean_baseline_ms=mean_baseline_ms,
         mean_candidate_ms=mean_candidate_ms,
+        iou_match=iou_match,
+        stage_ms=stage_ms or None,
     )
