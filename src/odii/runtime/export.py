@@ -15,16 +15,24 @@ from typing import Any
 import numpy as np
 
 from ..eval.diff import diff
+from ..models.detr import INPUT_FORMAT as DETR_FORMAT
 from ..models.yolov6 import Yolov6Preprocessor
 from ..models.yolov7 import Yolov7Preprocessor
 from ..pipeline import Pipeline
 from ..weights import file_sha256
+from ._detr_export import export_patches
 from .bundle import (
     MANIFEST_NAME,
     load_bundle,
     serialize_pipeline_manifest,
     write_manifest,
 )
+
+# output_format -> names of the two outputs kept as a pair
+_PAIR_OUTPUTS = {
+    "darknet_boxes_confs": ("boxes", "confs"),
+    DETR_FORMAT: ("logits", "boxes"),
+}
 
 
 def _clone_fixed_size_pre(pre: Any) -> Any:
@@ -54,10 +62,54 @@ def _default_verify_images(pre: Any) -> list[np.ndarray]:
     return [img]
 
 
+def _verify_batch(torch_pipe: Pipeline, onnx_pipe: Pipeline, images: Sequence[Any]) -> None:
+    """Final boxes of one ONNX batch against one-image-at-a-time PyTorch results.
+
+    Raw query order can differ inside a batch, so only the detections are compared. With a
+    single verify image, the batch is the image, its horizontal flip and its vertical flip.
+    """
+    import cv2
+
+    from ..eval.diff import DiffReport, compare_detections
+
+    arrays = []
+    for img in images:
+        arrays.append(cv2.imread(os.fspath(img)) if isinstance(img, (str, os.PathLike))
+                      else np.asarray(img))
+    if len(arrays) == 1:
+        first = arrays[0]
+        arrays = [first, np.ascontiguousarray(first[:, ::-1]), np.ascontiguousarray(first[::-1])]
+    # near-zero scores are noise: their boxes can move without mattering
+    singles = [torch_pipe(img, conf=0.05) for img in arrays]
+    batched = onnx_pipe(arrays, conf=0.05)
+    cmps = [compare_detections(a, b) for a, b in zip(singles, batched)]
+    matched = sum(c["matched"] for c in cmps)
+    report = DiffReport(
+        images=[],
+        total_matched=matched,
+        total_only_baseline=sum(c["only_baseline"] for c in cmps),
+        total_only_candidate=sum(c["only_candidate"] for c in cmps),
+        mean_iou=(sum(c["mean_iou"] * c["matched"] for c in cmps) / matched) if matched else 1.0,
+        mean_score_delta=(
+            sum(c["mean_score_delta"] * c["matched"] for c in cmps) / matched if matched else 0.0
+        ),
+        mean_baseline_ms=0.0,
+        mean_candidate_ms=0.0,
+    )
+    try:
+        report.assert_no_regression()
+    except AssertionError as exc:
+        raise AssertionError(f"batched ONNX check failed (batch of {len(arrays)}): {exc}") from None
+
+
+def _is_detr(pipeline: Pipeline) -> bool:
+    return getattr(pipeline.model, "output_format", None) == DETR_FORMAT
+
+
 def _make_unwrap_output(inner: Any, output_format: str) -> Any:
     from torch import nn
 
-    preserve_pair = output_format == "darknet_boxes_confs"
+    preserve_pair = output_format in _PAIR_OUTPUTS
 
     class _UnwrapOutput(nn.Module):
         def __init__(self, module: nn.Module) -> None:
@@ -134,32 +186,30 @@ def _default_onnx_export(
 
     h, w = _input_hw(pipeline.pre)
     dummy = torch.zeros((1, 3, h, w), dtype=dtype)
-    if output_format == "darknet_boxes_confs":
-        output_names = ["boxes", "confs"]
-        dynamic_axes = (
-            {"images": {0: "batch"}, "boxes": {0: "batch"}, "confs": {0: "batch"}}
-            if dynamic_batch
-            else None
-        )
-    else:
-        output_names = ["output"]
-        dynamic_axes = {"images": {0: "batch"}, "output": {0: "batch"}} if dynamic_batch else None
+    output_names = list(_PAIR_OUTPUTS.get(output_format, ("output",)))
+    dynamic_axes = (
+        {"images": {0: "batch"}, **{name: {0: "batch"} for name in output_names}}
+        if dynamic_batch
+        else None
+    )
 
     # torch>=2.9 defaults to the dynamo exporter, which needs onnxscript and ignores
     # dynamic_axes; keep the TorchScript exporter this function is written for.
     legacy_kwargs = (
         {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
     )
-    torch.onnx.export(
-        wrapped,
-        dummy,
-        str(onnx_path),
-        opset_version=opset,
-        input_names=["images"],
-        output_names=output_names,
-        dynamic_axes=dynamic_axes,
-        **legacy_kwargs,
-    )
+    hf_type = getattr(getattr(getattr(inner, "hf", None), "config", None), "model_type", None)
+    with export_patches(hf_type, wrapped, (h, w)):
+        torch.onnx.export(
+            wrapped,
+            dummy,
+            str(onnx_path),
+            opset_version=opset,
+            input_names=["images"],
+            output_names=output_names,
+            dynamic_axes=dynamic_axes,
+            **legacy_kwargs,
+        )
 
 
 def export(
@@ -178,6 +228,11 @@ def export(
     _verify_session: Any = None,
 ) -> Path:
     """Export a PyTorch ODII :class:`Pipeline` to a self-contained ONNX bundle directory."""
+    if half and _is_detr(pipeline):
+        raise ValueError(
+            "FP16 export (half=True) is not supported for RF-DETR and D-FINE: ONNX Runtime's "
+            "FP16 boxes and scores differ from PyTorch. Export with half=False."
+        )
     if getattr(pipeline.pre, "fixed_size", True) is False:
         if not force_fixed_size:
             raise ValueError(
@@ -232,6 +287,8 @@ def export(
             )
             report = diff(export_pipe, onnx_pipe, imgs)
             report.assert_no_regression()
+            if dynamic_batch and _is_detr(export_pipe):
+                _verify_batch(export_pipe, onnx_pipe, imgs)
             if not (
                 report.total_matched
                 or report.total_only_baseline

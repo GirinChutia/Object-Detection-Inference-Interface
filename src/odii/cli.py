@@ -156,7 +156,7 @@ def _load(name, *, weights, config, exp, names, device, trust=False):
     """Load a bundle directory or a registered model for diff/bench."""
     import odii
 
-    if Path(name).is_dir() and (Path(name) / "odii.json").is_file():
+    if weights is None and (Path(name) / "odii.json").is_file():
         return odii.load(name)
     kw = {k: v for k, v in (("config", config), ("exp", exp)) if v}
     if trust:

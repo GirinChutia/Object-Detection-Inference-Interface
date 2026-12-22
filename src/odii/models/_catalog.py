@@ -45,3 +45,33 @@ _add("yolov4", "yolov4", family="yolov4", variant="", input_size=608, weights_ex
 
 _add("yolov3", "yolov3", family="yolov3", variant="", input_size=416, weights_ext=".weights",
      weights_url="https://pjreddie.com/media/files/yolov3.weights", license="GPL-3.0")
+
+
+DETR_HUB_IDS: dict[str, str] = {}
+DETR_SIZES: dict[str, int] = {}
+
+
+def _add_detr(name, family, variant, input_size, hub_id, aliases, **meta):
+    DETR_HUB_IDS[name], DETR_SIZES[name] = hub_id, input_size
+    if name not in _REGISTRY:
+        register(
+            name, _lazy("detr", family=family, variant=variant), aliases=aliases,
+            family=family, variant=variant, input_size=input_size, devices=DEVICES,
+            weights_ext="Hub ID, folder or .pth", hub_id=hub_id,
+            weights_url=f"https://huggingface.co/{hub_id}", license="Apache-2.0", **meta,
+        )
+
+
+for _v, _long, _size in (("n", "nano", 384), ("s", "small", 512), ("m", "medium", 576),
+                         ("l", "large", 704)):
+    _add_detr(
+        f"rfdetr-{_v}", "rfdetr", _v, _size, f"Roboflow/rf-detr-{_long}",
+        (f"rfdetr-{_long}", f"rf-detr-{_v}", f"rf-detr-{_long}"),
+    )
+
+for _v, _long in (("n", "nano"), ("s", "small"), ("m", "medium"), ("l", "large"),
+                  ("x", "xlarge")):
+    _add_detr(
+        f"dfine-{_v}", "dfine", _v, 640, f"ustc-community/dfine-{_long}-coco",
+        (f"dfine-{_long}", f"d-fine-{_v}", f"d-fine-{_long}"),
+    )

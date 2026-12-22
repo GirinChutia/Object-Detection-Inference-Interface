@@ -169,6 +169,7 @@ def rejected_result(names: list[str], quality: dict) -> Detections:
 
 
 def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
+    from ..models.detr import DetrPreprocessor
     from ..models.yolov3 import SquarePadResize
     from ..models.yolov4 import StretchResize
     from ..models.yolov6 import Yolov6Preprocessor
@@ -184,6 +185,7 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
         Yolov7Preprocessor,
         SquarePadResize,
         StretchResize,
+        DetrPreprocessor,
     )
     if not isinstance(pre, known):
         raise ValueError(  # noqa: TRY004 - a configuration error, like the ONNX case below
@@ -214,6 +216,12 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
         new.size = (resized(pre.size[0]), resized(pre.size[1]))
     else:
         new.size = resized(pre.size)
+    min_size = getattr(new, "min_size", None)
+    if min_size is not None and min(new.size) < min_size:
+        raise ValueError(
+            f"tta(scales=...): scale {scale:g} makes the input {new.size[0]}x{new.size[1]}, but "
+            f"this model needs at least {min_size}."
+        )
     out = copy.copy(pipe)
     out._pre = new
     return out

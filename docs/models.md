@@ -1,9 +1,11 @@
 # Built-in models
 
-Load a built-in model with `odii.load(name, weights=...)`. ODII doesn't download weights, so get the COCO checkpoints from the links in this table.
+Load a built-in model with `odii.load(name, weights=...)`. Get the COCO checkpoints from the links in this table. ODII only downloads weights when you pass a Hugging Face ID, which works for RF-DETR and D-FINE.
 
 | Name | Weights | Input | Boxes | NMS | Checkpoints | License |
 | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
+| `rfdetr-n` `-s` `-m` `-l` | Hub ID, folder, or `.pth` | 384, 512, 576, 704 | float | none | [Roboflow](https://huggingface.co/Roboflow) | Apache-2.0 |
+| `dfine-n` `-s` `-m` `-l` `-x` | Hub ID, folder, or `.pth` | 640 | float | none | [ustc-community](https://huggingface.co/ustc-community) | Apache-2.0 |
 | `yolox-s` `-m` `-l` `-x` | `.pth` | 640 | float | class-agnostic | [YOLOX releases](https://github.com/Megvii-BaseDetection/YOLOX#benchmark) | Apache-2.0 |
 | `yolov3` | `.weights` | 416 | int | per class | [yolov3.weights](https://pjreddie.com/media/files/yolov3.weights) | GPL-3.0 |
 | `yolov4` | `.weights` | 608 (cfg) | int | per class | [Darknet](https://github.com/AlexeyAB/darknet#pre-trained-models) | Apache-2.0 |
@@ -12,7 +14,39 @@ Load a built-in model with `odii.load(name, weights=...)`. ODII doesn't download
 
 Each model keeps the pre- and postprocessing of its original project, including how it rounds boxes (the **Boxes** column). ODII returns `float32` boxes either way. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work.
 
-All five models are tested on CPU and Apple silicon (MPS), where results can differ by about 1 pixel and 0.001 in score. CUDA is untested.
+All seven model families are tested on CPU and Apple silicon (MPS), where results can differ by about 1 pixel and 0.001 in score. CUDA is untested.
+
+## RF-DETR and D-FINE
+
+These need the `detr` extra, which uses Hugging Face `transformers` and PyTorch 2.6 or newer. From a clone, run `pip install -e ".[detr]"`.
+
+```python
+det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")          # downloads once, then uses the cache
+det = odii.load("dfine-n", weights="ustc-community/dfine-nano-coco")
+det = odii.load("dfine-n", weights="dfine_n_coco.pth")                 # the authors' own file
+```
+
+On 500 random COCO val2017 images, with the settings `odii eval` uses:
+
+| Model | AP | Small objects | Large objects |
+| :--- | ---: | ---: | ---: |
+| `yolox-s` | 42.5 | 24.1 | 61.5 |
+| `yolov6-s` | 46.4 | 25.8 | 70.1 |
+| `dfine-n` | 45.1 | 26.2 | 68.9 |
+| `dfine-s` | 50.5 | 31.3 | 71.1 |
+| `rfdetr-n` | 50.3 | 27.7 | 78.3 |
+| `rfdetr-s` | 55.3 | 34.0 | 78.8 |
+
+The other sizes load and find sensible boxes, but we haven't measured their accuracy. In rough timings on an Apple M5, the nano and small models took 1.4 to 2 times as long as `yolox-s` on MPS. Run `odii bench` on your own machine before you choose.
+
+- **No NMS.** `iou` has no effect on the model itself. Tiling, TTA, and ensembles still use it to merge boxes.
+- **Input size.** Pass `size=`, for example `odii.load("rfdetr-n", weights=..., size=512)`. RF-DETR and D-FINE need a multiple of 32.
+- **RF-DETR `.pth` files** can come from custom training, including at another resolution. ODII reads the class names from the file. If a file has 90 classes and no names, ODII can't tell it from the COCO model and uses COCO names, so pass `class_names=`.
+- **D-FINE `.pth` files** don't record class names or the input size. Pass `class_names=` for a custom model, and `size=` if you didn't train at 640.
+- **Not supported:** segmentation and keypoint models, and the RF-DETR sizes that aren't under Apache-2.0 (Atto, Femto, Pico, XL, and 2XL).
+
+> [!NOTE]
+> The D-FINE authors warn that files trained on Objects365 (with `obj365` or `obj2coco` in the name) may be subject to that dataset's terms. The IDs that `odii models` lists are the COCO-only versions.
 
 ## Custom-trained checkpoints
 

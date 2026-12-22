@@ -32,7 +32,8 @@ def load(
     files whose source you trust. Bundles ignore ``trust``.
     """
     bundle_path = Path(name)
-    if bundle_path.is_dir() and (bundle_path / "odii.json").is_file():
+    # bundles carry their own weights, so weights= means the model, even next to a same-named folder
+    if weights is None and (bundle_path / "odii.json").is_file():
         from .runtime.bundle import load_bundle
 
         pipeline = load_bundle(
@@ -68,7 +69,12 @@ def load(
             **kwargs,
         )
     except ModuleNotFoundError as exc:
-        if exc.name not in ("torch", "torchvision"):
+        root = (exc.name or "").split(".")[0]
+        if root == "transformers":
+            raise ImportError(
+                f"{name!r} needs transformers; install it with `pip install \"odii[detr]\"`"
+            ) from exc
+        if root not in ("torch", "torchvision"):
             raise
         raise ImportError(
             f"{name!r} needs PyTorch; install it with `pip install \"odii[torch]\"` "

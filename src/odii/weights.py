@@ -60,19 +60,26 @@ def module_aliases(aliases: dict[str, str]):
                 sys.modules[k] = before[k]
 
 
-def load_checkpoint(path, aliases: dict[str, str] | None = None, trust: bool = False):
+def load_checkpoint(
+    path, aliases: dict[str, str] | None = None, trust: bool = False, safe_globals=()
+):
     """torch.load on CPU.
 
     By default the file is read in PyTorch's safe mode (weights_only=True), which
     refuses pickled Python objects. Full-model pickles (YOLOv6, YOLOv7) need
     ``trust=True``. Loading them runs code stored in the file, so only use it for
-    files whose source you trust.
+    files whose source you trust. ``safe_globals`` names the few classes a safe-mode
+    file may contain, such as ``argparse.Namespace``.
     """
     import torch
 
     if not trust:
+        allow = contextlib.nullcontext()
+        if safe_globals and hasattr(torch.serialization, "safe_globals"):
+            allow = torch.serialization.safe_globals(list(safe_globals))
         try:
-            return torch.load(str(path), map_location="cpu", weights_only=True)
+            with allow:
+                return torch.load(str(path), map_location="cpu", weights_only=True)
         except pickle.UnpicklingError as exc:
             name = Path(path).name
             raise ValueError(

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from ..models.detr import DetrPostprocessor, DetrPreprocessor
 from ..models.yolov3 import SquarePadResize, Yolov3Postprocessor
 from ..models.yolov4 import DarknetPostprocessor, StretchResize
 from ..models.yolov6 import Yolov6Postprocessor, Yolov6Preprocessor
@@ -71,6 +72,15 @@ def _serialize_pre(pre: Any) -> dict[str, Any]:
             "stride": int(pre.stride),
             "fixed_size": bool(pre.fixed_size),
         }
+    if isinstance(pre, DetrPreprocessor):
+        return {
+            "type": "DetrPreprocessor",
+            "size": [int(pre.size[0]), int(pre.size[1])],
+            "resize": pre.resize,
+            "normalize": bool(pre.normalize),
+            "stride": int(pre.stride),
+            "min_size": None if pre.min_size is None else int(pre.min_size),
+        }
     raise ValueError(f"Unsupported preprocessor for ODII bundle manifest: {type(pre).__name__}")
 
 
@@ -113,6 +123,14 @@ def _deserialize_pre(cfg: dict[str, Any]):
             stride=int(cfg.get("stride", 32)),
             fixed_size=bool(cfg.get("fixed_size", False)),
         )
+    if pre_type == "DetrPreprocessor":
+        return DetrPreprocessor(
+            size=tuple(int(v) for v in cfg["size"]),
+            resize=cfg.get("resize", "linear"),
+            normalize=bool(cfg.get("normalize", False)),
+            stride=int(cfg.get("stride", 32)),
+            min_size=cfg.get("min_size"),
+        )
     raise ValueError(f"Unknown preprocessor type in ODII bundle manifest: {pre_type!r}")
 
 
@@ -143,6 +161,13 @@ def _serialize_post(post: Any) -> dict[str, Any]:
             "type": "Yolov7Postprocessor",
             "agnostic": bool(post.agnostic),
         }
+    if isinstance(post, DetrPostprocessor):
+        return {
+            "type": "DetrPostprocessor",
+            "num_classes": int(post.num_classes),
+            "class_ids": None if post.class_ids is None else [int(c) for c in post.class_ids],
+            "max_dets": int(post.max_dets),
+        }
     raise ValueError(f"Unsupported postprocessor for ODII bundle manifest: {type(post).__name__}")
 
 
@@ -164,6 +189,13 @@ def _deserialize_post(cfg: dict[str, Any]):
         return Yolov6Postprocessor()
     if post_type == "Yolov7Postprocessor":
         return Yolov7Postprocessor(agnostic=bool(cfg.get("agnostic", True)))
+    if post_type == "DetrPostprocessor":
+        class_ids = cfg.get("class_ids")
+        return DetrPostprocessor(
+            num_classes=int(cfg["num_classes"]),
+            class_ids=None if class_ids is None else [int(c) for c in class_ids],
+            max_dets=int(cfg.get("max_dets", 300)),
+        )
     raise ValueError(f"Unknown postprocessor type in ODII bundle manifest: {post_type!r}")
 
 
@@ -320,6 +352,9 @@ def serialize_pipeline_manifest(
         "partial": bool(omitted_hooks),
         "omitted_hooks": omitted_hooks,
     }
+    if isinstance(pipeline.post, DetrPostprocessor):
+        # CoreML fails on these graphs at run time, so they use CPU unless providers= is given
+        manifest["default_providers"] = ["CPUExecutionProvider"]
     return manifest
 
 
@@ -366,6 +401,8 @@ def load_bundle(
         raise FileNotFoundError(f"ONNX model not found in bundle: {onnx_path}")
 
     model_cfg = manifest.get("model") or {}
+    if providers is None:
+        providers = manifest.get("default_providers")
     stage = OnnxStage(
         onnx_path if _session is None else None,
         providers=providers,

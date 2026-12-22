@@ -60,6 +60,7 @@ Replace `torch` with another extra, or combine them, as in `odii[torch,export]`:
 | Extra | Use it to |
 | :--- | :--- |
 | `torch` | Run PyTorch models |
+| `detr` | Run RF-DETR and D-FINE (needs PyTorch 2.6 or newer) |
 | `onnx` | Run ONNX models without PyTorch |
 | `export` | Export models with `odii export` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
@@ -127,11 +128,13 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 ## Built-in models
 
 <p align="center">
-  <img src="assets/models-compare.gif" alt="The built-in models (YOLOv7, YOLOX-s, YOLOv6-s, YOLOv4, YOLOv3) running on test_image.jpg at conf=0.5, iou=0.45" width="70%">
+  <img src="assets/models-compare.gif" alt="Built-in YOLO models (YOLOv7, YOLOX-s, YOLOv6-s, YOLOv4, YOLOv3) running on test_image.jpg at conf=0.5, iou=0.45" width="70%">
 </p>
 
 | Name | Weights | License |
 | :--- | :--- | :--- |
+| `rfdetr-n` `-s` `-m` `-l` | [Hugging Face](https://huggingface.co/Roboflow) or `.pth` | Apache-2.0 |
+| `dfine-n` `-s` `-m` `-l` `-x` | [Hugging Face](https://huggingface.co/ustc-community) or [`.pth`](https://github.com/Peterande/D-FINE#model-zoo) | Apache-2.0 |
 | `yolox-s` `-m` `-l` `-x` | [`.pth` files](https://github.com/Megvii-BaseDetection/YOLOX#benchmark) | Apache-2.0 |
 | `yolov3` | [`yolov3.weights`](https://pjreddie.com/media/files/yolov3.weights) | GPL-3.0 |
 | `yolov4` | [`.weights` files](https://github.com/AlexeyAB/darknet#pre-trained-models) | Apache-2.0 |

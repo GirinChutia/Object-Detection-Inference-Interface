@@ -14,7 +14,7 @@ The bundle contains `model.onnx` and `odii.json`. Load it with `odii.load("bundl
 
 `odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass a real photo to `--verify-image` so there are detections to compare. For YOLOv6 and YOLOv7, add `--fixed-size`.
 
-On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`.
+On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. RF-DETR and D-FINE bundles already default to the CPU, because CoreML can't run them, and they don't support `half=True`.
 
 The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a `/predict` request to get a JPEG with the boxes drawn. ONNX bundles handle up to `--max-concurrency` requests at once; PyTorch models handle one.
 
