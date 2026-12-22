@@ -3,6 +3,7 @@
 Every detector in ODII is a `Pipeline` of three stages: **preprocess → model → postprocess**.
 Built-in models are ready-made pipelines; your own PyTorch model can use the same machinery.
 All code blocks below run as-is (they are executed by `tests/test_docs.py`).
+They need PyTorch: `pip install -e ".[torch]"` from a clone of the repository.
 
 ## 1. Wrap an `nn.Module` and reuse built-in stages
 
@@ -42,7 +43,7 @@ assert len(dets) == 1 and dets.labels() == ["cat"]
 ```
 
 `Pipeline` wraps a plain `nn.Module` in a default `ModelStage` (`.eval()`, `.to(device)`,
-`torch.no_grad()`). `dets.xyxy` is in original-image pixel coordinates.
+`torch.inference_mode()`). `dets.xyxy` is in original-image pixel coordinates.
 
 ## 2. Format tags catch mismatched stages
 
@@ -122,7 +123,7 @@ my-detector = "my_package.odii_plugin:build_my_detector"
 ## Notes
 
 - Boxes from reusable stages are float; the built-in postprocessors round or truncate exactly as
-  their upstream projects do (see the README's model table).
+  their upstream projects do (see [Built-in models](../README.md#built-in-models)).
 - Checkpoints are loaded with `map_location="cpu"` and then moved to the device, so the same
   weights work on CUDA, Apple Silicon (MPS) and CPU.
 - Loading a pickled checkpoint executes code. Only load files you trust.

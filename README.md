@@ -54,7 +54,7 @@ print(dets.xyxy)
 dets.save(image, "out.jpg")
 ```
 
-<sub>For more, run the <a href="examples/usage_examples.ipynb">examples notebook</a>.</sub>
+<sub>For more, see the <a href="examples/README.md">example notebooks</a>.</sub>
 
 </td>
   </tr>
@@ -87,6 +87,20 @@ To install a different extra, replace `torch` in the command. You can combine ex
 | `export` | Export models with `odii export` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
 | `plot` | Call the deprecated `plot_results` |
+
+## Example notebooks
+
+Seven notebooks in [`examples/`](examples/README.md) show ODII on real images, with their outputs saved so you can read them on GitHub.
+
+| Notebook | What it shows |
+| :--- | :--- |
+| [Quickstart](examples/01_quickstart.ipynb) | Load a model, detect, and export results |
+| [Models](examples/02_models.ipynb) | The built-in model families, and adding your own |
+| [Small and hard objects](examples/03_small_and_hard_objects.ipynb) | Tiling, test-time augmentation, and ensembles |
+| [Pipeline controls](examples/04_pipeline_controls.ipynb) | Preprocessing, quality checks, filters, and review decisions |
+| [Video and streams](examples/05_video_and_streams.ipynb) | Video files, image folders, and live cameras |
+| [Deploy](examples/06_deploy_onnx_and_serve.ipynb) | ONNX export, HTTP server, and command line |
+| [Compare and monitor](examples/07_compare_and_monitor.ipynb) | Model diff, HTML report, shadow mode, and benchmarking |
 
 ## How it works
 
@@ -293,6 +307,7 @@ Run `odii <command> --help` to see every option.
 pip install -e ".[dev]"
 pytest                                    # fast tests, no weights needed
 ODII_WEIGHTS_DIR=~/weights pytest         # adds parity tests against tests/baselines
+python scripts/run_notebooks.py           # runs the example notebooks (needs weights)
 ```
 
 The files in `tests/baselines` record CPU output from ODII 0.1 with torch 2.2.2 and OpenCV 4.9. The parity tests skip themselves if your OpenCV minor version is different, because `cv2.resize` output changes between versions.
