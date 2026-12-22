@@ -36,6 +36,77 @@ def box_iou(boxes1: np.ndarray, boxes2: np.ndarray) -> np.ndarray:
     return np.where(union > 0.0, inter / safe_union, 0.0).astype(dtype, copy=False)
 
 
+_NMS_BLOCK = 512
+_NMS_CHUNK_ELEMS = 1 << 20
+
+
+def _pair_iou(
+    ax1: np.ndarray,
+    ay1: np.ndarray,
+    ax2: np.ndarray,
+    ay2: np.ndarray,
+    aa: np.ndarray,
+    bx1: np.ndarray,
+    by1: np.ndarray,
+    bx2: np.ndarray,
+    by2: np.ndarray,
+    ba: np.ndarray,
+) -> np.ndarray:
+    """IoU matrix ``(len(a), len(b))`` using the same arithmetic as the scalar NMS loop."""
+    xx1 = np.maximum(ax1[:, None], bx1[None, :])
+    yy1 = np.maximum(ay1[:, None], by1[None, :])
+    xx2 = np.minimum(ax2[:, None], bx2[None, :])
+    yy2 = np.minimum(ay2[:, None], by2[None, :])
+    inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+    union = aa[:, None] + ba[None, :] - inter
+    safe_union = np.where(union > 0.0, union, 1.0)
+    return np.where(union > 0.0, inter / safe_union, 0.0)
+
+
+def _greedy_keep(
+    x1: np.ndarray,
+    y1: np.ndarray,
+    x2: np.ndarray,
+    y2: np.ndarray,
+    areas: np.ndarray,
+    iou_threshold: float,
+) -> np.ndarray:
+    """Greedy NMS over boxes already in score order. Returns a boolean keep mask.
+
+    Blocks of candidates are suppressed internally with one IoU matrix, then the
+    kept boxes are applied to the remaining candidates in bounded chunks.
+    """
+    m = x1.shape[0]
+    keep = np.zeros(m, dtype=bool)
+    idx = np.arange(m)
+    while idx.size > 0:
+        head = idx[:_NMS_BLOCK]
+        hx1, hy1, hx2, hy2, ha = x1[head], y1[head], x2[head], y2[head], areas[head]
+        ok = _pair_iou(hx1, hy1, hx2, hy2, ha, hx1, hy1, hx2, hy2, ha) <= iou_threshold
+        alive = np.ones(head.size, dtype=bool)
+        kept_pos = []
+        for i in range(head.size):
+            if alive[i]:
+                kept_pos.append(i)
+                alive[i + 1 :] &= ok[i, i + 1 :]
+        kept_pos = np.asarray(kept_pos, dtype=np.intp)
+        keep[head[kept_pos]] = True
+
+        rest = idx[head.size :]
+        if rest.size > 0:
+            kx1, ky1, kx2, ky2, ka = hx1[kept_pos], hy1[kept_pos], hx2[kept_pos], hy2[kept_pos], ha[kept_pos]
+            chunk = max(1, _NMS_CHUNK_ELEMS // kept_pos.size)
+            hit = np.zeros(rest.size, dtype=bool)
+            for s0 in range(0, rest.size, chunk):
+                r = rest[s0 : s0 + chunk]
+                iou = _pair_iou(kx1, ky1, kx2, ky2, ka, x1[r], y1[r], x2[r], y2[r], areas[r])
+                hit[s0 : s0 + chunk] = (~(iou <= iou_threshold)).any(axis=0)
+            idx = rest[~hit]
+        else:
+            idx = rest
+    return keep
+
+
 def nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> np.ndarray:
     """Greedy non-maximum suppression for ``xyxy`` boxes.
 
@@ -53,30 +124,8 @@ def nms(boxes: np.ndarray, scores: np.ndarray, iou_threshold: float) -> np.ndarr
     areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
 
     order = s.argsort()[::-1]
-    keep: list[int] = []
-
-    while order.size > 0:
-        i = int(order[0])
-        keep.append(i)
-        if order.size == 1:
-            break
-
-        rest = order[1:]
-        xx1 = np.maximum(x1[i], x1[rest])
-        yy1 = np.maximum(y1[i], y1[rest])
-        xx2 = np.minimum(x2[i], x2[rest])
-        yy2 = np.minimum(y2[i], y2[rest])
-
-        w = np.maximum(0.0, xx2 - xx1)
-        h = np.maximum(0.0, yy2 - yy1)
-        inter = w * h
-
-        union = areas[i] + areas[rest] - inter
-        safe_union = np.where(union > 0.0, union, 1.0)
-        iou = np.where(union > 0.0, inter / safe_union, 0.0)
-        order = rest[iou <= iou_threshold]
-
-    return np.asarray(keep, dtype=np.int64)
+    keep = _greedy_keep(x1[order], y1[order], x2[order], y2[order], areas[order], iou_threshold)
+    return order[keep].astype(np.int64, copy=False)
 
 
 def batched_nms(
@@ -85,19 +134,40 @@ def batched_nms(
     class_ids: np.ndarray,
     iou_threshold: float,
 ) -> np.ndarray:
-    """Class-aware NMS by offsetting each class's boxes into a disjoint region."""
+    """Class-aware NMS: suppression only happens between boxes of the same class."""
     b = np.asarray(boxes)
     if b.shape[0] == 0:
         return np.empty((0,), dtype=np.int64)
 
     b64 = b.astype(np.float64, copy=False)
-    c = np.asarray(class_ids, dtype=np.float64)
-    min_coord = float(b64.min())
-    max_coord = float(b64.max())
-    span = max_coord if min_coord >= 0.0 else (max_coord - min_coord)
-    offsets = c * (span + 1.0)
-    shifted = b64 + offsets[:, None]
-    return nms(shifted, scores, iou_threshold)
+    s = np.asarray(scores, dtype=np.float64)
+    c = np.asarray(class_ids)
+
+    x1, y1, x2, y2 = b64[:, 0], b64[:, 1], b64[:, 2], b64[:, 3]
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+
+    order = s.argsort()[::-1]
+    if not iou_threshold >= 0.0:
+        # Cross-class IoU is 0, which a negative or NaN threshold never accepts.
+        return order[:1].astype(np.int64, copy=False)
+
+    x1o, y1o, x2o, y2o, ao = x1[order], y1[order], x2[order], y2[order], areas[order]
+    c_ord = c[order]
+    perm = np.argsort(c_ord, kind="stable")
+    c_sorted = c_ord[perm]
+    bounds = np.flatnonzero(c_sorted[1:] != c_sorted[:-1]) + 1
+    starts = [0, *bounds.tolist()]
+    ends = [*bounds.tolist(), perm.size]
+
+    keep = np.zeros(order.size, dtype=bool)
+    for st, en in zip(starts, ends):
+        if en - st == 1:
+            keep[perm[st]] = True
+            continue
+        pos = perm[st:en]
+        local = _greedy_keep(x1o[pos], y1o[pos], x2o[pos], y2o[pos], ao[pos], iou_threshold)
+        keep[pos[local]] = True
+    return order[keep].astype(np.int64, copy=False)
 
 
 def box_match(
