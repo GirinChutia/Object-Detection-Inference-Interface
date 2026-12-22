@@ -115,6 +115,107 @@ for frame in stream(det, "clip.mp4"):      # also a folder, glob, camera index, 
 
 For live sources, set `drop_frames=True` to skip stale frames. ODII retries a dropped connection up to `max_reconnects` times.
 
+`frame.timestamp` is the frame's time in seconds, and it increases from frame to frame. For video files, including finite HTTP videos, it's the time within the video. For cameras, RTSP and live HTTP streams, it's `time.monotonic()` when ODII received the frame. It's `None` for images, folders, globs and sequences.
+
 To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from `odii.io`.
+
+## Tracking
+
+Tracking gives each object an ID and keeps it from frame to frame. For a step-by-step introduction with pictures, see [notebook 08](../examples/08_object_tracking.ipynb).
+
+```python
+for frame in odii.track(det, "clip.mp4"):
+    found = frame.detections
+    for track_id, label, box in zip(found.track_ids, found.labels(), found.xyxy):
+        print(frame.index, track_id, label, box)
+```
+
+`odii.track` takes the same sources as `stream` and yields the same results, with `detections.track_ids` set. Only boxes that belong to a track are returned. `latency_ms` is detector time and doesn't include tracking.
+
+For a live camera or stream, set `drop_frames=True` so that tracking stays current: `odii.track(det, 0, drop_frames=True)`. It's off by default. Don't use it with files. A file is read much faster than it plays, so almost every frame would be skipped.
+
+It works with every built-in model, custom `Pipeline`s, ONNX bundles, `odii.tiled`, `odii.tta` and `odii.ensemble`.
+
+### Choose a tracker
+
+| `tracker=` | Use it for | How it matches |
+| :--- | :--- | :--- |
+| `"bytetrack"` (default) | General use | Box overlap |
+| `"cbiou"` | Fast objects or low frame rates | Enlarges boxes before comparing them |
+| `"botsort"` | Moving cameras | Like `bytetrack`, and corrects for camera motion |
+
+### Settings
+
+| Setting | Default | What it does |
+| :--- | :--- | :--- |
+| `conf` | 0.4, or 0.5 for D-FINE | Lowest score of a strong box. A new object needs `conf + 0.1` to get an ID |
+| `lost_seconds` | 1 | An object unseen for longer than this is forgotten |
+
+`odii.track` runs the detector at a confidence of 0.1, because weak boxes help keep an object's ID. This replaces the detector's own threshold, including per-class thresholds. An ensemble gets the 0.5 default only if all its members are D-FINE.
+
+### Your own loop
+
+If you read frames yourself, use `odii.Tracker`. Run the detector at `conf=0.1` and pass each frame's time in seconds:
+
+```python
+tracker = odii.Tracker("bytetrack")
+
+cap = cv2.VideoCapture("clip.mp4")
+fps = cap.get(cv2.CAP_PROP_FPS) or 30
+index = 0
+while True:
+    ok, image = cap.read()
+    if not ok:
+        break
+    tracked = tracker.update(det(image, conf=0.1), timestamp=index / fps, image=image)
+    index += 1
+cap.release()
+```
+
+For a live camera, pass `timestamp=time.monotonic()`. Only `botsort` needs `image`. Give a timestamp on every call or on none. Without one, frames are assumed to be `1 / fps` apart (30 per second unless you set `fps`). Call `tracker.reset()` before a new video. `Tracker` uses `conf=0.4` for every model, so pass `conf=0.5` for D-FINE.
+
+### Command line
+
+```bash
+odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4 --json tracks.jsonl
+```
+
+The source can also be a folder, a URL, or a camera index such as `0`. `--save` writes an annotated video, and `--json` writes one line per frame. Cameras and `rtsp://` sources skip to the newest frame, so tracking stays live. For a live HTTP stream, add `--drop-frames` to do the same. The saved video then keeps real-time speed. `--drop-frames` isn't accepted for local files, and dropping frames can't be combined with `--batch-size` above 1. Run `odii track --help` to see every option.
+
+### Where the IDs show up
+
+| Output | Where to find the ID |
+| :--- | :--- |
+| `Detections` | `track_ids`, one integer per box |
+| `plot` and `save` | `#3` before the label, and one color per ID |
+| `to_dict` and `--json` | `track_ids` |
+| `to_csv` and `export_csv` | `track_id` column |
+| `to_coco` and `export_coco_json` | `track_id` in each annotation |
+| `to_supervision` | `tracker_id` |
+
+YOLO label files have no field for IDs, so `export_yolo_dir` leaves them out.
+
+### What to expect
+
+- A new object appears from its second sighting in a row. Objects in the first frame appear at once.
+- Objects of different classes are never matched. If the detector changes an object's class, its ID changes too. ID numbers are shared by all classes.
+- An object that returns after `lost_seconds` gets a new ID.
+- Trackers compare positions, not appearance. Long occlusions and objects that look alike can swap or change IDs.
+- If your source is slower than one frame per second, raise `lost_seconds` above the time between frames.
+- Don't filter out weak boxes in a custom model or filter. The tracker needs them.
+
+### Measured results
+
+We tracked pedestrians in the first 400 frames of the four MOT17 training videos with a moving camera. The boxes came with MOT17 (its SDP detections), we used `conf=0.6`, and we scored with the official TrackEval code. Higher HOTA and IDF1 are better. MOT17 isn't included with ODII.
+
+| Tracker | HOTA | IDF1 | ID switches |
+| :--- | ---: | ---: | ---: |
+| `bytetrack` | 49.5 | 59.3 | 350 |
+| `cbiou` | 50.6 | 61.6 | 316 |
+| `botsort` | 52.7 | 64.7 | 268 |
+
+On videos from fixed cameras, the three were close. `cbiou` scored up to about 1 point lower in our test.
+
+On an Apple M5, `bytetrack` and `cbiou` took about 1 ms or less per frame. `botsort` took about 2 to 6 ms, because it estimates camera motion. We haven't measured tracking on CUDA or Linux.
 
 To see these features on real images, open notebooks [3](../examples/03_small_and_hard_objects.ipynb), [4](../examples/04_pipeline_controls.ipynb), and [5](../examples/05_video_and_streams.ipynb).

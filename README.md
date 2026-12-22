@@ -10,7 +10,7 @@
 
 <p align="center">
   Run any object detector in Python, whether it's your own PyTorch or ONNX model or one of the built-in RF-DETR, D-FINE, and YOLO models.<br>
-  ODII adds tiling, test-time augmentation, video streaming, and an HTTP server on top.
+  ODII adds tiling, test-time augmentation, video streaming, object tracking, and an HTTP server on top.
 </p>
 
 <p align="center">
@@ -88,6 +88,15 @@ dets.disagreement                                      # one value per box: 0 me
 
 More passes take more time. [How TTA works](docs/features.md#test-time-augmentation) lists the options and their cost.
 
+**Track objects.** ODII gives each object in a video an ID and keeps it from frame to frame.
+
+```python
+for frame in odii.track(det, "clip.mp4"):
+    print(frame.detections.track_ids, frame.detections.labels())
+```
+
+[How tracking works](docs/features.md#tracking) covers the three trackers and their limits.
+
 Wrap or extend any detector in a line or two:
 
 | To do this | Write this | See it run |
@@ -98,6 +107,7 @@ Wrap or extend any detector in a line or two:
 | Reject blurred or dark frames | `quality_gate=InputQualityGate(...)` | [Notebook 4](examples/04_pipeline_controls.ipynb) |
 | Keep only what's inside a zone | `post_filters=[ZoneFilter([...])]` | [Notebook 4](examples/04_pipeline_controls.ipynb) |
 | Read video, folders, or cameras | `det.stream("clip.mp4")` | [Notebook 5](examples/05_video_and_streams.ipynb) |
+| Track objects in video | `odii.track(det, "clip.mp4")` | [Notebook 8](examples/08_object_tracking.ipynb) |
 | Run without PyTorch | `odii.export(det, "bundle/")` | [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb) |
 | Serve over HTTP | `odii serve bundle/` | [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb) |
 | Measure accuracy (mAP) on labelled images | `odii.evaluate(det, "data.yaml")` | [Evaluation guide](docs/evaluation.md) |
@@ -114,7 +124,7 @@ Every detector has three steps, and you can replace any of them.
 
 ## Use your own detector
 
-Give ODII your model and a small class that turns its output into `Detections`. Tiling, TTA, ensembles, filters, and streaming then work with it.
+Give ODII your model and a small class that turns its output into `Detections`. Tiling, TTA, ensembles, filters, streaming, and tracking then work with it.
 
 ```python
 from odii import Pipeline
@@ -158,13 +168,13 @@ The built-in models are tested on CPU and Apple silicon (MPS). CUDA is untested.
 
 | Guide | Covers |
 | :--- | :--- |
-| [Features](docs/features.md) | Results, hooks, filters, tiling, TTA, ensembles, and video |
+| [Features](docs/features.md) | Results, hooks, filters, tiling, TTA, ensembles, video, and tracking |
 | [Built-in models](docs/models.md) | RF-DETR and D-FINE, input sizes, custom checkpoints, and swapping steps |
 | [Custom models](docs/custom-models.md) | Bringing your own network |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, comparing models, and the command line |
 | [Evaluation](docs/evaluation.md) | Accuracy (mAP) on labelled images, comparing two models, and checking TTA and tiling |
 
-The seven [example notebooks](examples/README.md) have their outputs saved, so you can read them on GitHub. Start with the [quickstart](examples/01_quickstart.ipynb).
+The eight [example notebooks](examples/README.md) have their outputs saved, so you can read them on GitHub. Start with the [quickstart](examples/01_quickstart.ipynb).
 
 ## Development
 

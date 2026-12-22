@@ -40,7 +40,10 @@ To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir=
 odii models
 odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --conf 0.5 --save out.jpg
 odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --json
+odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4
 ```
+
+`odii track` follows objects through a video, folder, or camera and gives each one an ID. The [tracking guide](features.md#tracking) has more.
 
 Run `odii <command> --help` to see every option.
 
