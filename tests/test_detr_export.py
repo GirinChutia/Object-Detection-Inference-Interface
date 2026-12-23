@@ -5,6 +5,7 @@ import subprocess
 import sys
 from importlib.resources import files
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -188,13 +189,16 @@ def test_other_models_get_a_no_op_patch():
                       contextlib.nullcontext)
 
 
-def test_half_precision_is_rejected_up_front(tmp_path):
+def test_half_precision_is_rejected_up_front_for_dfine(tmp_path):
     pre = DetrPreprocessor(64, resize="linear", normalize=True)
     post = DetrPostprocessor(80)
     from odii.pipeline import Pipeline
     from odii.stages import ModelStage
 
-    stage = ModelStage(module=None, input_format=pre.output_format,
+    torch = pytest.importorskip("torch")
+    dfine = torch.nn.Module()
+    dfine.hf = SimpleNamespace(config=SimpleNamespace(model_type="d_fine"))
+    stage = ModelStage(module=dfine, input_format=pre.output_format,
                        output_format="detr_logits_cxcywh", num_classes=80)
     pipe = Pipeline(pre, stage, post, class_names=load_coco_names())
     with pytest.raises(ValueError, match="FP16 export"):

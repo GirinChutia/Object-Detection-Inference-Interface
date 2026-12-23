@@ -276,3 +276,22 @@ def test_export_default_verify_image_with_roi_beyond_input_size(tmp_path: Path):
     )
 
     assert (out_dir / "odii.json").is_file()
+
+
+def test_anchor_decoder_exports_in_half_precision(tmp_path):
+    """ONNX Runtime rejects a half-precision Range, so the grid is built before the cast."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    from odii.models._heads import AnchorDecoder
+
+    class Heads(torch.nn.Module):
+        def forward(self, x):
+            return [x[:, :6, :4, :4]]
+
+    model = AnchorDecoder(Heads(), [[(10, 20)]], [1.0], "v7").eval().half()
+    path = tmp_path / "half.onnx"
+    kwargs = {"dynamo": False} if "dynamo" in torch.onnx.export.__code__.co_varnames else {}
+    torch.onnx.export(model, torch.zeros(1, 6, 32, 32, dtype=torch.half), str(path),
+                      opset_version=17, **kwargs)
+    ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])

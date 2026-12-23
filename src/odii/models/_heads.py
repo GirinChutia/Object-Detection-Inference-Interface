@@ -33,8 +33,9 @@ def _grid_boxes(raw: torch.Tensor, anchors: int):
     """Reshape ``(B, anchors * values, H, W)`` and return it with each cell's x and y."""
     batch, channels, height, width = raw.shape
     x = raw.view(batch, anchors, channels // anchors, height, width).permute(0, 1, 3, 4, 2)
-    column = torch.arange(width, device=raw.device, dtype=raw.dtype).view(1, 1, 1, width)
-    row = torch.arange(height, device=raw.device, dtype=raw.dtype).view(1, 1, height, 1)
+    # cast after arange: ONNX Runtime has no half-precision Range
+    column = torch.arange(width, device=raw.device).to(raw.dtype).view(1, 1, 1, width)
+    row = torch.arange(height, device=raw.device).to(raw.dtype).view(1, 1, height, 1)
     return x, column, row
 
 

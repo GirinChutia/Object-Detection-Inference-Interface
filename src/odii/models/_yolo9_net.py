@@ -135,10 +135,11 @@ class Detect(nn.Module):
             sides = head.anchor_conv(x)
             batch, _, height, width = sides.shape
             stride = images.shape[3] / width
-            bins = torch.arange(BINS, device=x.device, dtype=sides.dtype).view(1, 1, BINS, 1, 1)
+            # cast after arange: ONNX Runtime has no half-precision Range
+            bins = torch.arange(BINS, device=x.device).to(sides.dtype).view(1, 1, BINS, 1, 1)
             distance = (sides.view(batch, 4, BINS, height, width).softmax(2) * bins).sum(2)
-            column = torch.arange(width, device=x.device, dtype=sides.dtype) + 0.5
-            row = torch.arange(height, device=x.device, dtype=sides.dtype).view(-1, 1) + 0.5
+            column = torch.arange(width, device=x.device).to(sides.dtype) + 0.5
+            row = torch.arange(height, device=x.device).to(sides.dtype).view(-1, 1) + 0.5
             left, top, right, bottom = distance.unbind(1)
             centre_x = (column + (right - left) / 2) * stride
             centre_y = (row + (bottom - top) / 2) * stride

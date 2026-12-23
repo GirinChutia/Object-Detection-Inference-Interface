@@ -107,6 +107,12 @@ def _is_detr(pipeline: Pipeline) -> bool:
     return getattr(pipeline.model, "output_format", None) == DETR_FORMAT
 
 
+def _hf_model_type(pipeline: Pipeline) -> str | None:
+    """The transformers model type of an RF-DETR or D-FINE pipeline, else None."""
+    module = getattr(pipeline.model, "module", None)
+    return getattr(getattr(getattr(module, "hf", None), "config", None), "model_type", None)
+
+
 def _make_unwrap_output(inner: Any, output_format: str) -> Any:
     from torch import nn
 
@@ -199,8 +205,7 @@ def _default_onnx_export(
     legacy_kwargs = (
         {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
     )
-    hf_type = getattr(getattr(getattr(inner, "hf", None), "config", None), "model_type", None)
-    with export_patches(hf_type, wrapped, (h, w)):
+    with export_patches(_hf_model_type(pipeline), wrapped, (h, w)):
         torch.onnx.export(
             wrapped,
             dummy,
@@ -229,10 +234,10 @@ def export(
     _verify_session: Any = None,
 ) -> Path:
     """Export a PyTorch ODII :class:`Pipeline` to a self-contained ONNX bundle directory."""
-    if half and _is_detr(pipeline):
+    if half and _hf_model_type(pipeline) == "d_fine":
         raise ValueError(
-            "FP16 export (half=True) is not supported for RF-DETR and D-FINE: ONNX Runtime's "
-            "FP16 boxes and scores differ from PyTorch. Export with half=False."
+            "FP16 export (half=True) is not supported for D-FINE: PyTorch can crash while "
+            "tracing it in half precision. Export with half=False."
         )
     if getattr(pipeline.pre, "fixed_size", True) is False:
         if not force_fixed_size:
