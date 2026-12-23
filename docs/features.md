@@ -123,6 +123,8 @@ To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from
 
 Tracking gives each object an ID and keeps it from frame to frame. For a step-by-step introduction with pictures, see [notebook 08](../examples/08_object_tracking.ipynb).
 
+Tracking works on any class the detector finds, such as vehicles, animals, or the classes of [your own model](custom-models.md). Nothing in it is specific to people.
+
 ```python
 for frame in odii.track(det, "clip.mp4"):
     found = frame.detections
@@ -150,6 +152,7 @@ It works with every built-in model, custom `Pipeline`s, ONNX bundles, `odii.tile
 | :--- | :--- | :--- |
 | `conf` | 0.4, or 0.5 for D-FINE | Lowest score of a strong box. A new object needs `conf + 0.1` to get an ID |
 | `lost_seconds` | 1 | An object unseen for longer than this is forgotten |
+| `class_groups` | `None` | Classes that may share an ID, such as `[["car", "truck", "bus"], ["horse", "cow"]]`, or `"all"`. With `None`, each class matches only itself |
 
 `odii.track` runs the detector at a confidence of 0.1, because weak boxes help keep an object's ID. This replaces the detector's own threshold, including per-class thresholds. An ensemble gets the 0.5 default only if all its members are D-FINE.
 
@@ -180,7 +183,7 @@ For a live camera, pass `timestamp=time.monotonic()`. Only `botsort` needs `imag
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4 --json tracks.jsonl
 ```
 
-The source can also be a folder, a URL, or a camera index such as `0`. `--save` writes an annotated video, and `--json` writes one line per frame. Cameras and `rtsp://` sources skip to the newest frame, so tracking stays live. For a live HTTP stream, add `--drop-frames` to do the same. The saved video then keeps real-time speed. `--drop-frames` isn't accepted for local files, and dropping frames can't be combined with `--batch-size` above 1. Run `odii track --help` to see every option.
+`--class-group car,truck,bus` lets those classes share an ID. Repeat it for each group, or pass `--class-group all`. The source can also be a folder, a URL, or a camera index such as `0`. `--save` writes an annotated video, and `--json` writes one line per frame. Cameras and `rtsp://` sources skip to the newest frame, so tracking stays live. For a live HTTP stream, add `--drop-frames` to do the same. The saved video then keeps real-time speed. `--drop-frames` isn't accepted for local files, and dropping frames can't be combined with `--batch-size` above 1. Run `odii track --help` to see every option.
 
 ### Where the IDs show up
 
@@ -198,13 +201,16 @@ YOLO label files have no field for IDs, so `export_yolo_dir` leaves them out.
 ### What to expect
 
 - A new object appears from its second sighting in a row. Objects in the first frame appear at once.
-- Objects of different classes are never matched. If the detector changes an object's class, its ID changes too. ID numbers are shared by all classes.
+- By default, objects of different classes are never matched. If the detector changes an object's class, its ID changes too. To prevent that, put the classes it confuses in one group with `class_groups`, in `odii.track` or `odii.Tracker`. The label still shows what the detector said in that frame. Grouping has a cost: an ID can jump between two grouped objects that overlap. `"all"` lets every class match, so an ID can move between unrelated objects. ID numbers are shared by all classes.
+- In the first 150 frames of a mixed street video, grouping car, truck, bus, and train (plus bicycle with motorcycle, and similar animals together) cut vehicle IDs from 24 to 17 with YOLOX-s, and from 20 to 16 with RF-DETR nano.
 - An object that returns after `lost_seconds` gets a new ID.
 - Trackers compare positions, not appearance. Long occlusions and objects that look alike can swap or change IDs.
 - If your source is slower than one frame per second, raise `lost_seconds` above the time between frames.
 - Don't filter out weak boxes in a custom model or filter. The tracker needs them.
 
 ### Measured results
+
+These results cover pedestrians only, because the test videos label only people. We haven't scored accuracy on other objects yet.
 
 We tracked pedestrians in the first 400 frames of the four MOT17 training videos with a moving camera. The boxes came with MOT17 (its SDP detections), we used `conf=0.6`, and we scored with the official TrackEval code. Higher HOTA and IDF1 are better. MOT17 isn't included with ODII.
 

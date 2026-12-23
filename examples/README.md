@@ -9,7 +9,7 @@
 | [05 Video and streams](05_video_and_streams.ipynb) | Video files, image folders and live cameras |
 | [06 Deploy](06_deploy_onnx_and_serve.ipynb) | ONNX export, HTTP server and command line |
 | [07 Compare and monitor](07_compare_and_monitor.ipynb) | Model diff, HTML report, shadow mode and benchmarking |
-| [08 Object tracking](08_object_tracking.ipynb) | A beginner's guide: give each person in a video a number and keep it |
+| [08 Object tracking](08_object_tracking.ipynb) | A beginner's guide: give each thing in a video, such as a car, an animal or a person, a number and keep it |
 
 ## Run them
 
@@ -21,7 +21,7 @@ jupyter lab examples/
 ```
 
 Model weights aren't included. Each notebook lists the files it needs; put them in `./weights`
-or set `ODII_WEIGHTS_DIR`. Notebook 2 downloads the RF-DETR, D-FINE and Faster R-CNN weights itself, and notebook 8 downloads a
-short street video (about 19 MB) into `output/`. The [main README](../README.md#built-in-models) links to every download.
+or set `ODII_WEIGHTS_DIR`. Notebook 2 downloads the RF-DETR, D-FINE and Faster R-CNN weights itself, and notebook 8 downloads two
+short street videos (about 32 MB in total) into `output/`. The [main README](../README.md#built-in-models) links to every download.
 
 To run all the notebooks and check that they still work: `python scripts/run_notebooks.py`.
