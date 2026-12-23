@@ -294,7 +294,7 @@ def test_tracker_instance_keeps_its_settings_and_state(video):
     assert not reader_threads()
 
 
-@pytest.mark.parametrize("setting", ["conf", "low_conf", "lost_seconds", "fps"])
+@pytest.mark.parametrize("setting", ["conf", "low_conf", "lost_seconds", "fps", "class_groups"])
 def test_tracker_instance_conflicts_with_settings(video, setting):
     with pytest.raises(ValueError, match=f"{setting} cannot be given"):
         odii.track(ColorDetector(), video, tracker=odii.Tracker(), **{setting: 0.5})
@@ -396,3 +396,66 @@ assert "torch" not in sys.modules, "torch was imported"
 """
     proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def flickering_detector():
+    """The red box is labelled red or green, frame by frame."""
+    calls = []
+
+    class Flicker(ColorDetector):
+        def _one(self, image, conf):
+            found = find_boxes(image)[:1]
+            found.class_ids[:] = len(calls) % 4 // 2
+            calls.append(1)
+            return found
+
+    return Flicker(), calls
+
+
+@pytest.mark.parametrize("groups", [[["red", "green"]], [[0, 1]], "all"])
+def test_class_groups(video, groups):
+    results = list(odii.track(flickering_detector()[0], video, class_groups=groups))
+
+    assert [r.detections.track_ids.tolist() for r in results] == [[1]] * FRAMES
+    assert {r.detections.labels()[0] for r in results} == {"red", "green"}
+
+
+def test_without_class_groups_a_flicker_changes_ids(video):
+    results = list(odii.track(flickering_detector()[0], video))
+    assert max(i for r in results for i in r.detections.track_ids) > 1
+
+
+@pytest.mark.parametrize("wrap", [None, "tiled", "tta", "ensemble", "shadow"])
+def test_track_methods_take_class_groups(video, tmp_path, wrap):
+    det = color_pipeline()
+    if wrap == "tiled":
+        det = odii.tiled(det)
+    elif wrap == "tta":
+        det = odii.tta(det, flips=(), scales=(1.0,))
+    elif wrap == "ensemble":
+        det = odii.ensemble([det, color_pipeline()])
+    elif wrap == "shadow":
+        det = odii.shadow(det, color_pipeline(), tmp_path / "log")
+
+    with pytest.raises(ValueError, match="Unknown class 'pink'. Known classes"):
+        det.track(video, class_groups=[["red", "pink"]])
+    assert ids_by_name(det.track(video, class_groups=[["red", "green"]]))[0] == EXPECTED[0]
+    if wrap == "shadow":
+        det.close()
+
+
+def test_unknown_group_name_raises_at_the_call_or_the_first_frame(video):
+    det, calls = flickering_detector()
+    with pytest.raises(ValueError, match="Unknown class 'pink'"):
+        odii.track(det, video, class_groups=[["pink"]])
+    with pytest.raises(ValueError, match="Unknown class 'pink'"):
+        odii.track(det, video, tracker=odii.Tracker(class_groups=[["pink"]]))
+    assert calls == []
+
+    def unnamed(image, conf=None, iou=None):
+        return find_boxes(image)
+
+    frames = odii.track(unnamed, video, class_groups=[["pink"]])  # nothing to check against
+    with pytest.raises(ValueError, match="Unknown class 'pink'"):
+        next(frames)
+    assert not reader_threads()

@@ -6,6 +6,7 @@ import argparse
 import contextlib
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 
@@ -177,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--batch-size", type=int, default=1)
     t.add_argument("--max-frames", type=int)
     t.add_argument("--classes", help="comma-separated class names to track")
+    t.add_argument("--class-group", action="append", metavar="NAMES",
+                   help="comma-separated classes that can share a track, such as "
+                        "car,truck,bus; repeat for more groups, or give all")
     t.add_argument("--save", help="write an annotated video here (.mp4, .mov, .m4v, .avi, .mkv)")
     t.add_argument("--json", metavar="FILE",
                    help="write one JSON line per frame here; - for stdout")
@@ -504,10 +508,15 @@ def _track(args, stdout) -> int:
             raise ValueError(f"Unknown class in --classes {args.classes!r}. "
                              f"Known classes: {', '.join(det.class_names)}")
         det.classes = wanted
+    groups = None
+    if args.class_group is not None:
+        groups = [[c.strip() for c in g.split(",") if c.strip()] for g in args.class_group]
+        if groups == [["all"]]:
+            groups = "all"
     frames = odii.track(det, source, tracker=args.tracker, conf=args.conf, iou=args.iou,
                         lost_seconds=args.lost_seconds, fps=args.fps,
                         batch_size=args.batch_size, max_frames=args.max_frames,
-                        drop_frames=drop)
+                        drop_frames=drop, class_groups=groups)
     fps = None
     if args.save:  # a camera or rtsp stream is not opened a second time just to ask
         fps = (None if camera else _source_fps(source)) or args.fps or 30.0
@@ -546,7 +555,7 @@ def _track(args, stdout) -> int:
             count += 1
             latencies.append(frame.latency_ms)
             for track_id, name in zip(found.track_ids.tolist(), found.labels()):
-                tracks.setdefault(name, set()).add(track_id)
+                tracks.setdefault(track_id, Counter())[name] += 1
             if line is not None:
                 print(line, file=lines, flush=True)
         if args.json and lines is None:
@@ -565,9 +574,10 @@ def _track(args, stdout) -> int:
         raise ValueError(f"No frames could be read from {args.source}")
     out = sys.stderr if args.json == "-" else stdout
     print(f"frames: {count}", file=out)
-    per_class = ", ".join(f"{name} {len(ids)}" for name, ids in sorted(tracks.items()))
-    print(f"tracks: {sum(map(len, tracks.values()))}" + (f" ({per_class})" if per_class else ""),
-          file=out)
+    # a track whose label changes (--class-group) counts once, under its most frequent one
+    totals = Counter(labels.most_common(1)[0][0] for labels in tracks.values())
+    per_class = ", ".join(f"{name} {n}" for name, n in sorted(totals.items()))
+    print(f"tracks: {len(tracks)}" + (f" ({per_class})" if per_class else ""), file=out)
     if latencies:
         print(f"median detector time: {np.median(latencies):.1f} ms", file=out)
     # Ctrl+C is how a live source is meant to stop; elsewhere the output is incomplete

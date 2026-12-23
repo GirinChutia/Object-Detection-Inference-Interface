@@ -494,3 +494,159 @@ def test_update_is_fast_with_50_objects():
         times.append(time.perf_counter() - t0)
     assert len(tracker._engine.ids) >= 40
     assert np.median(times) < 0.010
+
+
+# --- class groups -----------------------------------------------------------
+
+VEHICLES = ["person", "car", "truck", "bus", "horse", "cow"]
+
+
+def named(boxes, classes, names=VEHICLES, scores=None) -> Detections:
+    found = dets(boxes, scores, classes)
+    found.class_names = list(names)
+    return found
+
+
+def flicker(tracker, classes):
+    """One vehicle moving right, labelled ``classes`` frame by frame."""
+    out = [tracker.update(named([box(4 * i, 0)], [c])) for i, c in enumerate(classes)]
+    return [o.track_ids.tolist() for o in out], [o.labels() for o in out]
+
+
+@pytest.mark.parametrize("kind", ["bytetrack", "cbiou", "botsort"])
+@pytest.mark.parametrize("groups", [[["car", "truck"]], [[1, 2]], [["car", 2]],
+                                    [(np.int64(1), "truck")], [{"car", "truck"}], "all"])
+def test_class_group_keeps_one_id_and_each_frames_label(kind, groups):
+    kwargs = {"image": np.zeros((100, 200, 3), np.uint8)} if kind == "botsort" else {}
+    tracker = Tracker(kind, class_groups=groups)
+    for i, c in enumerate([1, 1, 2, 1, 2, 2, 1]):
+        out = tracker.update(named([box(4 * i, 0)], [c]), **kwargs)
+        assert out.track_ids.tolist() == [1]
+        assert out.class_ids.tolist() == [c]
+        assert out.labels() == [VEHICLES[c]]
+
+
+def test_without_a_group_a_flicker_changes_the_id():
+    found, _ = flicker(Tracker(), [1, 1, 2, 2, 1, 1])
+    assert found[:2] == [[1], [1]] and found[3] == [2]
+
+
+@pytest.mark.parametrize("other", [0, 4, 6, 1000])  # ungrouped, another group, unnamed
+def test_classes_outside_a_group_never_match(other):
+    tracker = Tracker(class_groups=[["car", "truck"], ["horse", "cow"]])
+    found, _ = flicker(tracker, [1, 2, other, other])
+    assert found[:3] == [[1], [1], []] and found[3] == [2]
+
+
+def test_groups_do_not_match_each_other():
+    tracker = Tracker(class_groups=[["car"], ["truck"]])
+    found, _ = flicker(tracker, [1, 1, 2, 2])
+    assert found[3] == [2]
+
+
+@pytest.mark.parametrize("kind", ["bytetrack", "cbiou"])
+def test_person_and_vehicle_never_swap(kind):
+    tracker = Tracker(kind, class_groups=[["car", "truck"]])
+    for i in range(12):  # they cross each other, and the vehicle's label flickers
+        out = tracker.update(named([box(5 * i, 0), box(55 - 5 * i, 2)], [1 + i % 2, 0]))
+        assert out.track_ids.tolist() == [1, 2]
+        assert out.labels()[1] == "person"
+
+
+@pytest.mark.parametrize("kind", ["bytetrack", "cbiou", "botsort"])
+def test_none_matches_the_default_on_random_data(kind):
+    rng = np.random.default_rng(3)
+    start = rng.uniform(0, 300, (15, 2))
+    speed = rng.uniform(-5, 5, (15, 2))
+    plain, none = Tracker(kind), Tracker(kind, class_groups=None)
+    unused = Tracker(kind, class_groups=[[50, 51]])  # a group no box is in
+    for i in range(30):
+        xy = start + speed * i + rng.normal(0, 2, (15, 2))
+        boxes = np.concatenate((xy, xy + 40), 1)[rng.random(15) < 0.85]
+        frame = dets(boxes, rng.random(len(boxes)), rng.integers(0, 3, len(boxes)))
+        kwargs = {"image": np.zeros((64, 64, 3), np.uint8)} if kind == "botsort" else {}
+        expected = plain.update(frame, **kwargs)
+        for other in (none, unused):
+            out = other.update(frame, **kwargs)
+            np.testing.assert_array_equal(out.track_ids, expected.track_ids)
+            np.testing.assert_array_equal(out.xyxy, expected.xyxy)
+            np.testing.assert_array_equal(out.class_ids, expected.class_ids)
+
+
+@pytest.mark.parametrize("groups, message", [
+    ("car", "list of class groups"),
+    (b"all", "list of class groups"),
+    (3, "list of class groups"),
+    ({"car": "truck"}, "list of class groups"),
+    (["car", "truck"], "wrap your list in another list"),
+    ([1, 2], "wrap your list in another list"),
+    ([[]], "empty group"),
+    ([["car"], []], "empty group"),
+    ([[True, "car"]], "name or an integer id"),
+    ([[1.0]], "name or an integer id"),
+    ([[None]], "name or an integer id"),
+    ([[["car"]]], "name or an integer id"),
+    ([None], "must be a list"),
+    ([["car"], ["car", "bus"]], "'car' is in two class groups"),
+    ([[1], [1]], "1 is in two class groups"),
+])
+def test_bad_class_groups(groups, message):
+    with pytest.raises(ValueError, match=message):
+        Tracker(class_groups=groups)
+
+
+def test_repeats_within_a_group_are_fine():
+    found, _ = flicker(Tracker(class_groups=[["car", "car", 1, "truck"]]), [1, 2, 1])
+    assert found == [[1]] * 3
+
+
+@pytest.mark.parametrize("groups, message", [
+    ([["car", "lorry"]], r"Unknown class 'lorry'. Known classes: \['person', 'car'"),
+    ([["car"], [1, "bus"]], "Class id 1 .'car'. is in two class groups"),
+])
+def test_names_are_checked_at_update(groups, message):
+    tracker = Tracker(class_groups=groups)
+    for _ in range(2):  # not cached as resolved
+        with pytest.raises(ValueError, match=message):
+            tracker.update(named([box(0, 0)], [1]), timestamp=1.0)
+    assert tracker.update(Detections.empty(), timestamp=1.0).track_ids.tolist() == []
+
+
+def test_empty_class_names_neither_raise_nor_stick():
+    tracker = Tracker(class_groups=[["car", "truck"]])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        tracker.update(Detections.empty())
+    found, _ = flicker(tracker, [1, 2, 1])
+    assert found[1:] == [[1], [1]]
+    tracker.update(Detections.empty())
+    assert tracker.update(named([box(12, 0)], [2])).track_ids.tolist() == [1]
+
+
+def test_named_groups_without_class_names_warn_once():
+    tracker = Tracker(class_groups=[["car", "truck"], [4, 5]])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for i, c in enumerate([4, 5, 4]):
+            assert tracker.update(dets([box(4 * i, 0)], classes=[c])).track_ids.tolist() == [1]
+    assert [str(w.message).startswith("class_groups names classes") for w in caught] == [True]
+
+
+def test_changed_class_names_are_resolved_again():
+    tracker = Tracker(class_groups=[["car", "truck"]])
+    names = ["car", "truck", "cat"]
+    assert tracker.update(named([box(0, 0)], [0], names)).track_ids.tolist() == [1]
+    assert tracker.update(named([box(2, 0)], [1], names)).track_ids.tolist() == [1]
+    names = ["cat", "car", "truck"]
+    tracker.reset()
+    for i, c in enumerate([1, 2, 1]):
+        assert tracker.update(named([box(4 * i, 0)], [c], names)).track_ids.tolist() == [1]
+    with pytest.raises(ValueError, match="Unknown class 'car'"):
+        tracker.update(named([box(12, 0)], [0], ["cat"]))
+
+
+def test_reset_keeps_class_groups():
+    tracker = Tracker(class_groups=[["car", "truck"]])
+    for _ in range(2):
+        assert flicker(tracker, [1, 2, 1])[0] == [[1]] * 3
+        tracker.reset()

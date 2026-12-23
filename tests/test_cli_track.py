@@ -175,6 +175,10 @@ def test_ctrl_c_closes_files_and_prints_the_summary(
     (["--classes", "cat"], "Known classes: red, green, blue"),
     (["--classes", ","], "Known classes"),
     (["--save", "out.gif"], "--save needs"),
+    (["--class-group", "red,pink"], "Unknown class 'pink'. Known classes"),
+    (["--class-group", "all", "--class-group", "red"], "Unknown class 'all'"),
+    (["--class-group", ","], "empty group"),
+    (["--class-group", "red", "--class-group", "red,blue"], "two class groups"),
 ])
 def test_bad_arguments(video, tmp_path, monkeypatch, capsys, extra, message):
     monkeypatch.chdir(tmp_path)
@@ -383,3 +387,30 @@ def test_drop_frames_is_refused_for_local_sources(video, tmp_path, monkeypatch, 
 
     assert "--drop-frames is for live streams" in capsys.readouterr().err
     assert loaded == []
+
+
+@pytest.mark.parametrize("groups", [["red, green"], ["all"], []])
+def test_class_group_summary_counts_each_track_once(video, tmp_path, monkeypatch, capsys, groups):
+    calls = []
+
+    def flicker(image):  # the red box is called green in 3 of the 12 frames
+        found = find_boxes(image)[:1]
+        found.class_ids[:] = int(len(calls) in (2, 3, 7))
+        calls.append(1)
+        return found
+
+    monkeypatch.setattr(cli, "_load", lambda name, **kw: color_pipeline(flicker))
+    log = tmp_path / "out.jsonl"
+    extra = [arg for group in groups for arg in ("--class-group", group)]
+
+    assert cli.main(["track", "color", video, "--json", str(log), *extra]) == 0
+
+    records = lines(log.read_text())
+    distinct = {i for r in records for i in r["track_ids"]}
+    summary = capsys.readouterr().out
+    assert f"tracks: {len(distinct)} (" in summary
+    if groups:
+        assert distinct == {1} and "tracks: 1 (red 1)" in summary
+        assert [r["class_names"][0] for r in records].count("green") == 3
+    else:
+        assert len(distinct) > 1

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Sequence
 
 import numpy as np
 
 from odii.detections import Detections
+from odii.post.filters import _resolve_class_set
 from odii.tracking._camera import CameraMotion, check_image
 from odii.tracking._engine import Engine
 
@@ -18,6 +20,41 @@ _BUFFERS = {
     "cbiou": (0.3, 0.5),
     "botsort": (0.0,),
 }
+
+# Engine class id of the first class group; far below any real class id.
+_GROUP_ID = np.iinfo(np.int64).min
+
+
+def _check_groups(groups: object) -> str | tuple[tuple[str | int, ...], ...] | None:
+    """Validate ``class_groups`` and copy it into tuples."""
+    if groups is None:
+        return None
+    shape = 'a list of class groups, such as [["car", "truck"]], or "all"'
+    if isinstance(groups, str):
+        if groups == "all":
+            return groups
+        raise ValueError(f"class_groups must be {shape}, got {groups!r}")
+    if not isinstance(groups, (Sequence, set, frozenset)) or isinstance(groups, bytes):
+        raise ValueError(f"class_groups must be {shape}, got {groups!r}")  # noqa: TRY004
+    out: list[tuple[str | int, ...]] = []
+    group_of: dict[str | int, int] = {}
+    for i, group in enumerate(groups):
+        if isinstance(group, (str, int, np.integer)):
+            raise ValueError(  # noqa: TRY004
+                f"class_groups must be {shape}, but holds {group!r} directly. "
+                "For one group, wrap your list in another list."
+            )
+        if not isinstance(group, (Sequence, set, frozenset)) or isinstance(group, bytes):
+            raise ValueError(f"Each class group must be a list, got {group!r}")  # noqa: TRY004
+        if not group:
+            raise ValueError("class_groups holds an empty group")
+        for item in group:
+            if isinstance(item, bool) or not isinstance(item, (str, int, np.integer)):
+                raise ValueError(f"A class must be a name or an integer id, got {item!r}")  # noqa: TRY004
+            if group_of.setdefault(item, i) != i:
+                raise ValueError(f"Class {item!r} is in two class groups")
+        out.append(tuple(group))
+    return tuple(out) or None
 
 
 def _number(name: str, value: object) -> float:
@@ -32,7 +69,8 @@ def _number(name: str, value: object) -> float:
 class Tracker:
     """Follow objects across the frames of one video or camera.
 
-    Boxes are in pixels. Objects of different classes are never matched.
+    Boxes are in pixels. Objects of different classes are never matched, unless
+    ``class_groups`` puts their classes together.
 
     A strong box (score ``>= conf``) continues a track or, from
     ``new_track_conf`` up, starts one. A weak box (``low_conf < score < conf``)
@@ -52,6 +90,13 @@ class Tracker:
             ``min(conf + 0.1, 1.0)``.
         lost_seconds: A track unseen for longer than this is dropped.
         fps: Frame rate assumed when :meth:`update` gets no timestamp.
+        class_groups: Classes that can continue each other's tracks, for a detector
+            that flickers between look-alikes: a list of groups of class names or
+            ids, such as ``[["car", "truck", "bus"], ["horse", "cow"]]``, or
+            ``"all"``. A class in no group matches only itself. Each returned box
+            keeps the class the detector gave it in that frame, so one track id
+            can carry different labels over time. Names are looked up in the
+            ``class_names`` of the detections; an unknown one raises ``ValueError``.
     """
 
     def __init__(
@@ -63,6 +108,7 @@ class Tracker:
         new_track_conf: float | None = None,
         lost_seconds: float = 1.0,
         fps: float = 30.0,
+        class_groups: Sequence[Sequence[str | int]] | str | None = None,
     ):
         if not isinstance(kind, str) or kind not in _BUFFERS:
             names = ", ".join(repr(k) for k in _BUFFERS)
@@ -83,6 +129,12 @@ class Tracker:
         fps = _number("fps", fps)
         if fps <= 0:
             raise ValueError(f"fps must be > 0, got {fps}")
+
+        self.class_groups = _check_groups(class_groups)
+        # Sorted class ids in a group, and the engine class id of each.
+        self._lookup: tuple[np.ndarray, np.ndarray] | None = None
+        self._lookup_names: list[str] | None = None
+        self._warned_names = False
 
         self.kind = kind
         self.conf = conf
@@ -124,6 +176,55 @@ class Tracker:
             )
         return timestamp - self._timestamp
 
+    def _group_lookup(self, class_names: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
+        """Resolve ``class_groups`` against ``class_names``, once per list of names."""
+        names = list(class_names)
+        # Without names, keep what an earlier list of names resolved to.
+        if self._lookup is not None and (not names or names == self._lookup_names):
+            return self._lookup
+        group_of: dict[int, int] = {}
+        unresolved = False
+        for i, group in enumerate(self.class_groups):
+            if not names:
+                unresolved |= any(isinstance(item, str) for item in group)
+                group = [item for item in group if not isinstance(item, str)]
+            for class_id in _resolve_class_set(group, names):
+                if group_of.setdefault(class_id, i) != i:
+                    raise ValueError(
+                        f"Class id {class_id} ({names[class_id]!r}) is in two class groups"
+                    )
+        keys = np.array(sorted(group_of), np.int64)
+        values = np.array([_GROUP_ID + group_of[k] for k in keys.tolist()], np.int64)
+        if not unresolved:  # otherwise try again when there are names
+            self._lookup, self._lookup_names = (keys, values), names
+        return keys, values
+
+    def _engine_classes(self, detections: Detections) -> np.ndarray:
+        """Class ids as the engine matches them: one id for each class group."""
+        class_ids = detections.class_ids
+        if self.class_groups is None:
+            return class_ids
+        if self.class_groups == "all":
+            return np.zeros(len(class_ids), np.int64)
+        keys, values = self._group_lookup(detections.class_names)
+        if (
+            self._lookup is None
+            and len(class_ids)
+            and not detections.class_names
+            and not self._warned_names
+        ):
+            self._warned_names = True
+            warnings.warn(
+                "class_groups names classes, but the detections have no class_names, "
+                "so those names are not grouped. Use class ids instead.",
+                UserWarning,
+                stacklevel=3,
+            )
+        if not len(keys):
+            return class_ids
+        at = np.minimum(np.searchsorted(keys, class_ids), len(keys) - 1)
+        return np.where(keys[at] == class_ids, values[at], class_ids)
+
     def update(
         self,
         detections: Detections,
@@ -142,12 +243,13 @@ class Tracker:
 
         Returns:
             The tracked detections in their input order, with their original
-            boxes and ``track_ids`` (int64) set. A new object is missing until
+            boxes and classes and ``track_ids`` (int64) set. A new object is missing until
             its second consecutive sighting, except on the first update.
         """
         if timestamp is not None:
             timestamp = _number("timestamp", timestamp)
         elapsed = self._elapsed(timestamp)
+        classes = self._engine_classes(detections)  # raises before any state changes
         if self._camera is not None:
             if image is None:
                 raise ValueError("kind='botsort' needs the frame: update(..., image=frame)")
@@ -176,7 +278,7 @@ class Tracker:
         ids = self._engine.update(
             boxes[index],
             scores[index],
-            detections.class_ids[index],
+            classes[index],
             dt=elapsed * _FRAME_RATE,
             warp=warp,
         )

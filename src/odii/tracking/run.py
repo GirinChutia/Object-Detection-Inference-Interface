@@ -6,7 +6,7 @@ numpy only at import time: importing this module never imports torch.
 from __future__ import annotations
 
 import numbers
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -81,6 +81,7 @@ def track(
     low_conf: float | None = None,
     lost_seconds: float | None = None,
     fps: float | None = None,
+    class_groups: Sequence[Sequence[str | int]] | str | None = None,
     iou: float | None = None,
     batch_size: int = 1,
     prefetch: int = 4,
@@ -107,17 +108,28 @@ def track(
         tracker: ``"bytetrack"``, ``"cbiou"``, ``"botsort"``, or a
             :class:`~odii.Tracker`. An instance keeps its own settings and its state
             after the stream ends; call ``reset()`` before a new video. ``conf``,
-            ``low_conf``, ``lost_seconds`` and ``fps`` cannot be given with it.
+            ``low_conf``, ``lost_seconds``, ``fps`` and ``class_groups`` cannot be
+            given with it.
         conf: Lowest score of a strong box. Defaults to 0.5 for D-FINE (for an
             ensemble, only if every member is D-FINE) and 0.4 for everything else.
         low_conf: Weak boxes score above this. Defaults to 0.1, or ``conf`` if lower.
         lost_seconds: A track unseen for longer than this is dropped. Defaults to 1.
         fps: Frame rate assumed for frames without a timestamp (images, folders,
             sequences). Defaults to 30.
+        class_groups: Classes that can share a track, such as
+            ``[["car", "truck"]]``, or ``"all"``; see :class:`~odii.Tracker`. Boxes
+            keep their own class, so one track id can change label. An unknown name
+            raises here if the detector has ``class_names``, else at the first frame.
 
     The remaining arguments are passed to :func:`~odii.io.stream.stream`.
     """
-    settings = {"conf": conf, "low_conf": low_conf, "lost_seconds": lost_seconds, "fps": fps}
+    settings = {
+        "conf": conf,
+        "low_conf": low_conf,
+        "lost_seconds": lost_seconds,
+        "fps": fps,
+        "class_groups": class_groups,
+    }
     reused = isinstance(tracker, Tracker)
     if reused:
         given = [name for name, value in settings.items() if value is not None]
@@ -132,6 +144,9 @@ def track(
         if low_conf is None and isinstance(conf, numbers.Real):
             settings["low_conf"] = min(0.1, conf)
         tracker = Tracker(tracker, **{k: v for k, v in settings.items() if v is not None})
+    names = getattr(detector, "class_names", None)
+    if names and isinstance(tracker.class_groups, tuple):
+        tracker._group_lookup(names)  # an unknown name raises now, not mid-stream
 
     frames = stream(
         detector,
