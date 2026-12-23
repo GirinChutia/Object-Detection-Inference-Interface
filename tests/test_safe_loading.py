@@ -172,3 +172,12 @@ def test_cli_forwards_trust_only_when_given(tmp_path, monkeypatch):
 def test_yolox_s_loads_in_safe_mode(weights_dir):
     pipe = odii.load("yolox-s", weights=weights_dir / "yolox_s.pth", device="cpu")
     assert len(pipe(np.zeros((96, 128, 3), np.uint8), conf=0.99)) == 0
+
+
+def test_old_torch_is_named_instead_of_blaming_the_file(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    weights = tmp_path / "v7.pt"
+    weights.write_bytes(b"")
+    monkeypatch.delattr(torch.serialization, "safe_globals", raising=False)
+    with pytest.raises(ValueError, match="PyTorch 2.5"):
+        odii.load("yolov7", weights=weights)

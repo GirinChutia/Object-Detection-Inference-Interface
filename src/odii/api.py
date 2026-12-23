@@ -1,10 +1,47 @@
 from __future__ import annotations
 
+import numbers
 from pathlib import Path
 
 from . import registry
 from . import weights as _weights
 from .registry import register
+
+
+def _bundle_providers(device, providers):
+    """ONNX Runtime providers for a bundle from device=, unless providers= is given."""
+    if providers is not None or device in (None, "auto"):
+        return providers
+    kind, _, index = str(device).partition(":")
+    if kind == "cpu" and not index:
+        return ["CPUExecutionProvider"]
+    if kind == "cuda" and (not index or index.isdigit()):
+        if index:
+            return [("CUDAExecutionProvider", {"device_id": int(index)}), "CPUExecutionProvider"]
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    if kind == "mps" and not index:
+        return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    raise ValueError(
+        f"device={device!r} doesn't apply to an ODII bundle; use 'auto', 'cpu', 'cuda' or 'mps'."
+    )
+
+
+def _check_conf(conf) -> None:
+    values = conf.values() if isinstance(conf, dict) else (conf,)
+    for value in values:
+        if isinstance(value, bool) or not isinstance(value, numbers.Real) or not 0 <= value <= 1:
+            raise ValueError(
+                f"conf must be a number from 0 to 1, or a dict of them per class, got {conf!r}"
+            )
+
+
+def _bundle_input_size(pipeline) -> tuple[int, int]:
+    pre = pipeline.pre
+    if not hasattr(pre, "size"):  # StretchResize keeps width and height instead
+        return int(pre.height), int(pre.width)
+    if isinstance(pre.size, tuple):
+        return int(pre.size[0]), int(pre.size[1])
+    return int(pre.size), int(pre.size)
 
 
 def load(
@@ -30,18 +67,49 @@ def load(
     Checkpoints load in PyTorch's safe mode. A file that holds pickled Python
     objects needs ``trust=True``, which lets the file run code. Use it only for
     files whose source you trust. Bundles ignore ``trust``.
+
+    For a bundle, ``device`` ("auto", "cpu", "cuda" or "mps"), ``class_names`` and
+    ``conf`` replace the bundle's own values. ``size`` must match the bundle's input
+    size, and ``dtype`` and ``fixed_size`` raise, because the bundle fixes them at export.
     """
     bundle_path = Path(name)
     # bundles carry their own weights, so weights= means the model, even next to a same-named folder
     if weights is None and (bundle_path / "odii.json").is_file():
+        from .pipeline import _resolve_names
         from .runtime.bundle import load_bundle
 
+        if dtype is not None or fixed_size is not None:
+            raise ValueError(
+                "dtype and fixed_size don't apply to an ODII bundle; they are set when it is exported."
+            )
+        size = kwargs.pop("size", None)
+        conf = kwargs.pop("conf", None)
+        if conf is not None:
+            _check_conf(conf)
         pipeline = load_bundle(
             bundle_path,
-            providers=providers,
+            providers=_bundle_providers(device, providers),
             provenance=provenance,
             _session=_session,
         )
+        if size is not None:
+            want = tuple(int(v) for v in size) if isinstance(size, (tuple, list)) else (int(size),) * 2
+            have = _bundle_input_size(pipeline)
+            if want != have:
+                raise ValueError(
+                    f"size={size} doesn't match this bundle's input size {have[0]}x{have[1]}; "
+                    "the input size is set when the bundle is exported."
+                )
+        if class_names is not None:
+            names = _resolve_names(class_names)
+            num_classes = getattr(pipeline.model, "num_classes", None)
+            if num_classes is not None and len(names) != num_classes:
+                raise ValueError(
+                    f"class_names has {len(names)} names, but this bundle has {num_classes} classes."
+                )
+            pipeline.class_names = names
+        if conf is not None:
+            pipeline.conf = conf
         if pre_hooks is not None:
             pipeline.pre_hooks = pre_hooks
         if quality_gate is not None:

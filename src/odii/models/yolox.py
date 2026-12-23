@@ -50,6 +50,11 @@ class YoloxPreprocessor(Preprocessor):
         in_h, in_w = self.size
         ratio = min(in_h / h, in_w / w)
         nh, nw = int(h * ratio), int(w * ratio)
+        scale = (ratio, ratio)
+        if min(nh, nw) < 1:
+            # a side that rounds to 0 px stays 1 px, and its boxes map back with the real ratio
+            nh, nw = max(nh, 1), max(nw, 1)
+            scale = (nw / w, nh / h)
         resized = (
             cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
             if (nw, nh) != (w, h)
@@ -61,7 +66,7 @@ class YoloxPreprocessor(Preprocessor):
         if nw < in_w:
             padded[:nh, nw:] = 114
         dst[:] = padded.transpose(2, 0, 1)
-        return PreprocessMeta((h, w), self.size, (ratio, ratio))
+        return PreprocessMeta((h, w), self.size, scale)
 
     def __call__(self, image: np.ndarray, device=None) -> tuple[np.ndarray, PreprocessMeta]:
         in_h, in_w = self.size
@@ -119,7 +124,11 @@ class YoloxPostprocessor(Postprocessor):
         xy, half_wh = boxes_np[:, :2], boxes_np[:, 2:4] * 0.5
         xyxy = np.concatenate([xy - half_wh, xy + half_wh], axis=1)
         idx = nms(xyxy, scores_np, iou)
-        return Detections(xyxy[idx] / meta.ratio[0], scores_np[idx], cls_np[idx])
+        rx, ry = meta.ratio
+        boxes = xyxy[idx]
+        boxes[:, [0, 2]] /= rx
+        boxes[:, [1, 3]] /= ry
+        return Detections(boxes, scores_np[idx], cls_np[idx])
 
     def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
         return self._post_single(raw[0], meta, conf, iou)

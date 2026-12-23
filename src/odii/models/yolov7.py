@@ -21,6 +21,11 @@ _NOT_SUPPORTED = (
 
 def load_state_dict(path, trust: bool, not_supported: str) -> dict:
     """A plain ``{name: tensor}`` file, read in PyTorch's safe mode."""
+    import torch
+
+    # these files name typing.OrderedDict, which older PyTorch can't be told to allow
+    if not trust and not hasattr(torch.serialization, "safe_globals"):
+        raise ValueError(f"{path.name} needs PyTorch 2.5 or later; you have {torch.__version__}.")
     try:
         state = load_checkpoint(path, trust=trust, safe_globals=(typing.OrderedDict,))
     except (ValueError, RuntimeError, pickle.UnpicklingError, ModuleNotFoundError) as exc:

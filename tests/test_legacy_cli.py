@@ -64,7 +64,8 @@ def test_cli_errors(tmp_path, capsys):
 
 def test_cli_parser_defaults():
     a = cli.build_parser().parse_args(["predict", "yolov7", "x.jpg", "--weights", "w.pt", "--json"])
-    assert (a.conf, a.iou, a.device, a.json) == (0.5, 0.45, "auto", True)
+    # unset conf and iou leave the pipeline or bundle its own values
+    assert (a.conf, a.iou, a.device, a.json) == (None, None, "auto", True)
 
 
 def test_cli_runs_via_entry_module(tmp_path):

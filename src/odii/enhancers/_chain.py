@@ -78,9 +78,20 @@ def _map_pipelines(detector, fn):
 # -- spatial hooks and filters ------------------------------------------------
 
 
+def _is_position_free(hook) -> bool:
+    """Fixed level/width windowing maps each pixel the same way wherever it is."""
+    if isinstance(hook, Windowing):
+        return hook.mode == "level_width"
+    return isinstance(hook, _PIXEL_HOOKS)
+
+
 def _is_spatial(pipe: Pipeline) -> bool:
-    """Anything not known to be independent of pixel position."""
-    return any(not isinstance(h, _PIXEL_HOOKS) for h in pipe.pre_hooks.hooks) or any(
+    """Anything not known to be independent of pixel position.
+
+    Percentile windowing takes its limits from the image it is given, so it must see the
+    whole frame, not each tile.
+    """
+    return any(not _is_position_free(h) for h in pipe.pre_hooks.hooks) or any(
         type(f) is not ClassFilter for f in pipe.post_filters
     )
 
@@ -123,7 +134,8 @@ def lift_spatial(detector) -> tuple[object, Pipeline | None]:
         return detector, None
     if _has_shadow(detector):
         raise ValueError(
-            "Cannot wrap a shadow() detector that has ROI, zone/size filters or custom hooks "
+            "Cannot wrap a shadow() detector that has ROI, percentile Windowing, zone/size "
+            "filters or custom hooks "
             "in tta()/tiled(); wrap the enhancers in shadow() instead."
         )
     if opaque or len({_signature(p) for p in pipes}) > 1:

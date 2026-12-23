@@ -21,7 +21,7 @@ import numpy as np
 from ..detections import Detections
 from ..pipeline import Pipeline
 from ..post.yolo_nms import YoloNMS
-from ..pre.letterbox import Letterbox
+from ..pre.letterbox import Letterbox, fit_to_stride
 from ..runtime.onnx import OnnxStage
 from ..stages import PreprocessMeta
 
@@ -84,11 +84,21 @@ def _metadata_names(text: str | None) -> list[str] | None:
         return None
 
 
-def _layout(shape: tuple[int, ...], classes: int | None) -> tuple[type[YoloNMS], int | None]:
+def _yolov5_rows(size: int) -> int:
+    """Rows in a YOLOv5 head: 3 anchors on every grid cell at strides 8, 16 and 32."""
+    return 3 * sum((-(-size // stride)) ** 2 for stride in (8, 16, 32))
+
+
+def _layout(
+    shape: tuple[int, ...], classes: int | None, size: int
+) -> tuple[type[YoloNMS], int | None]:
     """Pick the postprocessor from the output shape. Returns it with the class count."""
     if len(shape) == 3:
         _, a, b = shape
-        # (B, N, 6) is also YOLOv5 with one class, which has thousands of rows, not hundreds
+        # a one-class YOLOv5 head is also (B, N, 6); its row count is set by the input size
+        if b == 6 and a == _yolov5_rows(size) and classes in (None, 1):
+            return YoloNMS, 1
+        # end-to-end files have a few hundred rows; a larger (B, N, 6) is a YOLOv5 head
         if b == 6 and a <= 1000:
             return _EndToEnd, classes
         if classes is None:
@@ -140,6 +150,7 @@ def load_yolo_onnx(
     else:
         saved = _metadata_names(meta.get("imgsz"))
         size, fixed_size = size or (int(saved[0]) if saved else 640), False
+        size = fit_to_stride(size, 32)  # before the trial run below
     stage.fixed_batch = batch == 1
 
     names = class_names
@@ -149,7 +160,7 @@ def load_yolo_onnx(
 
     # output sizes are often symbolic, so run the model once to see the real shape
     shape = stage(np.zeros((1, 3, size, size), dtype=np.float32)).shape
-    post_type, classes = _layout(shape, len(names) if names else None)
+    post_type, classes = _layout(shape, len(names) if names else None, size)
     if names is None:
         if classes is None:
             raise ValueError(f"{path.name} does not name its classes; pass class_names=.")

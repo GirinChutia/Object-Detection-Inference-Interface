@@ -15,7 +15,7 @@ dependencies = [
     "PyYAML>=6.0",
     "tabulate>=0.9",
     "loguru>=0.7",
-    "pillow>=9",
+    "pillow>=9.1",
     "packaging>=21",
 ]
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]

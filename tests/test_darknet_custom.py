@@ -86,3 +86,13 @@ def test_odd_input_size_is_rounded_up(name, file):
         det.pre.size = (600, 600) if isinstance(det.pre.size, tuple) else 600
     assert det.pre.size in (608, (608, 608))
     det(np.zeros((480, 640, 3), np.uint8))
+
+
+def test_yolov4_size_argument_is_used():
+    import os
+    from pathlib import Path
+
+    path = Path(os.environ.get("ODII_WEIGHTS_DIR", "weights")) / "yolov4.weights"
+    if not path.is_file():
+        pytest.skip("yolov4.weights not available")
+    assert odii.load("yolov4", weights=path, device="cpu", size=416).pre.size == (416, 416)

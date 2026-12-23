@@ -15,7 +15,7 @@ import odii
 from odii.pipeline import Pipeline
 from odii.post import YoloNMS
 from odii.pre import Letterbox
-from odii.pre.hooks import PreHook
+from odii.pre.hooks import PreHook, ROICrop
 from odii.stages import ModelStage
 
 
@@ -247,3 +247,32 @@ def test_real_exporter_round_trip(tmp_path):
     )
     out = odii.export(pipe, tmp_path / "bundle")
     assert len(odii.load(out, providers=["CPUExecutionProvider"])(np.zeros((64, 64, 3), np.uint8)))
+
+
+def test_default_verify_image_covers_roi_beyond_input_size():
+    from odii.runtime.export import _default_verify_images
+
+    roi = (700, 100, 1200, 600)
+    pipe = _make_v7_pipeline(fixed_size=True, pre_hooks=[ROICrop(roi)])
+    (img,) = _default_verify_images(pipe)
+    assert img.shape == (600, 1200, 3)
+    assert ROICrop(roi)(img).shape == (500, 500, 3)
+
+    (plain,) = _default_verify_images(_make_v7_pipeline(fixed_size=True))
+    assert plain.shape == (320, 320, 3)
+
+
+def test_export_default_verify_image_with_roi_beyond_input_size(tmp_path: Path):
+    roi = (700, 100, 1200, 600)
+    pipe = _make_v7_pipeline(fixed_size=True, pre_hooks=[ROICrop(roi)])
+    out_dir = tmp_path / "bundle"
+
+    odii.export(
+        pipe,
+        out_dir,
+        verify=True,
+        _onnx_exporter=_dummy_exporter,
+        _verify_session=_FakeSession(pipe.model._pred),
+    )
+
+    assert (out_dir / "odii.json").is_file()

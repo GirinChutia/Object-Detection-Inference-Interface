@@ -63,8 +63,9 @@ class StretchResize(Preprocessor):
 
 
 def build(variant: str = "", *, weights=None, device="auto", class_names=None, config=None,
-          dtype: str = "fp32", **_):
+          size: int | None = None, dtype: str = "fp32", **_):
     return build_darknet(
-        "yolov4", StretchResize, weights=weights, weights_url=WEIGHTS_URL, config=config,
+        "yolov4", lambda width, height: StretchResize(size or width, size or height),
+        weights=weights, weights_url=WEIGHTS_URL, config=config,
         class_names=class_names, device=device, dtype=dtype,
     )

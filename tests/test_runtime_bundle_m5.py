@@ -10,9 +10,11 @@ import warnings
 import numpy as np
 import pytest
 
+import odii
 from odii.pipeline import Pipeline
 from odii.post import ClassFilter, SizeFilter, YoloNMS, ZoneFilter
 from odii.pre import CLAHE, InputQualityGate, Letterbox, PreHook, ROICrop, Windowing
+from odii.runtime import bundle as bundle_mod
 
 
 class _FakeIO:
@@ -352,3 +354,110 @@ def test_int_class_id_conf_dict_roundtrip(tmp_path):
     det = loaded(img)
     assert len(det) == 1
     assert det.labels() == ["person"]
+
+
+def _write_bundle(tmp_path, *, size=64, num_classes=2):
+    from odii.runtime.bundle import MANIFEST_NAME, SCHEMA_VERSION
+
+    (tmp_path / "model.onnx").write_bytes(b"fake-onnx")
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "model_name": "yolov7-tiny",
+        "onnx_filename": "model.onnx",
+        "onnx_sha256": None,
+        "model": {
+            "input_format": "rgb_float01_nchw",
+            "output_format": "yolo_xywh_obj_cls",
+            "num_classes": num_classes,
+        },
+        "pre": {"type": "Letterbox", "size": size, "stride": 32, "pad_value": 114},
+        "post": {"type": "YoloNMS", "agnostic": True, "round_boxes": False, "merger": "nms"},
+        "pre_hooks": [],
+        "quality_gate": None,
+        "post_filters": [],
+        "classes": None,
+        "exclude_classes": None,
+        "conf": 0.4,
+        "iou": 0.5,
+        "class_names": ["cat", "dog"],
+        "partial": False,
+        "omitted_hooks": [],
+    }
+    (tmp_path / MANIFEST_NAME).write_text(json.dumps(manifest), encoding="utf-8")
+    return tmp_path
+
+
+def _bundle_session(num_classes=2):
+    return _FakeSession([np.zeros((1, 1, 5 + num_classes), dtype=np.float32)])
+
+
+def test_bundle_conf_replaces_manifest_value(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    assert odii.load(bundle, _session=_bundle_session(), conf=0.25).conf == 0.25
+    assert odii.load(bundle, _session=_bundle_session(), conf={"cat": 0.6}).conf == {"cat": 0.6}
+    assert odii.load(bundle, _session=_bundle_session()).conf == 0.4
+
+
+def test_bundle_conf_must_be_a_score(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    for bad in (1.5, -0.1, "0.3", True):
+        with pytest.raises(ValueError, match="conf must be"):
+            odii.load(bundle, _session=_bundle_session(), conf=bad)
+
+
+def test_bundle_class_names_replace_manifest_names(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    det = odii.load(bundle, _session=_bundle_session(), class_names=["fox", "owl"])
+    assert det.class_names == ["fox", "owl"]
+    names = tmp_path / "names.txt"
+    names.write_text("fox\nowl\n", encoding="utf-8")
+    det = odii.load(bundle, _session=_bundle_session(), class_names=names)
+    assert det.class_names == ["fox", "owl"]
+
+
+def test_bundle_class_names_count_must_match_model(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    with pytest.raises(ValueError, match="2 classes"):
+        odii.load(bundle, _session=_bundle_session(), class_names=["a", "b", "c"])
+
+
+def test_bundle_size_must_match_its_input_size(tmp_path):
+    bundle = _write_bundle(tmp_path, size=64)
+    assert odii.load(bundle, _session=_bundle_session(), size=64).class_names == ["cat", "dog"]
+    with pytest.raises(ValueError, match="input size 64x64"):
+        odii.load(bundle, _session=_bundle_session(), size=640)
+
+
+def test_bundle_dtype_and_fixed_size_raise(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    with pytest.raises(ValueError, match="don't apply to an ODII bundle"):
+        odii.load(bundle, _session=_bundle_session(), dtype="fp16")
+    with pytest.raises(ValueError, match="don't apply to an ODII bundle"):
+        odii.load(bundle, _session=_bundle_session(), fixed_size=True)
+
+
+def test_bundle_device_selects_providers(tmp_path, monkeypatch):
+    seen = {}
+
+    def _fake_load_bundle(path, *, providers=None, provenance=False, _session=None):
+        seen["providers"] = providers
+        return object()
+
+    monkeypatch.setattr(bundle_mod, "load_bundle", _fake_load_bundle)
+    bundle = _write_bundle(tmp_path)
+    cases = {
+        "auto": None,
+        "cpu": ["CPUExecutionProvider"],
+        "cuda": ["CUDAExecutionProvider", "CPUExecutionProvider"],
+        "cuda:1": [("CUDAExecutionProvider", {"device_id": 1}), "CPUExecutionProvider"],
+        "mps": ["CoreMLExecutionProvider", "CPUExecutionProvider"],
+    }
+    for device, expected in cases.items():
+        odii.load(bundle, device=device)
+        assert seen["providers"] == expected, device
+
+    odii.load(bundle, device="cpu", providers=["CUDAExecutionProvider"])
+    assert seen["providers"] == ["CUDAExecutionProvider"]
+
+    with pytest.raises(ValueError, match="doesn't apply to an ODII bundle"):
+        odii.load(bundle, device="tpu")

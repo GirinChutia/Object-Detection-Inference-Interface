@@ -36,8 +36,10 @@ def build_parser() -> argparse.ArgumentParser:
     q.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     q.add_argument("--exp", help="YOLOX experiment file (custom models)")
     q.add_argument("--names", help="class names file (one per line)")
-    q.add_argument("--conf", type=float, default=0.5)
-    q.add_argument("--iou", type=float, default=0.45)
+    q.add_argument("--conf", type=float,
+                   help="score threshold (default: the bundle's or the model's own value)")
+    q.add_argument("--iou", type=float,
+                   help="NMS IoU threshold (default: the bundle's or the model's own value)")
     q.add_argument("--device", default="auto")
     q.add_argument("--save", help="write an annotated image here")
     q.add_argument("--json", action="store_true", help="print detections as JSON")

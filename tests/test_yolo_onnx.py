@@ -151,3 +151,29 @@ def test_unsupported_files_are_refused(model, session, message):
 def test_options_that_do_not_apply(model, kwargs):
     with pytest.raises(ValueError, match="don't apply"):
         model(Session(v8(), meta=NAMES), **kwargs)
+
+
+def test_variable_size_is_rounded_before_the_trial_run(model):
+    session = Session(v8(), shape=("batch", 3, "h", "w"), meta=NAMES)
+    with pytest.warns(UserWarning, match="using 640"):
+        det = model(session, size=630)
+    assert det.pre.size == 640
+
+
+def test_yolov5_one_class_at_96px(model):
+    # 3 anchors on 12x12 + 6x6 + 3x3 grid cells is 567 rows, the YOLOv5 head at this size
+    out = np.zeros((567, 6), dtype=np.float32)
+    out[0] = (48.0, 48.0, 48.0, 24.0, 0.9, 1.0)  # cx, cy, w, h, objectness, class score
+    det = model(Session(out, shape=(1, 3, 96, 96)), class_names=["drone"])(IMAGE)
+    assert det.labels() == ["drone"]
+    np.testing.assert_allclose(det.xyxy, [BOX_IMAGE], atol=1e-4)
+    np.testing.assert_allclose(det.scores, [0.9], atol=1e-6)
+    assert model(Session(out, shape=(1, 3, 96, 96))).class_names == ["0"]
+
+
+def test_one_class_end_to_end_at_96px_is_not_yolov5(model):
+    out = np.zeros((300, 6), dtype=np.float32)
+    out[0] = (24.0, 36.0, 72.0, 60.0, 0.9, 0.0)  # x1, y1, x2, y2, score, class
+    det = model(Session(out, shape=(1, 3, 96, 96)), class_names=["drone"])(IMAGE)
+    assert det.labels() == ["drone"]
+    np.testing.assert_allclose(det.xyxy, [BOX_IMAGE], atol=1e-4)

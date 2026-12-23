@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import json
 import subprocess
 import sys
@@ -452,3 +453,65 @@ def test_pyproject_extras_and_core_torch():
         assert extras["onnx"] == ["onnxruntime>=1.16"]
         assert extras["export"] == ["onnx>=1.15", "onnxruntime>=1.16"]
         assert extras["serve"] == []
+
+
+def _predict_with_bundle(tmp_path, monkeypatch, argv_extra):
+    """Run `odii predict` on a bundle with a mock session; return (rc, loaded dets, Pipeline calls)."""
+    bundle_dir = _make_bundle(tmp_path)
+    sess = _MockSession(np.zeros((1, 1, 7), dtype=np.float32))
+    real_load = odii.load
+    loaded, calls = [], []
+
+    def _load(model, **kwargs):
+        det = real_load(model, _session=sess, **kwargs)
+        loaded.append(det)
+        return det
+
+    original_call = Pipeline.__call__
+
+    def _spy_call(self, image, conf=None, iou=None, **kwargs):
+        calls.append((conf, iou, self.conf, self.iou))
+        return original_call(self, image, conf=conf, iou=iou, **kwargs)
+
+    monkeypatch.setattr(odii, "load", _load)
+    monkeypatch.setattr(Pipeline, "__call__", _spy_call)
+    monkeypatch.setattr(odii.pipeline, "_load_for", lambda det, path: np.zeros((64, 64, 3), np.uint8))
+    rc = cli.main(["predict", str(bundle_dir), "img.jpg", *argv_extra])
+    return rc, loaded, calls
+
+
+def test_predict_conf_and_iou_default_to_none():
+    args = cli.build_parser().parse_args(["predict", "yolov7", "img.jpg"])
+    assert args.conf is None
+    assert args.iou is None
+    args = cli.build_parser().parse_args(["predict", "yolov7", "img.jpg", "--conf", "0.3", "--iou", "0.6"])
+    assert args.conf == 0.3
+    assert args.iou == 0.6
+
+
+def test_pipeline_defaults_are_the_non_bundle_predict_values():
+    params = inspect.signature(Pipeline.__init__).parameters
+    assert params["conf"].default == 0.5
+    assert params["iou"].default == 0.45
+
+
+def test_cli_predict_bundle_keeps_manifest_conf_and_iou(tmp_path, monkeypatch):
+    rc, _, calls = _predict_with_bundle(tmp_path, monkeypatch, [])
+    assert rc == 0
+    assert calls == [(None, None, 0.4, 0.5)]
+
+
+def test_cli_predict_flags_still_override_bundle(tmp_path, monkeypatch):
+    rc, _, calls = _predict_with_bundle(tmp_path, monkeypatch, ["--conf", "0.3", "--iou", "0.6"])
+    assert rc == 0
+    assert calls == [(0.3, 0.6, 0.4, 0.5)]
+
+
+def test_cli_predict_bundle_with_names_file_and_auto_device(tmp_path, monkeypatch):
+    names = tmp_path / "names.txt"
+    names.write_text("fox\nowl\n", encoding="utf-8")
+    rc, loaded, _ = _predict_with_bundle(
+        tmp_path, monkeypatch, ["--names", str(names), "--device", "auto"]
+    )
+    assert rc == 0
+    assert loaded[0].class_names == ["fox", "owl"]

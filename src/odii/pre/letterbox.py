@@ -53,6 +53,11 @@ class Letterbox(Preprocessor):
         height, width = image.shape[:2]
         scale = min(self.size / height, self.size / width)
         new_width, new_height = round(width * scale), round(height * scale)
+        ratio = (scale, scale)
+        if min(new_width, new_height) < 1:
+            # a side that rounds to 0 px stays 1 px, and its boxes map back with the real ratio
+            new_width, new_height = max(new_width, 1), max(new_height, 1)
+            ratio = (new_width / width, new_height / height)
         if (new_width, new_height) != (width, height):
             image = cv2.resize(image, (new_width, new_height))
         # an odd leftover pixel goes to the bottom or right
@@ -62,7 +67,7 @@ class Letterbox(Preprocessor):
         canvas[:, top : top + new_height, left : left + new_width] = rgb
         canvas /= 255.0
         return PreprocessMeta(
-            (height, width), (self.size, self.size), (scale, scale), (float(left), float(top))
+            (height, width), (self.size, self.size), ratio, (float(left), float(top))
         )
 
     def __call__(self, image: np.ndarray, device=None) -> tuple[np.ndarray, PreprocessMeta]:

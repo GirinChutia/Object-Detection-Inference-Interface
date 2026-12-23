@@ -17,6 +17,7 @@ import numpy as np
 from ..eval.diff import diff
 from ..models.detr import INPUT_FORMAT as DETR_FORMAT
 from ..pipeline import Pipeline
+from ..pre.hooks import ROICrop
 from ..weights import file_sha256
 from ._detr_export import export_patches
 from .bundle import (
@@ -49,8 +50,14 @@ def _input_hw(pre: Any) -> tuple[int, int]:
     return s, s
 
 
-def _default_verify_images(pre: Any) -> list[np.ndarray]:
-    h, w = _input_hw(pre)
+def _default_verify_images(pipeline: Pipeline) -> list[np.ndarray]:
+    h, w = _input_hw(pipeline.pre)
+    # ROI crops run on the raw frame before letterboxing, so the image must reach each ROI's far edge
+    for hook in pipeline.pre_hooks.hooks:
+        if isinstance(hook, ROICrop):
+            _, _, x1, y1 = hook.xyxy
+            w = max(w, x1)
+            h = max(h, y1)
     rng = np.random.default_rng(0)
     img = rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8)
     return [img]
@@ -277,7 +284,7 @@ def export(
             imgs = (
                 list(verify_images)
                 if verify_images is not None
-                else _default_verify_images(export_pipe.pre)
+                else _default_verify_images(export_pipe)
             )
             report = diff(export_pipe, onnx_pipe, imgs)
             report.assert_no_regression()
