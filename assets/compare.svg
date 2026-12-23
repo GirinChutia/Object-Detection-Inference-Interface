@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="260" viewBox="0 0 900 260" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">
+  <title id="t">Comparing two changes to YOLOX-s</title>
+  <desc id="d">A mirrored pass changed AP by +1.1, with a 95% interval from +0.6 to +1.8: a clear gain. 416-pixel tiles changed AP by +0.5, with an interval from -0.5 to +1.7: no clear difference.</desc>
+  <rect width="900" height="260" rx="13" fill="#17211f"/>
+  <text x="36" y="46" font-size="20" fill="#f1e7d6" font-weight="700" text-anchor="start">Did the change help YOLOX-s?</text>
+  <text x="36" y="70" font-size="14" fill="#a9b0a6" font-weight="400" text-anchor="start">Change in AP, with a 95% interval, on 500 COCO images</text>
+  <path d="M355.0 92V216" stroke="#34423e" stroke-width="1"/>
+  <text x="355.0" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">−0.5</text>
+  <path d="M450 92V216" stroke="#a9b0a6" stroke-width="1.5"/>
+  <text x="450" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">0</text>
+  <path d="M545.0 92V216" stroke="#34423e" stroke-width="1"/>
+  <text x="545.0" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">+0.5</text>
+  <path d="M640 92V216" stroke="#34423e" stroke-width="1"/>
+  <text x="640" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">+1</text>
+  <path d="M735.0 92V216" stroke="#34423e" stroke-width="1"/>
+  <text x="735.0" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">+1.5</text>
+  <path d="M830 92V216" stroke="#34423e" stroke-width="1"/>
+  <text x="830" y="238" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="middle">+2</text>
+  <text x="36" y="126" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">Mirrored pass (TTA)</text>
+  <text x="36" y="147" font-size="14" fill="#a9b0a6" font-weight="400" text-anchor="start">Clear gain</text>
+  <path d="M564.0 126H792.0" stroke="#e4572e" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="659.0" cy="126" r="7" fill="#e4572e" stroke="#e4572e" stroke-width="3"/>
+  <text x="659.0" y="111" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="middle" stroke="#17211f" stroke-width="5" paint-order="stroke">+1.1</text>
+  <text x="36" y="180" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">416-pixel tiles</text>
+  <text x="36" y="201" font-size="14" fill="#a9b0a6" font-weight="400" text-anchor="start">No clear difference</text>
+  <path d="M355.0 180H773.0" stroke="#a9b0a6" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="545.0" cy="180" r="7" fill="#17211f" stroke="#a9b0a6" stroke-width="3"/>
+  <text x="545.0" y="165" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="middle" stroke="#17211f" stroke-width="5" paint-order="stroke">+0.5</text>
+</svg>
