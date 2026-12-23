@@ -151,6 +151,23 @@ curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 
 Exporting needs the `export` extra. The machine that serves the model needs only `onnx`.
 
+### What export changes
+
+Export writes ONNX, and works for all 20 built-in models. Accuracy stays the same: FP32 exports on the CPU matched PyTorch to within 0.01 AP for every model. Speed doesn't always improve.
+
+| Model | PyTorch, Mac GPU | ONNX on the same Mac | PyTorch, CPU | ONNX, CPU |
+| :--- | ---: | ---: | ---: | ---: |
+| YOLOX-s | 17 ms | 19 ms | 61 ms | 125 ms |
+| YOLOX-x | 138 ms | 49 ms | 427 ms | 1113 ms |
+| YOLOv7 | 63 ms | 34 ms | 232 ms | 442 ms |
+| YOLOv9-s | 18 ms | 153 ms | 83 ms | 134 ms |
+| RF-DETR small | 36 ms | 260 ms | 84 ms | 275 ms |
+| D-FINE small | 32 ms | 157 ms | 108 ms | 150 ms |
+
+<sub>FP32, time per image on an Apple M5, lower is better. "ONNX on the same Mac" uses CoreML for YOLOX and YOLOv7, and the CPU for the others. CUDA isn't measured.</sub>
+
+Half precision (`--half`) makes files half the size and stays within 0.21 AP, but it isn't faster here, and it's much slower with CoreML for some models. It isn't available for D-FINE or RF-DETR large. The [full results](docs/deployment.md#exported-models-compared-with-pytorch) cover all 20 models.
+
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
 ## Built-in models
