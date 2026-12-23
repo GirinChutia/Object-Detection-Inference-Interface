@@ -234,7 +234,7 @@ Check the terms for your own case. This isn't legal advice.
 | [Evaluation](docs/evaluation.md) | Measuring accuracy and comparing two models |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, speed tests, and the command line |
 
-The eight [example notebooks](examples/README.md) include their outputs, so you can read them on GitHub without running anything. Start with the [quickstart notebook](examples/01_quickstart.ipynb).
+The nine [example notebooks](examples/README.md) include their outputs, so you can read them on GitHub without running anything. Start with the [quickstart notebook](examples/01_quickstart.ipynb).
 
 ## Development
 
