@@ -259,6 +259,20 @@ def test_rfdetr_round_trip_and_resolution(tmp_path):
     assert loaded.class_names is None
 
 
+def test_rfdetr_empty_keypoint_mask_is_ignored(tmp_path):
+    """Newer rfdetr releases save an empty `_kp_active_mask` with detection models."""
+    _, path = _rfdetr_file(tmp_path, "newer.pth", rows=4)
+    ckpt = torch.load(path, weights_only=True)
+    ckpt["model"]["_kp_active_mask"] = torch.zeros((0, 0), dtype=torch.bool)
+    _save(ckpt, path)
+    assert D.load_original(path, "rfdetr", "n").model is not None
+
+    ckpt["model"]["_kp_active_mask"] = torch.ones((1, 17), dtype=torch.bool)
+    _save(ckpt, path)
+    with pytest.raises(ValueError, match="unexpected"):
+        D.load_original(path, "rfdetr", "n")
+
+
 def test_rfdetr_coco_91_columns_map_to_80_classes(tmp_path):
     _, path = _rfdetr_file(tmp_path, "coco.pth", rows=91, args=argparse.Namespace(num_classes=2))
     loaded = D.load_original(path, "rfdetr", "n")

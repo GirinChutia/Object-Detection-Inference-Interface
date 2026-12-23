@@ -117,6 +117,10 @@ def _load_rfdetr(path, variant, trust):
         args = ckpt.get("args", ckpt.get("hyper_parameters"))
     else:
         raise ValueError(f"{path.name} has no 'model' or 'state_dict' entry.")
+    # newer rfdetr releases save an empty keypoint mask with detection models
+    mask = sd.get("_kp_active_mask")
+    if mask is not None and mask.numel() == 0:
+        sd = {k: v for k, v in sd.items() if k != "_kp_active_mask"}
     _check_family(path, sd, "rfdetr")
     if any("segmentation_head" in k or "keypoint" in k for k in sd) or _arg(
         args, "segmentation_head"

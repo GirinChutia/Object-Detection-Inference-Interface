@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     q = sub.add_parser("predict", help="run a model on an image")
     q.add_argument("model")
     q.add_argument("image")
-    q.add_argument("--weights", required=True)
+    q.add_argument("--weights", help="model weights (not needed for .onnx files and bundles)")
     q.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     q.add_argument("--exp", help="YOLOX experiment file (custom models)")
     q.add_argument("--names", help="class names file (one per line)")

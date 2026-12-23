@@ -189,7 +189,20 @@ Every detector has three steps, and you can replace any of them.
   <img src="assets/how-it-works.svg" alt="A photo, video, or camera frame goes through preprocess, model, and postprocess steps and comes out as detections. Tiling, TTA, and ensembles are optional wrappers. You can then use track, evaluate, diff, export, and shadow." width="100%">
 </p>
 
-To add your own network, write a small class that turns its output into `Detections`:
+### Load a YOLO ONNX file
+
+If you have a YOLO-style detector as an `.onnx` file, load it directly. It needs only the `onnx` extra, not PyTorch or Ultralytics.
+
+```python
+det = odii.load("best.onnx")        # class names come from the file
+det("photo.jpg")
+```
+
+We've tested exports from YOLOv5, YOLOv8, YOLOv10, YOLO11, and YOLO26. The file must be a detection model with a square input. Tiling, tracking, and evaluation work as they do for built-in models. The [models guide](docs/models.md#yolo-style-onnx-files) lists what's supported.
+
+### Wrap any other network
+
+Write a small class that turns the network's output into `Detections`:
 
 ```python
 from odii import Pipeline
@@ -199,6 +212,17 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 ```
 
 `my_model` can be any PyTorch module, or an ONNX file through `OnnxStage("model.onnx")`. The [custom models guide](docs/custom-models.md) shows how to write `MyPostprocessor`.
+
+## Model licences
+
+A model file has its own licence, separate from ODII's. Loading it through ODII doesn't change the terms.
+
+- The [built-in models table](#built-in-models) lists each project's licence. YOLOv3, YOLOv6, and YOLOv7 are GPL-3.0.
+- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) say they're AGPL-3.0 inside the `.onnx` file, even where the download page names another licence. ODII warns you when it loads a file that declares GPL or AGPL.
+- You can use GPL and AGPL models with ODII, but their terms then apply to what you build.
+- Training data can have its own limits too. Some public datasets allow only non-commercial use.
+
+Check the terms for your own case. This isn't legal advice.
 
 ## Guides and notebooks
 

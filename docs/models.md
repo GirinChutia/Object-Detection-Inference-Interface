@@ -48,6 +48,25 @@ The other sizes load and find sensible boxes, but we haven't measured their accu
 > [!NOTE]
 > The D-FINE authors warn that files trained on Objects365 (with `obj365` or `obj2coco` in the name) may be subject to that dataset's terms. The IDs that `odii models` lists are the COCO-only versions.
 
+## YOLO-style ONNX files
+
+`odii.load("best.onnx")` reads the file and picks the postprocessing from its output shape:
+
+| Output shape | Meaning | Tested with |
+| :--- | :--- | :--- |
+| `(batch, boxes, 5 + classes)` | Centre boxes, objectness, and class scores | YOLOv5 |
+| `(batch, 4 + classes, boxes)` | Centre boxes and class scores | YOLOv8, YOLO11, YOLO26 |
+| `(batch, boxes, 6)` | Corner boxes, score, and class, already de-duplicated | YOLOv10 |
+
+The model must take one RGB image, scaled to 0 to 1 and letterboxed to a square. That is how Ultralytics exports expect it. Segmentation, pose, and classification models are refused. So are non-square inputs.
+
+- **Class names** come from the file's metadata. If it has none, they're numbered, so pass `class_names=`.
+- **Input size** comes from the file. For a file with a variable size, pass `size=`.
+- **No NMS.** `iou` has no effect on the third layout.
+- **Licence.** `det.weights_license` holds what the file declares, or `None`.
+
+On the command line, `odii predict best.onnx photo.jpg` works without `--weights`.
+
 ## Custom-trained checkpoints
 
 For YOLOv6 and YOLOv7, pass `class_names=` as a list or a `.names` file. ODII checks its length against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, and YOLOX accepts `exp="my_exp.py"`. If a non-COCO model has no names, ODII warns you and uses `class_0`, `class_1`, and so on.
