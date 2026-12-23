@@ -16,8 +16,6 @@ import numpy as np
 
 from ..eval.diff import diff
 from ..models.detr import INPUT_FORMAT as DETR_FORMAT
-from ..models.yolov6 import Yolov6Preprocessor
-from ..models.yolov7 import Yolov7Preprocessor
 from ..pipeline import Pipeline
 from ..weights import file_sha256
 from ._detr_export import export_patches
@@ -36,10 +34,6 @@ _PAIR_OUTPUTS = {
 
 
 def _clone_fixed_size_pre(pre: Any) -> Any:
-    if isinstance(pre, Yolov6Preprocessor):
-        return Yolov6Preprocessor(size=pre.size, stride=pre.stride, fixed_size=True)
-    if isinstance(pre, Yolov7Preprocessor):
-        return Yolov7Preprocessor(size=pre.size, stride=pre.stride, fixed_size=True)
     cloned = copy.copy(pre)
     cloned.fixed_size = True
     return cloned
@@ -130,7 +124,7 @@ def _make_unwrap_output(inner: Any, output_format: str) -> Any:
 def _cpu_copy(module: Any) -> Any:
     """Deep copy on the CPU, including tensors cached as plain attributes.
 
-    ``.cpu()`` only moves parameters and buffers; YOLOv7/v3 heads also keep their grids
+    ``.cpu()`` only moves parameters and buffers; some heads keep their grids
     (and strides) as ordinary attributes, which stay on MPS/CUDA after a run there.
     """
     import torch

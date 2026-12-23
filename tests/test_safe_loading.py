@@ -70,16 +70,22 @@ def test_plain_state_dict_loads_in_safe_mode(tmp_path):
 @pytest.mark.parametrize(
     "name, filename",
     [
-        ("yolov6s", "evil.pt"),
-        ("yolov7", "evil.pt"),
         ("yolox-s", "evil.pth"),
-        ("yolov3", "evil.pth"),
     ],
 )
 def test_odii_load_refuses_pickled_checkpoint_by_default(tmp_path, name, filename):
     marker = tmp_path / "marker.txt"
     path = _evil(tmp_path, filename, marker)
     with pytest.raises(ValueError, match="trust=True"):
+        odii.load(name, weights=path, device="cpu")
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("name", ["yolov7", "yolov9-t"])
+def test_mit_yolo_loaders_reject_pickled_files_without_running_them(tmp_path, name):
+    marker = tmp_path / "marker.txt"
+    path = _evil(tmp_path, "evil.pt", marker)
+    with pytest.raises(ValueError, match="MultimediaTechLab"):
         odii.load(name, weights=path, device="cpu")
     assert not marker.exists()
 
@@ -119,8 +125,8 @@ def test_trust_is_forwarded_only_when_true(factories):
 
 def test_cli_predict_refuses_pickled_checkpoint_without_trust(tmp_path, capsys):
     marker = tmp_path / "marker.txt"
-    path = _evil(tmp_path, "evil.pt", marker)
-    rc = cli.main(["predict", "yolov7", str(IMG), "--weights", str(path), "--device", "cpu"])
+    path = _evil(tmp_path, "evil.pth", marker)
+    rc = cli.main(["predict", "yolox-s", str(IMG), "--weights", str(path), "--device", "cpu"])
     err = capsys.readouterr().err
     assert rc == 2
     assert "trust=True" in err and "--trust" in err
@@ -165,14 +171,4 @@ def test_cli_forwards_trust_only_when_given(tmp_path, monkeypatch):
 @pytest.mark.weights
 def test_yolox_s_loads_in_safe_mode(weights_dir):
     pipe = odii.load("yolox-s", weights=weights_dir / "yolox_s.pth", device="cpu")
-    assert len(pipe(np.zeros((96, 128, 3), np.uint8), conf=0.99)) == 0
-
-
-@pytest.mark.weights
-@pytest.mark.parametrize("name, weight", [("yolov6s", "yolov6s.pt"), ("yolov7", "yolov7.pt")])
-def test_pickled_real_checkpoints_need_trust(weights_dir, name, weight):
-    path = weights_dir / weight
-    with pytest.raises(ValueError, match="trust=True"):
-        odii.load(name, weights=path, device="cpu")
-    pipe = odii.load(name, weights=path, device="cpu", trust=True)
     assert len(pipe(np.zeros((96, 128, 3), np.uint8), conf=0.99)) == 0

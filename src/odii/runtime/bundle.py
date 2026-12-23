@@ -9,10 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..models.detr import DetrPostprocessor, DetrPreprocessor
-from ..models.yolov3 import SquarePadResize, Yolov3Postprocessor
-from ..models.yolov4 import DarknetPostprocessor, StretchResize
-from ..models.yolov6 import Yolov6Postprocessor, Yolov6Preprocessor
-from ..models.yolov7 import Yolov7Postprocessor, Yolov7Preprocessor
+from ..models.yolov4 import StretchResize
 from ..models.yolox import YoloxPostprocessor, YoloxPreprocessor
 from ..pipeline import Pipeline
 from ..post.filters import ClassFilter, SizeFilter, ZoneFilter
@@ -53,25 +50,6 @@ def _serialize_pre(pre: Any) -> dict[str, Any]:
             "width": int(pre.width),
             "height": int(pre.height),
         }
-    if isinstance(pre, SquarePadResize):
-        return {
-            "type": "SquarePadResize",
-            "size": int(pre.size),
-        }
-    if isinstance(pre, Yolov6Preprocessor):
-        return {
-            "type": "Yolov6Preprocessor",
-            "size": _serialize_size(pre.size),
-            "stride": int(pre.stride),
-            "fixed_size": bool(pre.fixed_size),
-        }
-    if isinstance(pre, Yolov7Preprocessor):
-        return {
-            "type": "Yolov7Preprocessor",
-            "size": _serialize_size(pre.size),
-            "stride": int(pre.stride),
-            "fixed_size": bool(pre.fixed_size),
-        }
     if isinstance(pre, DetrPreprocessor):
         return {
             "type": "DetrPreprocessor",
@@ -101,28 +79,6 @@ def _deserialize_pre(cfg: dict[str, Any]):
         return YoloxPreprocessor(size=int(raw_size))
     if pre_type == "StretchResize":
         return StretchResize(width=int(cfg["width"]), height=int(cfg["height"]))
-    if pre_type == "SquarePadResize":
-        return SquarePadResize(size=int(cfg["size"]))
-    if pre_type == "Yolov6Preprocessor":
-        raw_size = cfg["size"]
-        size: int | tuple[int, int] = (
-            (int(raw_size[0]), int(raw_size[1])) if isinstance(raw_size, list) else int(raw_size)
-        )
-        return Yolov6Preprocessor(
-            size=size,
-            stride=int(cfg.get("stride", 32)),
-            fixed_size=bool(cfg.get("fixed_size", False)),
-        )
-    if pre_type == "Yolov7Preprocessor":
-        raw_size = cfg["size"]
-        size = (
-            (int(raw_size[0]), int(raw_size[1])) if isinstance(raw_size, list) else int(raw_size)
-        )
-        return Yolov7Preprocessor(
-            size=size,
-            stride=int(cfg.get("stride", 32)),
-            fixed_size=bool(cfg.get("fixed_size", False)),
-        )
     if pre_type == "DetrPreprocessor":
         return DetrPreprocessor(
             size=tuple(int(v) for v in cfg["size"]),
@@ -141,25 +97,13 @@ def _serialize_post(post: Any) -> dict[str, Any]:
             "agnostic": bool(post.agnostic),
             "round_boxes": bool(post.round_boxes),
             "merger": str(post.merger),
+            "max_det": int(post.max_det),
+            "max_nms": int(post.max_nms),
         }
     if isinstance(post, YoloxPostprocessor):
         return {
             "type": "YoloxPostprocessor",
             "num_classes": int(post.num_classes),
-        }
-    if isinstance(post, DarknetPostprocessor):
-        return {
-            "type": "DarknetPostprocessor",
-            "truncate": bool(post.truncate),
-        }
-    if isinstance(post, Yolov3Postprocessor):
-        return {"type": "Yolov3Postprocessor"}
-    if isinstance(post, Yolov6Postprocessor):
-        return {"type": "Yolov6Postprocessor"}
-    if isinstance(post, Yolov7Postprocessor):
-        return {
-            "type": "Yolov7Postprocessor",
-            "agnostic": bool(post.agnostic),
         }
     if isinstance(post, DetrPostprocessor):
         return {
@@ -178,17 +122,11 @@ def _deserialize_post(cfg: dict[str, Any]):
             agnostic=bool(cfg.get("agnostic", False)),
             round_boxes=bool(cfg.get("round_boxes", False)),
             merger=str(cfg.get("merger", "nms")),
+            max_det=int(cfg.get("max_det", 300)),
+            max_nms=int(cfg.get("max_nms", 30000)),
         )
     if post_type == "YoloxPostprocessor":
         return YoloxPostprocessor(num_classes=int(cfg.get("num_classes", 80)))
-    if post_type == "DarknetPostprocessor":
-        return DarknetPostprocessor(truncate=bool(cfg.get("truncate", True)))
-    if post_type == "Yolov3Postprocessor":
-        return Yolov3Postprocessor()
-    if post_type == "Yolov6Postprocessor":
-        return Yolov6Postprocessor()
-    if post_type == "Yolov7Postprocessor":
-        return Yolov7Postprocessor(agnostic=bool(cfg.get("agnostic", True)))
     if post_type == "DetrPostprocessor":
         class_ids = cfg.get("class_ids")
         return DetrPostprocessor(

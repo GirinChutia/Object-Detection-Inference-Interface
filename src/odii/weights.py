@@ -34,7 +34,7 @@ def check_weights_path(path, expected_ext: str | tuple[str, ...], url: str | Non
 def module_aliases(aliases: dict[str, str]):
     """Temporarily make `sys.modules[alias]` point at the vendored package `target`.
 
-    Needed to unpickle checkpoints that reference e.g. `models.yolo` or `yolov6.*`.
+    Needed to unpickle checkpoints that reference e.g. `models.yolo`.
     Importing `alias.sub` resolves through the aliased package's `__path__`.
     On exit every alias, and every `alias.*` module imported meanwhile, is removed
     or restored to what was there before, so a second model can load cleanly.
@@ -66,7 +66,7 @@ def load_checkpoint(
     """torch.load on CPU.
 
     By default the file is read in PyTorch's safe mode (weights_only=True), which
-    refuses pickled Python objects. Full-model pickles (YOLOv6, YOLOv7) need
+    refuses pickled Python objects. Full-model pickles need
     ``trust=True``. Loading them runs code stored in the file, so only use it for
     files whose source you trust. ``safe_globals`` names the few classes a safe-mode
     file may contain, such as ``argparse.Namespace``.

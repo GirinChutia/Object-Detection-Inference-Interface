@@ -15,6 +15,7 @@ import numpy as np
 from .._kernels import nms
 from ..detections import Detections
 from ..pipeline import Pipeline, load_coco_names
+from ..pre.letterbox import fit_to_stride
 from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
 from ..weights import check_weights_path, load_checkpoint, module_aliases
 
@@ -28,9 +29,19 @@ class YoloxPreprocessor(Preprocessor):
 
     output_format = "yolox_bgr255_nchw"
     fixed_size = True
+    stride = 32
 
     def __init__(self, size: int = 640):
         self.size = (size, size)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._size
+
+    @size.setter
+    def size(self, value: int | tuple[int, int]) -> None:
+        h, w = value if isinstance(value, (tuple, list)) else (value, value)
+        self._size = (fit_to_stride(h, self.stride), fit_to_stride(w, self.stride))
 
     def _fill_one(
         self, image: np.ndarray, dst: np.ndarray, padded: np.ndarray

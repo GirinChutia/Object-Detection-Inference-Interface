@@ -1,15 +1,13 @@
-"""Capture parity baselines from the legacy `odii.INFERENCE` (v0.1.0 code, CPU).
+"""Record what each model detects on tests/images, so a later change shows up in test_parity.py.
 
-Run inside a legacy env (python 3.10, torch 2.1-2.5, numpy<2):
-  git worktree add /tmp/legacy v0.1.0-legacy   # or main before the restructure
-  ODII_LEGACY_SRC=/tmp/legacy/src ODII_WEIGHTS_DIR=... python scripts/capture_baselines.py [--out tests/baselines]
-Weights/cfg are looked up by the file names in MODELS below.
+  ODII_WEIGHTS_DIR=... python scripts/capture_baselines.py [--models yolov7] [--out tests/baselines]
+
+Only re-record a baseline when the change in detections is intended.
 """
 import argparse
 import hashlib
 import json
 import os
-import sys
 from pathlib import Path
 
 import cv2
@@ -17,20 +15,17 @@ import numpy as np
 import torch
 import torchvision
 
-ROOT = Path(__file__).resolve().parents[1]
-# The legacy code must come from a pristine checkout of the legacy tag (git worktree),
-# since it appends src/odii to sys.path and new top-level packages would shadow upstream ones.
-LEGACY_SRC = Path(os.environ.get("ODII_LEGACY_SRC", ROOT / "src"))
-sys.path.insert(0, str(LEGACY_SRC))
-from odii.yolo_model import INFERENCE
+import odii
 
-# name -> (legacy model_name, weights file, cfg file or None)
+ROOT = Path(__file__).resolve().parents[1]
+
+# name -> (weights file, cfg file or None)
 MODELS = {
-    "yolox-s": ("yolox_s", "yolox_s.pth", None),
-    "yolov3": ("yolov3", "yolov3.weights", "yolov3.cfg"),
-    "yolov4": ("yolov4", "yolov4.weights", "yolov4.cfg"),
-    "yolov6s": ("yolov6", "yolov6s.pt", None),
-    "yolov7": ("yolov7", "yolov7.pt", None),
+    "yolox-s": ("yolox_s.pth", None),
+    "yolov3": ("yolov3.weights", "yolov3.cfg"),
+    "yolov4": ("yolov4.weights", "yolov4.cfg"),
+    "yolov7": ("v7.pt", None),
+    "yolov9-t": ("v9-t.pt", None),
 }
 RUNS = {"default": (0.5, 0.45), "low": (0.25, 0.45)}
 
@@ -43,25 +38,20 @@ def sha256(p: Path) -> str:
     return h.hexdigest()
 
 
-def to_list(x):
-    return np.asarray(x, dtype=float).tolist()
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "tests/baselines"))
-    ap.add_argument("--images", nargs="*", default=sorted(str(p) for p in (ROOT / "tests/images").glob("*.jpg")))
     ap.add_argument("--models", nargs="*", default=list(MODELS))
     a = ap.parse_args()
     wd = Path(os.environ["ODII_WEIGHTS_DIR"])
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    for key in a.models:
-        legacy_name, wfile, cfile = MODELS[key]
-        paths = {"weights": str(wd / wfile), "config": str(wd / cfile) if cfile else None}
-        inf = INFERENCE(model_name=legacy_name, model_paths=paths, device="cpu")
+    for name in a.models:
+        wfile, cfile = MODELS[name]
+        kw = {"config": wd / cfile} if cfile else {}
+        detector = odii.load(name, weights=wd / wfile, device="cpu", **kw)
         rec = {
-            "model": key,
+            "model": name,
             "device": "cpu",
             "torch": torch.__version__,
             "torchvision": torchvision.__version__,
@@ -73,16 +63,15 @@ def main():
             "cfg_sha256": sha256(wd / cfile) if cfile else None,
             "results": {},
         }
-        for img in a.images:
+        for img in sorted((ROOT / "tests/images").glob("*.jpg")):
             for run, (conf, iou) in RUNS.items():
-                r = inf.infer_image(img, confidence_threshold=conf, nms_threshold=iou)
-                rec["results"][f"{Path(img).name}|{run}"] = {
-                    "conf": conf, "iou": iou,
-                    "boxes": to_list(r["boxes"]), "scores": to_list(r["scores"]),
-                    "classes": [int(c) for c in r["classes"]],
+                det = detector(str(img), conf=conf, iou=iou)
+                rec["results"][f"{img.name}|{run}"] = {
+                    "conf": conf, "iou": iou, "boxes": det.xyxy.tolist(),
+                    "scores": det.scores.tolist(), "classes": det.class_ids.tolist(),
                 }
-                print(key, Path(img).name, run, len(r["scores"]), flush=True)
-        (out / f"{key}.json").write_text(json.dumps(rec, indent=1))
+                print(name, img.name, run, len(det), flush=True)
+        (out / f"{name}.json").write_text(json.dumps(rec, indent=1))
 
 
 if __name__ == "__main__":

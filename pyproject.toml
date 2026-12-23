@@ -7,7 +7,7 @@ name = "odii"
 version = "0.2.0.dev0"
 description = "Object Detection Inference Interface"
 readme = "README.md"
-license = { text = "GPL-3.0-only" }
+license = { text = "Apache-2.0" }
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.23",
@@ -21,7 +21,7 @@ dependencies = [
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
 
@@ -47,7 +47,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 odii = [
     "data/*.names", "data/cfg/*.cfg", "data/yolox_exps/*.py", "data/detr/*.json",
-    "_vendor/*/LICENSE*",
+    "_vendor/*/LICENSE*", "_vendor/*/NOTICE",
 ]
 
 [tool.ruff]

@@ -1,0 +1,8 @@
+ODII (Object Detection Inference Interface)
+Copyright 2024-2026 Girin Chutia
+
+Includes code from:
+- YOLOX (https://github.com/Megvii-BaseDetection/YOLOX), Apache License 2.0,
+  in src/odii/_vendor/yolox and src/odii/data/yolox_exps
+- LibreYOLO (https://github.com/LibreYOLO/libreyolo), MIT License,
+  in src/odii/_vendor/darknet

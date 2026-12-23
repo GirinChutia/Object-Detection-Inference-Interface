@@ -19,12 +19,20 @@ class YoloNMS(Postprocessor):
 
     input_format = "yolo_xywh_obj_cls"
 
-    def __init__(self, agnostic: bool = False, round_boxes: bool = False, merger: str = "nms"):
+    def __init__(
+        self,
+        agnostic: bool = False,
+        round_boxes: bool = False,
+        merger: str = "nms",
+        max_det: int = 300,
+        max_nms: int = 30000,
+    ):
         if merger not in _VALID_MERGERS:
             raise ValueError(
                 f"Unknown merger {merger!r}. Expected one of {_VALID_MERGERS}."
             )
         self.agnostic, self.round_boxes, self.merger = agnostic, round_boxes, merger
+        self.max_det, self.max_nms = max_det, max_nms
 
     def _post_single(self, pred, meta: PreprocessMeta, conf: float, iou: float) -> Detections:
         if pred.shape[0] == 0:
@@ -53,6 +61,10 @@ class YoloNMS(Postprocessor):
             scores_np = scores_np[keep]
             cls_np = cls_np[keep]
 
+        if scores_np.shape[0] > self.max_nms:  # NMS slows down badly on very long lists
+            top = np.argsort(-scores_np, kind="stable")[: self.max_nms]
+            pred_np, scores_np, cls_np = pred_np[top], scores_np[top], cls_np[top]
+
         xy, wh = pred_np[:, :2], pred_np[:, 2:4]
         boxes = np.concatenate([xy - wh * 0.5, xy + wh * 0.5], axis=1)
         idx, final_scores = merge_boxes(
@@ -64,6 +76,9 @@ class YoloNMS(Postprocessor):
             agnostic=self.agnostic,
             score_threshold=conf,
         )
+        if len(idx) > self.max_det:
+            top = np.argsort(-final_scores, kind="stable")[: self.max_det]
+            idx, final_scores = idx[top], final_scores[top]
         b = boxes[idx].astype(np.float32, copy=True)
         b[:, [0, 2]] = (b[:, [0, 2]] - meta.pad[0]) / meta.ratio[0]
         b[:, [1, 3]] = (b[:, [1, 3]] - meta.pad[1]) / meta.ratio[1]

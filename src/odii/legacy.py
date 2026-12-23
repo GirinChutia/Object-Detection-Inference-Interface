@@ -96,7 +96,7 @@ _COLORS = np.array([
 ], dtype=np.float32)
 
 _YOLOX = ("yolox_s", "yolox_m", "yolox_l", "yolox_x")
-_NAMES = (*_YOLOX, "yolov3", "yolov7", "yolov4", "yolov6")
+_NAMES = (*_YOLOX, "yolov3", "yolov7", "yolov4")
 
 
 def _deprecated(what: str, new: str):
@@ -152,7 +152,7 @@ class INFERENCE:
         _deprecated("INFERENCE", "odii.load(...)")
         model_paths = model_paths or {"weights": None, "config": None}
         if model_name not in _NAMES:
-            raise ValueError("model_name should be one of yolox, yolov3, yolov7, yolov4, yolov6")
+            raise ValueError("model_name should be one of yolox, yolov3, yolov7, yolov4")
         if model_name in _YOLOX and model_paths.get("weights") is None:
             raise ValueError("weights (.pth) path should not be none")
         if model_name in ("yolov3", "yolov4"):
@@ -176,8 +176,6 @@ class INFERENCE:
             kw = {"weights": self.model_paths["weights"], "device": self.device}
             if self.model_name in ("yolov3", "yolov4"):
                 kw["config"] = self.model_paths["config"]
-            if self.model_name in ("yolov6", "yolov7"):  # 0.1.x loaded these pickles without asking
-                kw["trust"] = True
             self._pipeline = odii.load(self.model_name.replace("_", "-"), **kw)
             self.model_loaded = True
         return self._pipeline
@@ -194,9 +192,7 @@ class INFERENCE:
         if size == ((current, current) if square else tuple(current)):
             return pipeline
         new_pre = copy.copy(pre)
-        if self.model_name == "yolov3":
-            new_pre = type(pre)(size[0])  # it caches a sampling grid per size
-        elif self.model_name == "yolov7":
+        if self.model_name in ("yolov3", "yolov7"):
             new_pre.size = size[0]  # 0.1.x used test_size[0] only
         else:
             new_pre.size = size
@@ -231,9 +227,6 @@ class INFERENCE:
 
     def infer_yolov4(self, bgr_image, conf_threshold=0.5, nms_threshold=0.2) -> dict:
         return self._infer(bgr_image, conf_threshold, nms_threshold)
-
-    def infer_yolov6(self, bgr_image, conf_threshold=0.5, nms_threshold=0.2, img_size=640) -> dict:
-        return self._infer(bgr_image, conf_threshold, nms_threshold, img_size)
 
     def infer_image(self, image_path, confidence_threshold=0.5, nms_threshold=0.45) -> dict:
         import cv2

@@ -170,10 +170,7 @@ def rejected_result(names: list[str], quality: dict) -> Detections:
 
 def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
     from ..models.detr import DetrPreprocessor
-    from ..models.yolov3 import SquarePadResize
     from ..models.yolov4 import StretchResize
-    from ..models.yolov6 import Yolov6Preprocessor
-    from ..models.yolov7 import Yolov7Preprocessor
     from ..models.yolox import YoloxPreprocessor
     from ..pre.letterbox import Letterbox
 
@@ -181,9 +178,6 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
     known = (
         Letterbox,
         YoloxPreprocessor,
-        Yolov6Preprocessor,
-        Yolov7Preprocessor,
-        SquarePadResize,
         StretchResize,
         DetrPreprocessor,
     )
@@ -206,22 +200,20 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
     def resized(v: int) -> int:
         return max(stride, math.floor(v * scale / stride + 0.5) * stride)
 
-    new = copy.copy(pre)
     if isinstance(pre, StretchResize):
-        new.width, new.height = resized(pre.width), resized(pre.height)
-        new.size = (new.height, new.width)
-    elif isinstance(pre, SquarePadResize):
-        new = type(pre)(resized(pre.size))
+        size = (resized(pre.height), resized(pre.width))
     elif isinstance(pre.size, (tuple, list)):
-        new.size = (resized(pre.size[0]), resized(pre.size[1]))
+        size = (resized(pre.size[0]), resized(pre.size[1]))
     else:
-        new.size = resized(pre.size)
-    min_size = getattr(new, "min_size", None)
-    if min_size is not None and min(new.size) < min_size:
+        size = resized(pre.size)
+    min_size = getattr(pre, "min_size", None)
+    if min_size is not None and min(size) < min_size:
         raise ValueError(
-            f"tta(scales=...): scale {scale:g} makes the input {new.size[0]}x{new.size[1]}, but "
+            f"tta(scales=...): scale {scale:g} makes the input {size[0]}x{size[1]}, but "
             f"this model needs at least {min_size}."
         )
+    new = copy.copy(pre)
+    new.size = size
     out = copy.copy(pipe)
     out._pre = new
     return out

@@ -12,9 +12,9 @@ curl --data-binary @tests/images/test_image.jpg "http://127.0.0.1:8080/predict?c
 
 The bundle contains `model.onnx` and `odii.json`. Load it with `odii.load("bundle/")`; it needs the `onnx` extra but not PyTorch.
 
-`odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass a real photo to `--verify-image` so there are detections to compare. For YOLOv6 and YOLOv7, add `--fixed-size`.
+`odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass a real photo to `--verify-image` so there are detections to compare.
 
-On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. RF-DETR and D-FINE bundles already default to the CPU, because CoreML can't run them, and they don't support `half=True`.
+On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. RF-DETR and D-FINE bundles already default to the CPU, because CoreML can't run them, and they don't support `half=True`. ODII also uses the CPU when CoreML can't load a model, as with YOLOv9.
 
 The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a `/predict` request to get a JPEG with the boxes drawn. ONNX bundles handle up to `--max-concurrency` requests at once; PyTorch models handle one.
 
@@ -38,8 +38,8 @@ To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir=
 
 ```bash
 odii models
-odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --conf 0.5 --save out.jpg
-odii predict yolov7 tests/images/test_image.jpg --weights weights/yolov7.pt --trust --json
+odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --conf 0.5 --save out.jpg
+odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --json
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4
 ```
 

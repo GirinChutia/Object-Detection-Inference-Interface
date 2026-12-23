@@ -22,6 +22,7 @@ from PIL import Image
 
 from ..detections import Detections
 from ..pipeline import Pipeline, _resolve_names, load_coco_names
+from ..pre.letterbox import fit_to_stride
 from ..stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
 from ._catalog import DETR_HUB_IDS as HUB_IDS
 from ._catalog import DETR_SIZES as DEFAULT_SIZES
@@ -55,20 +56,32 @@ class DetrPreprocessor(Preprocessor):
 
     def __init__(self, size=640, resize: str = "linear", normalize: bool = False,
                  stride: int = 32, min_size: int | None = None):
-        if isinstance(size, (tuple, list)):
-            h, w = int(size[0]), int(size[1])
-        else:
-            h = w = int(size)
-        if h <= 0 or w <= 0:
+        self.stride = stride  # input sizes are multiples of this
+        self.min_size = min_size  # below this the model has too few positions for its queries
+        # kept as given here; build() has already fitted it
+        h, w = size if isinstance(size, (tuple, list)) else (size, size)
+        if int(h) <= 0 or int(w) <= 0:
             raise ValueError(f"size must be positive, got {size!r}")
+        self._size = (int(h), int(w))
         if resize not in ("linear", "pil"):
             raise ValueError(f"resize must be 'linear' or 'pil', got {resize!r}")
-        self.size = (h, w)
         self.resize = resize
         self.normalize = bool(normalize)
-        self.stride = stride  # test-time scales round to multiples of this
-        self.min_size = min_size  # below this the model has too few positions for its queries
         self.output_format = "detr_rgb_imagenet_nchw" if normalize else "detr_rgb01_nchw"
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self._size
+
+    @size.setter
+    def size(self, value) -> None:
+        h, w = value if isinstance(value, (tuple, list)) else (value, value)
+        fitted = (fit_to_stride(h, self.stride), fit_to_stride(w, self.stride))
+        low = self.min_size or 0
+        if min(fitted) < low:
+            warnings.warn(f"input size {min(fitted)} is too small for this model; using {low}",
+                          UserWarning, stacklevel=2)
+        self._size = tuple(max(low, v) for v in fitted)
 
     def _fill(self, image: np.ndarray, dst: np.ndarray) -> PreprocessMeta:
         h, w = image.shape[:2]
@@ -461,21 +474,20 @@ def build(family: str, variant: str, *, weights=None, device="auto", class_names
 
     if size is None:
         size = pre_size or DEFAULT_SIZES[name]
-    size = int(size)
     if family == "rfdetr":
         bb = cfg.backbone_config
         multiple = int(bb.patch_size) * int(bb.num_windows)
     else:
         multiple = 32
-    if size <= 0 or size % multiple:
-        raise ValueError(f"input size {size} must be a positive multiple of {multiple} "
-                         f"for {name}")
+    size = fit_to_stride(size, multiple)
     min_size = multiple
     while _positions(cfg, family, min_size) < cfg.num_queries:
         min_size += multiple
     if size < min_size:
-        raise ValueError(f"input size {size} is too small for {name}: "
-                         f"its {cfg.num_queries} queries need at least {min_size}")
+        warnings.warn(f"input size {size} is too small for {name}: its {cfg.num_queries} "
+                      f"queries need at least {min_size}; using {min_size}",
+                      UserWarning, stacklevel=2)
+        size = min_size
 
     ids, labels = _label_pairs(cfg)
     if kind == "file":

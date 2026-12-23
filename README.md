@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License GPL-3.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License Apache-2.0"></a>
 </p>
 
 ```python
@@ -156,30 +156,22 @@ Exporting needs the `export` extra. The machine that serves the model needs only
 ## Built-in models
 
 <p align="center">
-  <img src="assets/accuracy.svg" alt="AP on COCO: RF-DETR small 55.3, D-FINE small 50.5, RF-DETR nano 50.3, YOLOv6-s 46.4, D-FINE nano 45.1, YOLOX-s 42.5." width="100%">
+  <img src="assets/accuracy.svg" alt="AP on COCO: RF-DETR small 55.3, D-FINE small 50.5, RF-DETR nano 50.3, YOLOv9-s 48.4, D-FINE nano 45.1, YOLOX-s 42.5." width="100%">
 </p>
 
-| Model | Names | Weights | License |
+| Model | Names | Weights | Weights license |
 | :--- | :--- | :--- | :--- |
-| RF-DETR | `rfdetr-n` `-s` `-m` `-l` | [Hugging Face](https://huggingface.co/Roboflow) or `.pth` | Apache-2.0 |
-| D-FINE | `dfine-n` `-s` `-m` `-l` `-x` | [Hugging Face](https://huggingface.co/ustc-community) or [`.pth`](https://github.com/Peterande/D-FINE#model-zoo) | Apache-2.0 |
-| YOLOX | `yolox-s` `-m` `-l` `-x` | [`.pth`](https://github.com/Megvii-BaseDetection/YOLOX#benchmark) | Apache-2.0 |
-| YOLOv7 | `yolov7` | [`.pt`](https://github.com/WongKinYiu/yolov7#performance) | GPL-3.0 |
-| YOLOv6 | `yolov6-n` `-s` `-m` `-l` | [`.pt`](https://github.com/meituan/YOLOv6#benchmark) | GPL-3.0 |
-| YOLOv4 | `yolov4` | [`.weights`](https://github.com/AlexeyAB/darknet#pre-trained-models) | Apache-2.0 |
-| YOLOv3 | `yolov3` | [`.weights`](https://pjreddie.com/media/files/yolov3.weights) | GPL-3.0 |
+| RF-DETR | `rfdetr-n` `-s` `-m` `-l` | [Hugging Face](https://huggingface.co/Roboflow) or `.pth` | See [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
+| D-FINE | `dfine-n` `-s` `-m` `-l` `-x` | [Hugging Face](https://huggingface.co/ustc-community) or [`.pth`](https://github.com/Peterande/D-FINE#model-zoo) | See [Peterande/D-FINE](https://github.com/Peterande/D-FINE) |
+| YOLOX | `yolox-s` `-m` `-l` `-x` | [`.pth`](https://github.com/Megvii-BaseDetection/YOLOX#benchmark) | See [Megvii-BaseDetection/YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) |
+| YOLOv9 | `yolov9-t` `-s` `-m` `-c` | [`.pt`](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
+| YOLOv7 | `yolov7` | [`v7.pt`](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
+| YOLOv4 | `yolov4` | [`.weights`](https://github.com/AlexeyAB/darknet#pre-trained-models) | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
+| YOLOv3 | `yolov3` | [`.weights`](https://pjreddie.com/media/files/yolov3.weights) | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
 ODII downloads weights only from Hugging Face. For the YOLO models, download the file and pass its path as `weights`. The [models guide](docs/models.md) also covers weights you trained yourself.
 
-### Loading YOLOv6 and YOLOv7 safely
-
-These two formats can run code when you load them, so ODII refuses to open them until you say you trust the file. Do this only for files from a source you trust.
-
-```python
-det = odii.load("yolov7", weights="yolov7.pt", trust=True)     # or --trust on the command line
-```
-
-ODII loads every other checkpoint in PyTorch's safe mode. Keep PyTorch up to date, because safe mode has had security fixes.
+ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to run code unless you pass `trust=True` (or `--trust` on the command line), so do that only for files from a source you trust. Keep PyTorch up to date, because safe mode has had security fixes.
 
 ## Use your own model
 
@@ -217,7 +209,8 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 
 A model file has its own licence, separate from ODII's. Loading it through ODII doesn't change the terms.
 
-- The [built-in models table](#built-in-models) lists each project's licence. YOLOv3, YOLOv6, and YOLOv7 are GPL-3.0.
+- For the built-in models, refer to each project's repository, linked in the [models table](#built-in-models), for the licence of its weights.
+- The `v7.pt` and YOLOv9 files download from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), whose code is MIT. They largely repeat the weights of the WongKinYiu releases, so check the licence there.
 - Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) say they're AGPL-3.0 inside the `.onnx` file, even where the download page names another licence. ODII warns you when it loads a file that declares GPL or AGPL.
 - You can use GPL and AGPL models with ODII, but their terms then apply to what you build.
 - Training data can have its own limits too. Some public datasets allow only non-commercial use.
@@ -249,7 +242,7 @@ The [test notes](tests/README.md) explain the parity baselines.
 
 ## License
 
-ODII is licensed under [GPL-3.0](LICENSE). It includes inference code from five projects, each with its own license file.
+ODII is licensed under [Apache-2.0](LICENSE). Versions published before this change remain under GPL-3.0. ODII includes code from other projects, each with its license file alongside.
 
 <details>
 <summary>Included projects</summary>
@@ -259,9 +252,6 @@ ODII is licensed under [GPL-3.0](LICENSE). It includes inference code from five 
 | Project | Vendored path | License |
 | :--- | :--- | :--- |
 | [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) | `src/odii/_vendor/yolox` | Apache-2.0 |
-| [PyTorch-YOLOv3](https://github.com/eriklindernoren/PyTorch-YOLOv3) | `src/odii/_vendor/yolov3` | GPL-3.0 |
-| [pytorch-YOLOv4](https://github.com/Tianxiaomo/pytorch-YOLOv4) | `src/odii/_vendor/yolov4` | Apache-2.0 |
-| [YOLOv6](https://github.com/meituan/YOLOv6) | `src/odii/_vendor/yolov6` | GPL-3.0 |
-| [YOLOv7](https://github.com/WongKinYiu/yolov7) | `src/odii/_vendor/yolov7` | GPL-3.0 |
+| [LibreYOLO](https://github.com/LibreYOLO/libreyolo) (Darknet layers) | `src/odii/_vendor/darknet` | MIT |
 
 </details>

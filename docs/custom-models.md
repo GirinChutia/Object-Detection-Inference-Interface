@@ -122,10 +122,8 @@ my-detector = "my_package.odii_plugin:build_my_detector"
 
 ## Notes
 
-- Boxes from reusable stages are float; the built-in postprocessors round or truncate exactly as
-  their upstream projects do (see [Built-in models](models.md)).
+- Boxes are `float32` and not rounded.
 - Checkpoints are loaded with `map_location="cpu"` and then moved to the device, so the same
   weights work on CUDA, Apple Silicon (MPS) and CPU.
-- ODII loads checkpoints in PyTorch's safe mode and refuses pickled ones. YOLOv6 and YOLOv7 files are
-  pickled, so they need `trust=True` (or `--trust`), which lets the file run code. Only use it for
-  files you trust.
+- ODII loads checkpoints in PyTorch's safe mode. A file that needs to run code is refused unless you
+  pass `trust=True` (or `--trust`). Only use it for files you trust.

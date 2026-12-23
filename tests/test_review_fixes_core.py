@@ -17,12 +17,9 @@ from odii.detections import Detections
 from odii.eval.diff import compare_detections
 from odii.io.exports import export_yolo_dir
 from odii.io.stream import stream
-from odii.models.yolov6 import ALIASES, Yolov6Postprocessor, Yolov6Preprocessor
-from odii.models.yolov7 import Yolov7Preprocessor
 from odii.post import QualityGate, YoloNMS
 from odii.pre import Letterbox, Windowing
 from odii.stages import ModelStage
-from odii.weights import load_checkpoint, module_aliases
 
 
 class _ZeroModel(ModelStage):
@@ -40,28 +37,6 @@ class _ZeroModel(ModelStage):
 # 1 -----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "module, anchors", [("models.effidehead", 1), ("models.heads.effidehead_fuseab", 3)]
-)
-def test_yolov6_ml_heads_unpickle(tmp_path, module, anchors):
-    torch = pytest.importorskip("torch")
-    channels = [8] * 11
-    path = tmp_path / "head.pt"
-    with module_aliases(ALIASES):  # pickle under `yolov6.*`, like a real checkpoint
-        mod = importlib.import_module(f"yolov6.{module}")
-        layers = mod.build_effidehead_layer(channels, anchors, 2, reg_max=16)
-        extra = {"anchors": [[10, 13, 16, 30, 33, 23]] * 3} if anchors == 3 else {}
-        head = mod.Detect(2, num_layers=3, head_layers=layers, reg_max=16, **extra)
-        assert type(head).__module__ == f"yolov6.{module}"
-        torch.save({"model": head}, path)
-
-    loaded = load_checkpoint(path, aliases=ALIASES, trust=True)["model"].eval()
-    feats = [torch.zeros(1, 8, n, n) for n in (8, 4, 2)]
-    with torch.no_grad():
-        out = loaded(feats)
-    assert out.shape == (1, 8 * 8 + 4 * 4 + 2 * 2, 4 + 1 + 2)
-
-
 # 2 -----------------------------------------------------------------------------
 
 
@@ -69,14 +44,14 @@ def test_legacy_honours_size_without_mutating_pipeline():
     from odii.legacy import INFERENCE
 
     model = _ZeroModel()
-    pipe = Pipeline(Yolov6Preprocessor(640), model, Yolov6Postprocessor(), class_names=["a"])
+    pipe = Pipeline(Letterbox(640), model, YoloNMS(), class_names=["a"])
     with pytest.warns(DeprecationWarning):
-        inf = INFERENCE("yolov6", {"weights": "x.pt"})
+        inf = INFERENCE("yolov7", {"weights": "x.pt"})
     inf._pipeline = pipe
     img = np.zeros((480, 480, 3), np.uint8)
 
-    inf.infer_yolov6(img, img_size=320)
-    inf.infer_yolov6(img)
+    inf.infer_yolov7(img, test_size=(320, 320))
+    inf.infer_yolov7(img)
     assert [s[2:] for s in model.shapes] == [(320, 320), (640, 640)]
     assert pipe.pre.size == 640
 
@@ -179,7 +154,7 @@ def test_export_yolo_dir_unique_stems_unchanged(tmp_path):
 
 def test_bench_groups_mixed_shapes():
     model = _ZeroModel()
-    pipe = Pipeline(Yolov7Preprocessor(320), model, YoloNMS(), class_names=["a"])
+    pipe = Pipeline(Letterbox(320), model, YoloNMS(), class_names=["a"])
     images = [np.zeros((240, 320, 3), np.uint8), np.zeros((320, 240, 3), np.uint8)]
     report = odii.bench(pipe, images, batch_sizes=(2,), runs=1, warmup=0)
     assert report.rows[0].model_ms is not None
@@ -361,33 +336,3 @@ def test_shadow_submit_racing_close_does_not_hang_flush(tmp_path, monkeypatch):
     waiter.join(timeout=5.0)
     assert not waiter.is_alive()
     assert sh.stats["dropped"] == 1
-
-
-class _Cfg(dict):
-    __getattr__ = dict.__getitem__
-
-
-@pytest.mark.parametrize("fuse_ab", [False, True])
-def test_yolov6_ml_architecture_loads_and_runs(tmp_path, fuse_ab):
-    """A tiny m/l-style model (CSP backbone, non-distill head) through ``odii.load``."""
-    torch = pytest.importorskip("torch")
-    from odii._vendor.yolov6.models.yolo import Model
-
-    config = _Cfg(
-        training_mode="repvgg",
-        model=_Cfg(
-            depth_multiple=0.2,
-            width_multiple=0.125,
-            backbone=_Cfg(type="CSPBepBackbone", num_repeats=[1, 6, 12, 18, 6],
-                          out_channels=[64, 128, 256, 512, 1024], csp_e=0.5),
-            neck=_Cfg(type="CSPRepPANNeck", num_repeats=[12, 12, 12, 12],
-                      out_channels=[256, 128, 128, 256, 256, 512], csp_e=0.5),
-            head=_Cfg(num_layers=3, use_dfl=True, reg_max=16,
-                      anchors_init=[[10, 13, 16, 30, 33, 23]] * 3),
-        ),
-    )
-    path = tmp_path / "m.pt"
-    torch.save({"model": Model(config, num_classes=2, fuse_ab=fuse_ab), "ema": None}, path)
-
-    pipe = odii.load("yolov6s", weights=path, device="cpu", class_names=["a", "b"], trust=True)
-    assert len(pipe(np.zeros((96, 128, 3), np.uint8), conf=0.9)) == 0

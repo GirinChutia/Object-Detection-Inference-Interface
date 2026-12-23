@@ -10,11 +10,7 @@ pytest.importorskip("torch")
 CODE = """
 import importlib, logging
 for name in (
-    "odii._vendor.yolov3.models",
-    "odii._vendor.yolov4.darknet2pytorch",
-    "odii._vendor.yolov6.layers.common",
-    "odii._vendor.yolov6.utils.events",
-    "odii._vendor.yolov7.models.yolo",
+    "odii._vendor.darknet.net",
     "odii._vendor.yolox.exp",
 ):
     importlib.import_module(name)

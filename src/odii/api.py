@@ -27,8 +27,8 @@ def load(
 ):
     """Build a Pipeline for a registered model, a YOLO-style ``.onnx`` file, or an ODII bundle.
 
-    Checkpoints load in PyTorch's safe mode. YOLOv6 and YOLOv7 files are pickled
-    models, so they need ``trust=True``, which lets the file run code. Use it only for
+    Checkpoints load in PyTorch's safe mode. A file that holds pickled Python
+    objects needs ``trust=True``, which lets the file run code. Use it only for
     files whose source you trust. Bundles ignore ``trust``.
     """
     bundle_path = Path(name)

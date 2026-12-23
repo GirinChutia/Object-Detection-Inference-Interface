@@ -17,10 +17,7 @@ from odii.detections import Detections
 from odii.pre import Letterbox
 from odii.post import YoloNMS
 from odii.models.yolox import YoloxPreprocessor, YoloxPostprocessor
-from odii.models.yolov4 import StretchResize, DarknetPostprocessor
-from odii.models.yolov3 import SquarePadResize, Yolov3Postprocessor
-from odii.models.yolov6 import Yolov6Preprocessor, Yolov6Postprocessor
-from odii.models.yolov7 import Yolov7Preprocessor, Yolov7Postprocessor
+from odii.models.yolov4 import StretchResize
 
 assert odii_diff is diff
 
@@ -32,9 +29,6 @@ for name, pre in (
     ("letterbox", Letterbox(640)),
     ("yolox", YoloxPreprocessor(640)),
     ("yolov4", StretchResize(416, 416)),
-    ("yolov3", SquarePadResize(416)),
-    ("yolov6", Yolov6Preprocessor(640, fixed_size=True)),
-    ("yolov7", Yolov7Preprocessor(640, fixed_size=True)),
 ):
     x, meta = pre(img)
     assert isinstance(x, np.ndarray), f"{name} returned {type(x)}"
@@ -47,22 +41,10 @@ yolo_raw[0, 0, 5] = 0.85
 yolo_raw[0, 1, :5] = [200.0, 150.0, 60.0, 30.0, 0.8]
 yolo_raw[0, 1, 7] = 0.75
 
-# Synthetic Darknet (box_array, confs) prediction
-dn_boxes = np.zeros((1, 2, 1, 4), dtype=np.float32)
-dn_boxes[0, 0, 0] = [0.1, 0.2, 0.4, 0.6]
-dn_boxes[0, 1, 0] = [0.5, 0.3, 0.8, 0.7]
-dn_confs = np.zeros((1, 2, 80), dtype=np.float32)
-dn_confs[0, 0, 0] = 0.9
-dn_confs[0, 1, 2] = 0.85
-
 # Execute every built-in postprocessor on NumPy inputs
 for name, post, raw, meta in (
     ("yolo_nms", YoloNMS(), yolo_raw, pre_results["letterbox"]),
     ("yolox", YoloxPostprocessor(), yolo_raw, pre_results["yolox"]),
-    ("yolov4", DarknetPostprocessor(), (dn_boxes, dn_confs), pre_results["yolov4"]),
-    ("yolov3", Yolov3Postprocessor(), yolo_raw, pre_results["yolov3"]),
-    ("yolov6", Yolov6Postprocessor(), yolo_raw, pre_results["yolov6"]),
-    ("yolov7", Yolov7Postprocessor(), yolo_raw, pre_results["yolov7"]),
 ):
     det = post(raw, meta, conf=0.25, iou=0.45)
     assert isinstance(det, Detections), f"{name} returned {type(det)}"

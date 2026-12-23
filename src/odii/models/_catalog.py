@@ -28,27 +28,32 @@ for _v, _size in (("s", 640), ("m", 640), ("l", 640), ("x", 640)):
         f"yolox-{_v}", "yolox", aliases=(f"yolox_{_v}",), family="yolox", variant=_v,
         input_size=_size, weights_ext=".pth",
         weights_url="https://github.com/Megvii-BaseDetection/YOLOX#benchmark",
-        license="Apache-2.0",
+        license="see https://github.com/Megvii-BaseDetection/YOLOX",
     )
 
-_add("yolov7", "yolov7", family="yolov7", variant="", input_size=640, weights_ext=".pt",
-     weights_url="https://github.com/WongKinYiu/yolov7#performance", license="GPL-3.0")
+_MTL = "https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha"
 
-for _v in ("n", "s", "m", "l", ""):
-    _add(f"yolov6-{_v}" if _v else "yolov6", "yolov6",
-         aliases=(f"yolov6{_v}",) if _v else (), family="yolov6", variant=_v,
-         input_size=640, weights_ext=".pt", weights_url="https://github.com/meituan/YOLOv6#benchmark",
-         license="GPL-3.0")
+_add("yolov7", "yolov7", family="yolov7", variant="", input_size=640, weights_ext=".pt",
+     weights_url=_MTL,
+     license="see https://github.com/WongKinYiu/yolov7")
+
+for _v in ("t", "s", "m", "c"):
+    _add(f"yolov9-{_v}", "yolov9", family="yolov9", variant=_v, input_size=640,
+         weights_ext=".pt", weights_url=_MTL,
+         license="see https://github.com/WongKinYiu/yolov9")
 
 _add("yolov4", "yolov4", family="yolov4", variant="", input_size=608, weights_ext=".weights",
-     weights_url="https://github.com/AlexeyAB/darknet#pre-trained-models", license="Apache-2.0")
+     weights_url="https://github.com/AlexeyAB/darknet#pre-trained-models",
+     license="see https://github.com/AlexeyAB/darknet")
 
 _add("yolov3", "yolov3", family="yolov3", variant="", input_size=416, weights_ext=".weights",
-     weights_url="https://pjreddie.com/media/files/yolov3.weights", license="GPL-3.0")
+     weights_url="https://pjreddie.com/media/files/yolov3.weights",
+     license="see https://github.com/pjreddie/darknet")
 
 
 DETR_HUB_IDS: dict[str, str] = {}
 DETR_SIZES: dict[str, int] = {}
+_DETR_REPOS = {"rfdetr": "roboflow/rf-detr", "dfine": "Peterande/D-FINE"}
 
 
 def _add_detr(name, family, variant, input_size, hub_id, aliases, **meta):
@@ -58,7 +63,7 @@ def _add_detr(name, family, variant, input_size, hub_id, aliases, **meta):
             name, _lazy("detr", family=family, variant=variant), aliases=aliases,
             family=family, variant=variant, input_size=input_size, devices=DEVICES,
             weights_ext="Hub ID, folder or .pth", hub_id=hub_id,
-            weights_url=f"https://huggingface.co/{hub_id}", license="Apache-2.0", **meta,
+            weights_url=f"https://huggingface.co/{hub_id}", license="see https://github.com/" + _DETR_REPOS[family], **meta,
         )
 
 

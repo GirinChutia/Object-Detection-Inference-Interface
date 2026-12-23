@@ -430,12 +430,15 @@ def test_wrong_family_and_wrong_size_are_clear_errors(tiny_rf, tiny_df, tmp_path
 
 def test_size_must_match_backbone_or_dfine_stride(tiny_rf, tiny_df):
     pytest.importorskip("torch")
-    with pytest.raises(ValueError, match="multiple of 32"):
-        odii.load("rfdetr-n", weights=str(tiny_rf), size=50, device="cpu")
-    with pytest.raises(ValueError, match="multiple of 32"):
-        odii.load("dfine-n", weights=str(tiny_df), size=100, device="cpu")
-    with pytest.raises(ValueError, match="too small"):
-        odii.load("rfdetr-n", weights=str(tiny_rf), size=32, device="cpu")
+    for name, weights, asked, used in (("rfdetr-n", tiny_rf, 50, 64),
+                                       ("dfine-n", tiny_df, 100, 128)):
+        with pytest.warns(UserWarning, match="multiple of 32"):
+            det = odii.load(name, weights=str(weights), size=asked, device="cpu")
+        assert det.pre.size == (used, used)
+        det(np.zeros((40, 60, 3), np.uint8))
+    with pytest.warns(UserWarning, match="too small"):
+        det = odii.load("rfdetr-n", weights=str(tiny_rf), size=32, device="cpu")
+    assert det.pre.size == (64, 64)
 
 
 def test_class_names_length_and_generic_labels(tiny_rf, tmp_path):

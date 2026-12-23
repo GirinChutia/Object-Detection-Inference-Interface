@@ -69,11 +69,21 @@ class OnnxStage(ModelStage):
                 ) from exc
             chosen = _select_providers(ort, providers)
             self.onnx_path = path
-            self.session = ort.InferenceSession(str(path), providers=chosen)
             if providers is None and chosen[0] != "CPUExecutionProvider":
                 self._cpu_fallback = lambda: ort.InferenceSession(
                     str(path), providers=["CPUExecutionProvider"]
                 )
+            try:
+                self.session = ort.InferenceSession(str(path), providers=chosen)
+            except Exception as exc:
+                if self._cpu_fallback is None:
+                    raise
+                # e.g. CoreML cannot compile the YOLOv9 graph
+                warnings.warn(
+                    f"{chosen[0]} could not load this model ({str(exc)[:200]}); using the CPU.",
+                    stacklevel=2,
+                )
+                self.session, self._cpu_fallback = self._cpu_fallback(), None
 
         inputs = self.session.get_inputs()
         input_meta = inputs[0]

@@ -163,7 +163,7 @@ These runs use 500 random images from COCO val2017 and the default settings. The
 
 - **Tiling** found more small objects and lost accuracy on large ones. COCO images are about 640 pixels wide, so expect a different balance on large images.
 - **RF-DETR and D-FINE** gained from both. RF-DETR nano went from 50.3 to 53.2 with tiles and 51.4 with TTA. D-FINE nano went from 45.1 to 47.0 and 46.0. All four gains are clear of zero.
-- **Ensembles** beat their best member. YOLOX-s with YOLOv6-s scored 47.5, against 46.4 for YOLOv6-s alone. RF-DETR nano with D-FINE small scored 53.8, against 50.5.
+- **Ensembles** don't always beat their best member. RF-DETR nano with D-FINE small scored 53.8, against 50.5. YOLOX-s with YOLOv9-s scored 48.4, the same as YOLOv9-s alone.
 - **Dropping cut boxes** (the default) added 4.1 AP to tiling, with an interval of +3.3 to +4.6.
 - **Disagreement** was a weaker sign of a wrong box than the plain score:
 
@@ -171,6 +171,5 @@ These runs use 500 random images from COCO val2017 and the default settings. The
 | :--- | ---: | ---: |
 | TTA with a mirrored pass | 0.60 | 0.81 |
 | 416-pixel tiles | 0.63 | 0.77 |
-| YOLOX-s and YOLOv6-s ensemble | 0.58 | 0.81 |
 
 The merged score already drops when TTA or ensemble passes miss a box, so disagreement repeats much of the same information.

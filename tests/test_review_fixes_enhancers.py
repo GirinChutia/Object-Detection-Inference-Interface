@@ -182,14 +182,13 @@ def test_16bit_paths_keep_depth(tmp_path, wrap):
 @pytest.mark.weights
 @pytest.mark.parametrize("name, weight", [
     ("yolox-s", "yolox_s.pth"), ("yolov3", "yolov3.weights"), ("yolov4", "yolov4.weights"),
-    ("yolov6s", "yolov6s.pt"), ("yolov7", "yolov7.pt"),
+    ("yolov7", "v7.pt"), ("yolov9-t", "v9-t.pt"),
 ])
 def test_tta_scales_with_real_models(weights_dir, name, weight):
     from pathlib import Path
 
     img = cv2.imread(str(next(iter(sorted((Path(__file__).parent / "images").glob("*.jpg"))))))
-    trust = name in ("yolov6s", "yolov7")  # pickled checkpoints
-    pipe = odii.load(name, weights=weights_dir / weight, device="cpu", trust=trust)
+    pipe = odii.load(name, weights=weights_dir / weight, device="cpu")
     base = pipe(img)
     assert len(base)
     for scale in (0.75, 1.25):

@@ -164,7 +164,8 @@ def load_yolo_onnx(
             stacklevel=3,
         )
 
-    pre = Letterbox(size)
+    # a fixed-size file gets exactly the size it declares
+    pre = Letterbox(size, stride=1 if fixed_size else 32)
     pre.fixed_size = fixed_size
     pipeline = Pipeline(pre, stage, post_type(), class_names=names, device="cpu")
     pipeline.weights_license = licence

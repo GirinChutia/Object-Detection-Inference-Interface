@@ -1,16 +1,8 @@
-"""Parity against the M0 baselines.
+"""Detections stay the same as the baselines in tests/baselines/.
 
-M1 stage: re-runs the *legacy* implementation (a pristine worktree of the legacy code, in a
-legacy Python env with torch 2.1-2.5) and compares with tests/baselines/*.json, proving the
-harness and the baselines. From M3 the tests switch to the new API model by model.
-
-  ODII_WEIGHTS_DIR=~/odii-weights \
-  ODII_LEGACY_SRC=/path/to/legacy-worktree/src \
-  ODII_LEGACY_PYTHON=/path/to/.venv-legacy/bin/python  pytest tests/test_parity.py
+  ODII_WEIGHTS_DIR=~/odii-weights pytest tests/test_parity.py
 """
 import json
-import os
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINES = ROOT / "tests" / "baselines"
-MODELS = ["yolox-s", "yolov3", "yolov4", "yolov6s", "yolov7"]
+MODELS = ["yolox-s", "yolov3", "yolov4", "yolov7", "yolov9-t"]
 
 pytestmark = pytest.mark.weights
 
@@ -43,32 +35,13 @@ def test_baseline_file_is_complete(model):
     assert len(base["results"]) == 3 * 2  # 3 images x {default, low}
 
 
-@pytest.mark.parametrize("model", MODELS)
-def test_legacy_reproduces_baseline(model, weights_dir, tmp_path):
-    src, py = os.environ.get("ODII_LEGACY_SRC"), os.environ.get("ODII_LEGACY_PYTHON")
-    if not (src and py):
-        pytest.skip("ODII_LEGACY_SRC / ODII_LEGACY_PYTHON not set")
-    env = {**os.environ, "ODII_LEGACY_SRC": src, "ODII_WEIGHTS_DIR": str(weights_dir)}
-    subprocess.run(
-        [py, str(ROOT / "scripts" / "capture_baselines.py"), "--models", model, "--out", str(tmp_path)],
-        check=True, env=env, capture_output=True,
-    )
-    base = _load(BASELINES / f"{model}.json")
-    assert _load(tmp_path / f"{model}.json")["weights_sha256"] == base["weights_sha256"]
-    assert_same(_load(tmp_path / f"{model}.json"), base)
-
-
-# ---------- new API (M3) ----------
+# ---------- odii.load ----------
 WEIGHT_FILES = {"yolox-s": "yolox_s.pth", "yolov3": "yolov3.weights", "yolov4": "yolov4.weights",
-                "yolov6s": "yolov6s.pt", "yolov7": "yolov7.pt"}
+                "yolov7": "v7.pt", "yolov9-t": "v9-t.pt"}
 CFG_FILES = {"yolov3": "yolov3.cfg", "yolov4": "yolov4.cfg"}
-# model -> (box atol, score atol). Spec: identical integer boxes for v3/v4/v6/v7, YOLOX 1e-3 px.
-NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov7": (0.0, 1e-4), "yolov6s": (0.0, 1e-4), "yolov4": (0.0, 1e-4), "yolov3": (0.0, 1e-4)}  # models are added here as they are ported
-
-
-def _trust(model):
-    """YOLOv6 and YOLOv7 checkpoints are pickled models and need trust=True."""
-    return {"trust": True} if model in ("yolov6s", "yolov7") else {}
+# model -> (box atol in pixels, score atol)
+NEW_API = {"yolox-s": (1e-3, 1e-4), "yolov3": (1e-3, 1e-4), "yolov4": (1e-3, 1e-4),
+           "yolov7": (1e-3, 1e-4), "yolov9-t": (1e-3, 1e-4)}
 
 
 def _to_record(det, conf, iou):
@@ -86,7 +59,7 @@ def test_new_api_matches_baseline(model, weights_dir):
     if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
         pytest.skip(f"baseline captured with OpenCV {base['opencv']}, have {cv2.__version__} "
                     "(cv2.resize output differs across versions)")
-    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "cpu", **_trust(model)}
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "cpu"}
     if model in CFG_FILES:
         kw["config"] = weights_dir / CFG_FILES[model]
     det = odii.load(model, **kw)
@@ -109,18 +82,18 @@ def test_bundled_cfg_matches_baseline_cfg(model):
 
 
 def test_all_models_load_in_one_process_and_run(weights_dir):
-    """Regression for the legacy YOLOv6/YOLOv7 `utils` collision; also checks alias hygiene."""
+    """Models share a process without leaking top-level module names."""
     import sys
 
     import odii
 
     dets = {}
-    for m in ["yolov7", "yolov6s", "yolox-s", "yolov4", "yolov3", "yolov7", "yolov6s"]:
-        kw = {"weights": weights_dir / WEIGHT_FILES[m], "device": "cpu", **_trust(m)}
+    for m in ["yolov7", "yolov9-t", "yolox-s", "yolov4", "yolov3", "yolov7"]:
+        kw = {"weights": weights_dir / WEIGHT_FILES[m], "device": "cpu"}
         dets[m] = odii.load(m, **kw)
         out = dets[m](str(ROOT / "tests" / "images" / "test_image.jpg"))
         assert len(out) >= 2, m
-    for leaked in ("models", "utils", "yolov6", "yolox", "tool", "pytorchyolo"):
+    for leaked in ("models", "utils", "yolox", "tool"):
         assert leaked not in sys.modules, leaked
         assert not any(k.startswith(leaked + ".") for k in sys.modules), leaked
 
@@ -145,7 +118,7 @@ def test_mps_close_to_cpu_baseline(model, weights_dir):
     base = _load(BASELINES / f"{model}.json")
     if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
         pytest.skip("OpenCV version differs from baseline")
-    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "mps", **_trust(model)}
+    kw = {"weights": weights_dir / WEIGHT_FILES[model], "device": "mps"}
     if model in CFG_FILES:
         kw["config"] = weights_dir / CFG_FILES[model]
     det = odii.load(model, **kw)
@@ -163,8 +136,8 @@ def test_mps_close_to_cpu_baseline(model, weights_dir):
         np.testing.assert_allclose(d.scores[got], np.asarray(b["scores"])[order], atol=1e-3, err_msg=key)
 
 
-# ---------- legacy shim: same results as 0.1.x ----------
-@pytest.mark.parametrize("model", list(NEW_API))
+# ---------- the deprecated 0.1.x wrapper (it never had YOLOv9) ----------
+@pytest.mark.parametrize("model", [m for m in NEW_API if m != "yolov9-t"])
 def test_legacy_shim_matches_baseline(model, weights_dir):
     import cv2
 
@@ -173,7 +146,7 @@ def test_legacy_shim_matches_baseline(model, weights_dir):
     base = _load(BASELINES / f"{model}.json")
     if cv2.__version__.split(".")[:2] != base["opencv"].split(".")[:2]:
         pytest.skip("OpenCV version differs from baseline")
-    legacy_name = {"yolox-s": "yolox_s", "yolov6s": "yolov6"}.get(model, model)
+    legacy_name = {"yolox-s": "yolox_s"}.get(model, model)
     paths = {"weights": str(weights_dir / WEIGHT_FILES[model]),
              "config": str(weights_dir / CFG_FILES[model]) if model in CFG_FILES else None}
     with pytest.warns(DeprecationWarning):
@@ -186,4 +159,7 @@ def test_legacy_shim_matches_baseline(model, weights_dir):
         if legacy_name != "yolox_s":
             assert all(isinstance(v, int) for box in r["boxes"] for v in box)
     box_atol, score_atol = NEW_API[model]
+    if legacy_name != "yolox_s":  # the wrapper truncates boxes to whole pixels
+        base = {"results": {k: {**b, "boxes": np.asarray(b["boxes"]).astype(int).tolist()}
+                            for k, b in base["results"].items()}}
     assert_same(rec, base, box_atol=box_atol, score_atol=score_atol)

@@ -304,3 +304,15 @@ def test_odii_load_wires_m2_options_and_keeps_minimal_factory_compatible(monkeyp
     finally:
         odii.registry._REGISTRY.pop("_test_m2_pipe", None)
         odii.registry._REGISTRY.pop("_test_m2_minimal", None)
+
+
+def test_yolo_nms_keeps_only_the_best_max_det_and_max_nms_boxes():
+    import numpy as np
+
+    from odii.stages import PreprocessMeta
+
+    rows = np.array([[[i * 20 + 5, 5, 4, 4, 1.0, (i + 1) / 10] for i in range(5)]], np.float32)
+    meta = PreprocessMeta((10, 100), (10, 100), (1.0, 1.0), (0.0, 0.0))
+    for limits in ({"max_det": 2}, {"max_nms": 2}):
+        out = YoloNMS(**limits)(rows, meta, conf=0.0, iou=0.5)
+        assert sorted(out.scores.tolist(), reverse=True) == pytest.approx([0.5, 0.4])

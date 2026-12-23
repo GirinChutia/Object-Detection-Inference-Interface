@@ -185,7 +185,7 @@ def test_serve_16bit_upload():
 
 
 @pytest.mark.weights
-@pytest.mark.parametrize("name, weight", [("yolov7", "yolov7.pt"), ("yolov3", "yolov3.weights")])
+@pytest.mark.parametrize("name, weight", [("yolov7", "v7.pt"), ("yolov3", "yolov3.weights")])
 def test_export_after_running_on_accelerator(weights_dir, tmp_path, name, weight):
     torch = pytest.importorskip("torch")
     pytest.importorskip("onnx")
@@ -197,8 +197,7 @@ def test_export_after_running_on_accelerator(weights_dir, tmp_path, name, weight
     else:
         pytest.skip("needs MPS or CUDA")
 
-    kw = {"fixed_size": True, "trust": True} if name == "yolov7" else {}
-    pipe = odii.load(name, weights=weights_dir / weight, device=device, **kw)
+    pipe = odii.load(name, weights=weights_dir / weight, device=device)
     pipe(np.zeros((480, 640, 3), np.uint8))  # fills the grid caches on the accelerator
     with pytest.warns(UserWarning):  # random verification image finds nothing
         out = odii.export(pipe, tmp_path / "bundle")

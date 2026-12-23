@@ -254,10 +254,7 @@ def test_allow_partial_behavior(tmp_path):
 
 
 def test_all_builtin_pre_and_post_roundtrip(tmp_path):
-    from odii.models.yolov3 import SquarePadResize, Yolov3Postprocessor
-    from odii.models.yolov4 import DarknetPostprocessor, StretchResize
-    from odii.models.yolov6 import Yolov6Postprocessor, Yolov6Preprocessor
-    from odii.models.yolov7 import Yolov7Postprocessor, Yolov7Preprocessor
+    from odii.models.yolov4 import StretchResize
     from odii.models.yolox import YoloxPostprocessor, YoloxPreprocessor
     from odii.runtime.bundle import load_bundle, serialize_pipeline_manifest, write_manifest
     from odii.runtime.onnx import OnnxStage
@@ -265,10 +262,7 @@ def test_all_builtin_pre_and_post_roundtrip(tmp_path):
     cases = [
         (Letterbox(size=320, stride=32, pad_value=128), YoloNMS(agnostic=True, round_boxes=True, merger="diou_nms"), "rgb_float01_nchw", "yolo_xywh_obj_cls"),
         (YoloxPreprocessor(size=416), YoloxPostprocessor(num_classes=5), "yolox_bgr255_nchw", "yolox_decoded_xywh_obj_cls"),
-        (StretchResize(width=416, height=320), DarknetPostprocessor(truncate=False), "rgb_float01_nchw", "darknet_boxes_confs"),
-        (SquarePadResize(size=416), Yolov3Postprocessor(), "rgb_float01_nchw", "yolo_xywh_obj_cls"),
-        (Yolov6Preprocessor(size=640, stride=32, fixed_size=True), Yolov6Postprocessor(), "rgb_float01_nchw", "yolo_xywh_obj_cls"),
-        (Yolov7Preprocessor(size=640, stride=32, fixed_size=True), Yolov7Postprocessor(agnostic=False), "rgb_float01_nchw", "yolo_xywh_obj_cls"),
+        (StretchResize(width=416, height=320), YoloNMS(), "rgb_float01_nchw", "yolo_xywh_obj_cls"),
     ]
     for i, (pre, post, in_fmt, out_fmt) in enumerate(cases):
         sub = tmp_path / f"case_{i}"

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ROOT / "tests" / "images"
 WEIGHTS = Path(os.environ.get("ODII_WEIGHTS_DIR", ROOT / "weights")).expanduser()
 
-# Harmless messages from the bundled YOLOv6 and YOLOv7 code.
+# Harmless messages from PyTorch.
 warnings.filterwarnings("ignore", message="torch.meshgrid")
 warnings.filterwarnings("ignore", message="The .grad attribute")
 

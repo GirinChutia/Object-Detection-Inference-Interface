@@ -43,5 +43,46 @@ def test_custom_cfg_class_count_is_read_from_cfg(tmp_path):
 
 def test_device_status_listed():
     ms = {m["name"]: m for m in odii.list_models()}
-    for name in ("yolox-s", "yolov3", "yolov4", "yolov6", "yolov7"):
+    for name in ("yolox-s", "yolov3", "yolov4", "yolov7", "yolov9-t"):
         assert ms[name]["devices"]["mps"] == "verified"
+
+
+def test_new_coords_cfg_is_not_passed_through_sigmoid_twice(tmp_path):
+    """One 1x1 cell with zero weights: the logistic layer outputs 0.5 everywhere."""
+    import numpy as np
+
+    cfg = tmp_path / "tiny.cfg"
+    cfg.write_text(
+        "[net]\nwidth=32\nheight=32\nchannels=3\n"
+        "[convolutional]\nsize=32\nstride=32\nfilters=6\nactivation=logistic\n"
+        "[yolo]\nmask=0\nanchors=10,20\nclasses=1\nnum=1\nnew_coords=1\nscale_x_y=2.0\n"
+    )
+    weights = tmp_path / "tiny.weights"
+    header = np.array([0, 2, 0, 0, 0], dtype=np.int32).tobytes()
+    weights.write_bytes(header + np.zeros(6 + 6 * 3 * 32 * 32, dtype=np.float32).tobytes())
+    det = odii.load("yolov3", weights=weights, config=cfg, class_names=["a"], device="cpu")
+
+    import torch
+
+    row = det._model.module(torch.zeros(1, 3, 32, 32))[0, 0]
+    assert row.tolist() == pytest.approx([16, 16, 10, 20, 0.5, 0.5])
+
+
+@pytest.mark.parametrize("name,file", [
+    ("yolov3", "yolov3.weights"), ("yolov4", "yolov4.weights"), ("yolov7", "v7.pt"),
+    ("yolov9-t", "v9-t.pt"), ("yolox-s", "yolox_s.pth"),
+])
+def test_odd_input_size_is_rounded_up(name, file):
+    import os
+    from pathlib import Path
+
+    import numpy as np
+
+    path = Path(os.environ.get("ODII_WEIGHTS_DIR", "weights")) / file
+    if not path.is_file():
+        pytest.skip(f"{file} not available")
+    det = odii.load(name, weights=path, device="cpu")
+    with pytest.warns(UserWarning, match="using 608"):
+        det.pre.size = (600, 600) if isinstance(det.pre.size, tuple) else 600
+    assert det.pre.size in (608, (608, 608))
+    det(np.zeros((480, 640, 3), np.uint8))

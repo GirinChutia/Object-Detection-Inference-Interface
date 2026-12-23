@@ -1,47 +1,75 @@
 from __future__ import annotations
 
+import warnings
+
 import cv2
 import numpy as np
 
 from ..stages import PreprocessMeta, Preprocessor
 
 
+def fit_to_stride(size: int, stride: int) -> int:
+    """``size`` rounded up to a multiple of ``stride``, with a warning if that changes it.
+
+    Detection networks halve the image several times and fail on other sizes.
+    """
+    size = int(size)
+    if size <= 0:
+        raise ValueError(f"input size must be positive, got {size}")
+    fitted = -(-size // stride) * stride
+    if fitted != size:
+        warnings.warn(
+            f"input size {size} is not a multiple of {stride}; using {fitted}",
+            UserWarning,
+            stacklevel=3,
+        )
+    return fitted
+
+
 class Letterbox(Preprocessor):
-    """Aspect-preserving resize + centred pad. BGR -> RGB float 0-1 NCHW array."""
+    """Scale to fit a square without distortion and fill the rest with ``pad_value``.
+
+    BGR in, RGB float 0-1 NCHW out. ``size`` is rounded up to a multiple of
+    ``stride``; ``stride=1`` keeps any size.
+    """
 
     output_format = "rgb_float01_nchw"
     fixed_size = True
 
     def __init__(self, size: int = 640, stride: int = 32, pad_value: int = 114):
-        self.size, self.stride, self.pad_value = size, stride, pad_value
+        self.stride, self.pad_value = stride, pad_value
+        self.size = size
 
-    def _preprocess_one(self, image: np.ndarray) -> tuple[np.ndarray, PreprocessMeta]:
-        h, w = image.shape[:2]
-        r = min(self.size / h, self.size / w)
-        nw, nh = round(w * r), round(h * r)
-        dw, dh = (self.size - nw) / 2, (self.size - nh) / 2
-        img = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) else image
-        top, bottom = round(dh - 0.1), round(dh + 0.1)
-        left, right = round(dw - 0.1), round(dw + 0.1)
-        img = cv2.copyMakeBorder(
-            img, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(self.pad_value,) * 3
+    @property
+    def size(self) -> int:
+        return self._size
+
+    @size.setter
+    def size(self, value: int) -> None:
+        self._size = fit_to_stride(value, self.stride)
+
+    def _fill_one(self, image: np.ndarray, canvas: np.ndarray) -> PreprocessMeta:
+        """Write one image into ``canvas`` (3, size, size) and describe where it went."""
+        height, width = image.shape[:2]
+        scale = min(self.size / height, self.size / width)
+        new_width, new_height = round(width * scale), round(height * scale)
+        if (new_width, new_height) != (width, height):
+            image = cv2.resize(image, (new_width, new_height))
+        # an odd leftover pixel goes to the bottom or right
+        left, top = (self.size - new_width) // 2, (self.size - new_height) // 2
+        canvas[:] = self.pad_value
+        rgb = image[:, :, ::-1].transpose(2, 0, 1)
+        canvas[:, top : top + new_height, left : left + new_width] = rgb
+        canvas /= 255.0
+        return PreprocessMeta(
+            (height, width), (self.size, self.size), (scale, scale), (float(left), float(top))
         )
-        rgb = np.ascontiguousarray(img[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
-        meta = PreprocessMeta((h, w), img.shape[:2], (r, r), (float(left), float(top)))
-        return rgb, meta
 
     def __call__(self, image: np.ndarray, device=None) -> tuple[np.ndarray, PreprocessMeta]:
-        rgb, meta = self._preprocess_one(image)
-        return rgb[None], meta
+        batch, metas = self.pre_batch([image], device)
+        return batch, metas[0]
 
     def pre_batch(self, images, device=None) -> tuple[np.ndarray, list[PreprocessMeta]]:
-        imgs = list(images)
-        if not imgs:
-            return np.empty((0, 3, self.size, self.size), dtype=np.float32), []
-        batch = np.empty((len(imgs), 3, self.size, self.size), dtype=np.float32)
-        metas: list[PreprocessMeta] = []
-        for i, image in enumerate(imgs):
-            rgb, meta = self._preprocess_one(image)
-            batch[i] = rgb
-            metas.append(meta)
-        return batch, metas
+        images = list(images)
+        batch = np.empty((len(images), 3, self.size, self.size), dtype=np.float32)
+        return batch, [self._fill_one(image, batch[i]) for i, image in enumerate(images)]
