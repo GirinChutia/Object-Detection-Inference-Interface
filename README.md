@@ -107,8 +107,8 @@ for frame in odii.track(det, "street.mp4"):
 ```
 
 <p align="center">
-  <img src="assets/tracking.webp" alt="Three moments from a street video, one second apart. The same donkey is number 53 in all three, and people and vehicles have their own numbers." width="100%">
-  <br><sub>The donkey stays number 53. Video: <a href="https://commons.wikimedia.org/wiki/File:Jijiga.ogv">"Jijiga"</a> by Brian Dell (CC0)</sub>
+  <img src="assets/street-tracking.webp" alt="Clip of a busy street. A donkey pulling a cart keeps the number 53 as it moves, and the people and vehicles around it have their own numbers." width="100%">
+  <br><sub>The label on the donkey changes, but it stays number 53. Video: <a href="https://commons.wikimedia.org/wiki/File:Jijiga.ogv">"Jijiga"</a> by Brian Dell (CC0)</sub>
 </p>
 
 We added two settings for this video. The camera moves, so we used `tracker="botsort"`. The model has no donkey label and calls it a horse in one frame and a cow in another, so `class_groups` lets those labels share a number:
@@ -116,6 +116,8 @@ We added two settings for this video. The camera moves, so we used `tracker="bot
 ```python
 odii.track(det, "street.mp4", tracker="botsort", class_groups=[["horse", "cow", "sheep", "dog"]])
 ```
+
+Trackers go by position, not appearance, so numbers can swap. In this clip, 35 and 71 trade places when two people cross on the left.
 
 [Tracking guide](docs/features.md#tracking) &nbsp;&middot;&nbsp; [Beginner's notebook](examples/08_object_tracking.ipynb)
 
