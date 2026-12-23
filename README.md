@@ -17,7 +17,7 @@ det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
 
 det("photo.jpg")                    # find objects
 odii.tiled(det)("aerial.jpg")       # find small objects in a large image
-odii.track(det, "street.mp4")       # follow each object through a video
+odii.track(det, "sleigh.mp4")       # follow each object through a video
 odii.evaluate(det, "data.yaml")     # measure accuracy on your own images
 odii.export(det, "bundle/")         # run it without PyTorch
 ```
@@ -102,22 +102,22 @@ dets = odii.tiled(det, tile_size=416)(image)
 Each object gets a number that follows it from frame to frame. Tracking works on any class your model detects.
 
 ```python
-for frame in odii.track(det, "street.mp4"):
+for frame in odii.track(det, "sleigh.mp4"):
     print(frame.detections.track_ids, frame.detections.labels())
 ```
 
 <p align="center">
-  <img src="assets/street-tracking.webp" alt="Clip of a busy street. A donkey pulling a cart keeps the number 53 as it moves, and the people and vehicles around it have their own numbers." width="100%">
-  <br><sub>The label on the donkey changes, but it stays number 53. Video: <a href="https://commons.wikimedia.org/wiki/File:Jijiga.ogv">"Jijiga"</a> by Brian Dell (CC0)</sub>
+  <img src="assets/sleigh-tracking.webp" alt="Clip of a horse-drawn sleigh passing a herd of elk in the snow. The horses keep the number 8 as they cross the picture, and the driver, passengers, and elk have their own boxes." width="100%">
+  <br><sub>The horses stay number 8 as they pass behind the elk. Video: <a href="https://commons.wikimedia.org/wiki/File:Sleigh_Rides_on_the_National_Elk_Refuge.webm">USFWS Mountain-Prairie</a> (public domain)</sub>
 </p>
 
-We added two settings for this video. The camera moves, so we used `tracker="botsort"`. The model has no donkey label and calls it a horse in one frame and a cow in another, so `class_groups` lets those labels share a number:
+The model has no elk label, so it calls an elk a cow in one frame and a horse in the next. For this clip, we used `class_groups` to let those labels share a number:
 
 ```python
-odii.track(det, "street.mp4", tracker="botsort", class_groups=[["horse", "cow", "sheep", "dog"]])
+odii.track(det, "sleigh.mp4", class_groups=[["horse", "cow", "sheep", "dog", "bear", "elephant"]])
 ```
 
-Trackers go by position, not appearance, so numbers can swap. In this clip, 35 and 71 trade places when two people cross on the left.
+If the camera moves, add `tracker="botsort"`. Trackers go by position, not appearance, so numbers can swap when objects cross.
 
 [Tracking guide](docs/features.md#tracking) &nbsp;&middot;&nbsp; [Beginner's notebook](examples/08_object_tracking.ipynb)
 
