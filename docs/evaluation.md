@@ -1,6 +1,6 @@
 # Evaluation
 
-Evaluation measures how often a detector is right on images you have labelled. It reports mAP, the errors that cost the most accuracy, and precision and recall at the confidence you deploy with. It also compares two models on the same images, and checks whether TTA, tiling, or an ensemble helps.
+Measure how accurate a detector is on images you've labeled. The report gives mAP, the errors that cost the most accuracy, and precision and recall at the confidence you deploy with. You can also compare two models, or check whether TTA, tiling, or an ensemble helps.
 
 ## Install
 
@@ -8,11 +8,11 @@ Evaluation measures how often a detector is right on images you have labelled. I
 pip install "odii[torch,eval] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 ```
 
-From a clone, run `pip install -e ".[torch,eval]"`. The `eval` extra adds hotcoco, which computes the metrics. The evaluator does not need PyTorch, but the detector you test may.
+From a clone, run `pip install -e ".[torch,eval]"`. The `eval` extra adds hotcoco, which computes the metrics. To evaluate an ONNX model, you can replace `torch` with `onnx`.
 
 ## Quick start
 
-Python:
+In Python:
 
 ```python
 import odii
@@ -24,66 +24,74 @@ print(report.map50)          # AP50 as a fraction, from 0 to 1
 print(report.to_markdown())  # the full report
 ```
 
-Command line:
+On the command line:
 
 ```bash
 odii eval yolox-s data.yaml --weights weights/yolox_s.pth
 odii eval yolox-s instances.json --images val/ --weights weights/yolox_s.pth --json --out runs/yolox-s.json
 ```
 
-The markdown report goes to stdout. `--json` prints JSON instead, and `--out` writes the JSON to a file. Run `odii eval --help` to see every option.
+The command prints the report as markdown, or as JSON with `--json`. `--out` writes the JSON to a file. Run `odii eval --help` to see every option.
 
 ## Dataset formats
 
-- **COCO JSON.** A file with `images`, `annotations`, and `categories`. The image files are looked up in the folder given by `--images` (or `images_dir` in Python). Without that, the evaluator uses the folder of the JSON. If a file is missing, the run stops and names the first one.
-- **YOLO `data.yaml`.** Needs `names` and a `val` entry. The entry can be a folder or a `.txt` file that lists image paths. Labels are read from the matching `labels` folder: `images/val/a.jpg` uses `labels/val/a.txt`. An image with no label file counts as having no objects. Each line is `class cx cy w h`, with values as fractions of the image size. Polygon lines are turned into boxes.
-- **Dataset folder.** Pass a folder that holds exactly one of `data.yaml`, `data.yml`, or `dataset.yaml`.
+### COCO JSON
 
-To evaluate another YOLO split in Python, load the dataset first: `odii.evaluate(det, odii.load_dataset("data.yaml", split="test"))`. The command line takes `--split test`.
+Pass a `.json` file with `images`, `annotations`, and `categories`. ODII looks for the image files in the folder given by `--images` (`images_dir` in Python), or in the folder of the JSON file if you don't give one. If a file is missing, the run stops and names the first one.
 
-Each image must decode at the width and height the dataset states. A mismatch stops the run, because the boxes would not line up with the pixels.
+### YOLO
+
+Pass a `data.yaml` file with `names` and a `val` entry, or a folder that holds exactly one of `data.yaml`, `data.yml`, or `dataset.yaml`. The `val` entry can be a folder or a `.txt` file that lists image paths.
+
+ODII reads labels from the matching `labels` folder, so `images/val/a.jpg` uses `labels/val/a.txt`. Each line is `class cx cy w h`, with values as fractions of the image size. ODII turns polygon lines into boxes, and treats an image without a label file as having no objects.
+
+To evaluate another split, pass `--split test`. In Python, load the dataset first: `odii.evaluate(det, odii.load_dataset("data.yaml", split="test"))`.
+
+### Image sizes
+
+Each image must have the width and height that the dataset states. If they differ, the run stops, because the boxes wouldn't line up with the pixels.
 
 ## Read the report
 
-The headline table has these rows:
+The first table shows overall accuracy:
 
-- **AP.** The mean average precision over classes and over IoU thresholds from 0.50 to 0.95. This is the COCO definition.
-- **AP50 and AP75.** The same average at IoU 0.50 and at IoU 0.75. AP50 forgives loose boxes, and AP75 does not.
-- **APs, APm, APl.** AP for small, medium, and large objects, by area. The COCO cut-offs are 32 by 32 and 96 by 96 pixels, by box area.
-- **AR100.** Average recall with at most 100 detections per image.
+| Metric | Meaning |
+| :--- | :--- |
+| AP | Average precision over all classes and IoU thresholds from 0.50 to 0.95 (the COCO definition of mAP) |
+| AP50, AP75 | The same average at one IoU threshold. AP50 accepts loose boxes, and AP75 needs close ones |
+| APs, APm, APl | AP for small, medium, and large objects. The limits are box areas of 32 × 32 and 96 × 96 pixels |
+| AR100 | Average recall with at most 100 detections per image |
 
-The markdown shows these as numbers from 0 to 100. `report.map` and `report.map50` are fractions from 0 to 1.
+The report prints these numbers from 0 to 100. In Python, `report.map` and `report.map50` are fractions from 0 to 1.
 
-**Operating point.** AP ranks every detection, so it does not show what happens at the threshold you deploy with. The operating point table gives precision, recall, and F1 at `--operating-conf` (default 0.5), with the TP, FP, and FN counts. A precision of `n/a` means no detection reached the operating confidence. In the worst-classes table, it means that class had none.
+AP covers every confidence threshold, so it doesn't show what happens at the one you deploy with. The operating point table does: it gives precision, recall, and F1 at `--operating-conf` (default 0.5), with the counts of true positives, false positives, and false negatives. Precision is `n/a` when no detection reaches that confidence.
 
-**Error table.** This splits the misses and false positives into types, using TIDE. Each row gives the AP50 points you would gain by fixing that type alone, and how many there are. A high count for poor box position means the boxes are off, not the classes. A high count for missed objects points at recall.
+The error table uses TIDE to sort wrong and missed boxes by type. Each row shows how many there are, and how many AP50 points you'd gain by fixing that type alone. For example, many errors under "Poor box position" mean that the detector finds the right objects but draws the boxes in the wrong place.
 
-**Worst 10 classes.** The classes with the lowest AP. Classes with no ground truth are left out.
+The last table lists the 10 classes with the lowest AP, leaving out classes that have no labeled objects.
 
-**Disagreement.** Shown only when every image with detections has a disagreement value for each box. See [Check TTA, tiling, and ensembles](#check-tta-tiling-and-ensembles).
+If a dataset class has no matching detector class, it counts as zero AP and the report names it. ODII drops detections of classes that the dataset doesn't have, and the report counts them. For TTA, tiling, and ensembles, the report can also include a [disagreement section](#check-tta-tiling-and-ensembles).
 
-**Missing classes and dropped detections.** A dataset class with no matching detector class counts as zero AP, and the report lists it. Detections of a class the dataset does not have are dropped, and the report counts them.
+## Evaluation thresholds
 
-## Why the defaults differ from normal use
+`odii predict` uses a confidence of 0.5 and an NMS IoU of 0.45. Evaluation defaults to 0.001 and 0.65.
 
-`odii predict` uses a confidence of 0.5 and an NMS IoU of 0.45. Evaluation uses a confidence of 0.001 and an NMS IoU of 0.65 by default, and that is deliberate.
+AP is computed from the whole precision and recall curve, including detections with low scores. Raising the confidence threshold cuts off the end of the curve and can only lower AP. The higher NMS threshold keeps more overlapping boxes, so NMS removes fewer correct boxes that sit close together.
 
-AP needs the whole precision and recall curve. A low confidence threshold keeps the low-score detections that sit at the end of that curve. A threshold of 0.5 can only lower AP compared with 0.001. The 0.65 NMS threshold keeps more overlapping boxes, so NMS does not remove a correct box just because it overlaps a neighbour.
-
-For the precision and recall you would see in use, set `--operating-conf` to your threshold. The rest of the report still uses the low threshold for AP.
+To see precision and recall as you'd get them in use, leave `--conf` alone and set `--operating-conf` to your own threshold.
 
 ## Class names
 
-Detector classes are matched to dataset classes by name, never by index. The evaluator tries these in order:
+ODII matches detector classes to dataset classes by name, never by index. It tries these in order:
 
 1. `class_map`, if you give one.
 2. Exact names.
-3. Names that ignore case, spaces, `_`, and `-`.
-4. Old VOC and COCO spellings, such as airplane and aeroplane, couch and sofa, motorbike and motorcycle, and tv and tvmonitor.
+3. Names that match when you ignore case, spaces, `_`, and `-`.
+4. Old VOC and COCO spellings: airplane and aeroplane, couch and sofa, motorbike and motorcycle, and tv and tvmonitor.
 
-If one detector name matches more than one dataset class, the run stops. If no detector name matches any dataset class, the run stops too.
+The run stops if no detector name matches a dataset class, or if one name matches several.
 
-When names do not match, pass `class_map` from detector names to dataset names:
+When names don't match, pass a `class_map` from detector names to dataset names:
 
 ```python
 report = odii.evaluate(
@@ -93,15 +101,13 @@ report = odii.evaluate(
 )
 ```
 
-A `class_map` key must be a detector class, and its value must be a dataset class.
-
 ## Compare two models
 
-Save the predictions of the first model, then score the second model against them. Both runs must use the same dataset. On the command line, the saved file is checked before the model runs, so a wrong file fails at once.
+Evaluate both models on the same dataset, then compare the reports:
 
 ```python
 old = odii.evaluate(old_det, "data.yaml")
-old.save_predictions("runs/old.json")
+old.save_predictions("runs/old.json")               # optional, to compare again later
 
 new = odii.evaluate(new_det, "data.yaml")
 comparison = new.compare(old)                       # new minus old
@@ -109,24 +115,24 @@ print(comparison.to_markdown())
 comparison.assert_no_regression(max_ap_drop=0.01)   # 0.01 is 1 AP point
 ```
 
-In a separate session, load the saved file with `odii.evaluate_predictions("runs/old.json", "data.yaml")`.
+To load the saved file in another session, use `odii.evaluate_predictions("runs/old.json", "data.yaml")`.
 
-On the command line:
+On the command line, save the predictions of the first model and pass them to the second run:
 
 ```bash
 odii eval yolox-s data.yaml --weights weights/yolox_s.pth --save-predictions runs/old.json
 odii eval yolox-m data.yaml --weights weights/yolox_m.pth --baseline-predictions runs/old.json --max-ap-drop 1
 ```
 
-`--max-ap-drop` is in AP points on the same 0 to 100 scale as the report. `1` means one point. The command exits with status 1 if AP drops by more than that.
+With `--max-ap-drop 1`, the command exits with status 1 if AP drops by more than one point on the report's 0 to 100 scale.
 
-The comparison table gives each difference with a 95% interval. The interval comes from a bootstrap: the images are resampled many times, and the spread of the difference sets its width. If the interval for AP includes 0, the report says there is no clear difference.
+The comparison gives each difference with a 95% interval. To get the interval, ODII resamples the images many times and measures how much the difference varies (a bootstrap). If the interval for AP includes 0, the report says there's no clear difference.
 
-The bootstrap treats images as independent. That holds for a folder of separate photos. It does not hold for video, because frames from one clip look alike. The interval is then too narrow, so use it as a rough guide for video only.
+The bootstrap assumes that the images are independent, as in a folder of separate photos. Frames from one video look alike, which makes the interval too narrow, so treat it as a rough guide for video.
 
 ## Check TTA, tiling, and ensembles
 
-TTA, tiling, and ensembles can tell you how much their passes disagree about each box. Evaluation uses that value to ask a simple question: does a high disagreement point at the wrong boxes?
+To evaluate a wrapped detector, pass it to `odii.evaluate`. On the command line, use `--enhancer tta` or `--enhancer tiled`.
 
 ```python
 tta = odii.tta(det, flips=("h",), scales=(1.0, 1.5))
@@ -134,25 +140,24 @@ report = odii.evaluate(tta, "data.yaml")
 print(report.disagreement)
 ```
 
-The disagreement section compares two numbers, both measured on the boxes kept at the operating confidence:
+Compare the AP with that of the plain detector to see whether the wrapper helps.
 
-- **AUROC for disagreement.** The chance that a random wrong box has a higher disagreement than a random right box.
-- **AUROC for confidence.** The same chance, using `1 - score` as the ranking value.
+TTA, tiling, and ensembles can also record how much their passes disagree about each box. The disagreement section of the report shows whether high disagreement points to wrong boxes. It has two AUROC values, both for the boxes kept at the operating confidence:
 
-An AUROC of 0.5 is a coin flip, and 1.0 is perfect. Compare the two numbers. If disagreement does not beat plain confidence, use the score to pick boxes for review. TTA or tiling can still be worth it for accuracy: check the AP for that.
+- For disagreement, the chance that a random wrong box has higher disagreement than a random right box.
+- For confidence, the chance that a random wrong box has a lower score than a random right box.
 
-On the command line, `--enhancer tta` or `--enhancer tiled` evaluates the wrapped detector.
+An AUROC of 0.5 is a coin flip, and 1.0 is perfect. If disagreement doesn't beat confidence, use the score to pick boxes for review.
 
 ## Limits
 
-- **Boxes only.** There are no masks, keypoints, or segmentation metrics.
-- **Images are independent.** The interval in a comparison assumes this. It is too narrow for video.
-- **Speed.** `ms/image` times the detector call only, including the pre and postprocessing inside it. Reading images is not counted. Compare speeds only on the same machine and settings.
-- **Subsets.** `--limit` picks random images with a fixed seed, so the same limit gives the same images. Use the same limit for a saved file and for the run you compare with it.
+- Evaluation covers boxes only, without masks or keypoints.
+- `ms/image` times the detector call, including pre- and postprocessing, and leaves out reading the image. Compare speeds only on the same machine with the same settings.
+- `--limit` picks random images with a fixed seed, so the same limit always gives the same images. Use the same limit for both runs of a comparison.
 
 ## Results
 
-These runs use 500 random images from COCO val2017 and the default settings. They show what the report can tell you. They are not a benchmark, and your images can behave differently.
+We ran these tests on 500 random images from COCO val2017 with the default settings. Your images can behave differently.
 
 | Detector | AP | Small objects | Large objects | AP change from YOLOX-s (95% interval) |
 | :--- | ---: | ---: | ---: | :--- |
@@ -161,15 +166,22 @@ These runs use 500 random images from COCO val2017 and the default settings. The
 | YOLOX-s, 416-pixel tiles, `drop_cut_boxes=False` | 39.0 | 30.6 | 51.3 | |
 | YOLOX-s, TTA with a mirrored pass | 43.6 | 24.9 | 62.6 | +1.1 (+0.6 to +1.8) |
 
-- **Tiling** found more small objects and lost accuracy on large ones. COCO images are about 640 pixels wide, so expect a different balance on large images.
-- **RF-DETR and D-FINE** gained from both. RF-DETR nano went from 50.3 to 53.2 with tiles and 51.4 with TTA. D-FINE nano went from 45.1 to 47.0 and 46.0. All four gains are clear of zero.
-- **Ensembles** don't always beat their best member. RF-DETR nano with D-FINE small scored 53.8, against 50.5. YOLOX-s with YOLOv9-s scored 48.4, the same as YOLOv9-s alone.
-- **Dropping cut boxes** (the default) added 4.1 AP to tiling, with an interval of +3.3 to +4.6.
-- **Disagreement** was a weaker sign of a wrong box than the plain score:
+Tiling YOLOX-s improved accuracy on small objects and lowered it on large ones. COCO images are about 640 pixels wide, so expect a different balance on large images. Dropping cut boxes, which is the default, added 4.1 AP to tiling (+3.3 to +4.6).
+
+RF-DETR and D-FINE gained from both wrappers, and all four intervals are above zero:
+
+| Detector | AP | With tiles | With TTA |
+| :--- | ---: | ---: | ---: |
+| RF-DETR nano | 50.3 | 53.2 | 51.4 |
+| D-FINE nano | 45.1 | 47.0 | 46.0 |
+
+An ensemble doesn't always beat its best member. RF-DETR nano with D-FINE small scored 53.8, against 50.5 for D-FINE small alone. YOLOX-s with YOLOv9-s scored 48.4, the same as YOLOv9-s alone.
+
+Disagreement was a weaker sign of a wrong box than the score:
 
 | Detector | AUROC, disagreement | AUROC, confidence |
 | :--- | ---: | ---: |
-| TTA with a mirrored pass | 0.60 | 0.81 |
-| 416-pixel tiles | 0.63 | 0.77 |
+| YOLOX-s, TTA with a mirrored pass | 0.60 | 0.81 |
+| YOLOX-s, 416-pixel tiles | 0.63 | 0.77 |
 
-The merged score already drops when TTA or ensemble passes miss a box, so disagreement repeats much of the same information.
+When some TTA or ensemble passes miss a box, its merged score already drops, so disagreement repeats much of the same information.

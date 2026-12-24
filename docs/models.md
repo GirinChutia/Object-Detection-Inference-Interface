@@ -1,6 +1,6 @@
 # Built-in models
 
-Load a built-in model with `odii.load(name, weights=...)`. Get the COCO checkpoints from the links in this table. ODII only downloads weights when you pass a Hugging Face ID, which works for RF-DETR and D-FINE.
+Load a built-in model with `odii.load(name, weights=...)`. ODII downloads weights only when you pass a Hugging Face ID, which works for RF-DETR and D-FINE. For the other models, get the COCO checkpoint from the link in this table.
 
 | Name | Weights | Input | Boxes | NMS | Checkpoints | Weights license |
 | :--- | :--- | ---: | :--- | :--- | :--- | :--- |
@@ -10,15 +10,15 @@ Load a built-in model with `odii.load(name, weights=...)`. Get the COCO checkpoi
 | `yolov3` | `.weights` | 416 | float | per class | [yolov3.weights](https://pjreddie.com/media/files/yolov3.weights) | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 | `yolov4` | `.weights` | 608 (cfg) | float | per class | [Darknet](https://github.com/AlexeyAB/darknet#pre-trained-models) | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
 | `yolov7` | `.pt` | 640 | float | per class | [v7.pt](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
-| `yolov9` `-t` `-s` `-m` `-c` | `.pt` | 640 | float | per class | [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
+| `yolov9-t` `-s` `-m` `-c` | `.pt` | 640 | float | per class | [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
 
-ODII returns `float32` boxes. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work. YOLOv3 pads the image with grey and YOLOv4 stretches it, as Darknet does.
+ODII returns `float32` boxes. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work. YOLOv3 pads the image with gray and YOLOv4 stretches it, as Darknet does.
 
-All seven model families are tested on CPU and Apple silicon (MPS), where results can differ by about 1 pixel and 0.001 in score. CUDA is untested.
+We've tested all seven model families on the CPU and on Apple silicon (MPS). Results on the two can differ by about 1 pixel and 0.001 in score. We haven't tested CUDA.
 
 ## RF-DETR and D-FINE
 
-These need the `detr` extra, which uses Hugging Face `transformers` and PyTorch 2.6 or newer. From a clone, run `pip install -e ".[detr]"`.
+RF-DETR and D-FINE need the `detr` extra, which installs Hugging Face `transformers` and PyTorch 2.6 or later. From a clone, run `pip install -e ".[detr]"`.
 
 ```python
 det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")          # downloads once, then uses the cache
@@ -26,7 +26,7 @@ det = odii.load("dfine-n", weights="ustc-community/dfine-nano-coco")
 det = odii.load("dfine-n", weights="dfine_n_coco.pth")                 # the authors' own file
 ```
 
-On 500 random COCO val2017 images, with the settings `odii eval` uses:
+We measured accuracy on 500 random COCO val2017 images, with the default settings of `odii eval`:
 
 | Model | AP | Small objects | Large objects |
 | :--- | ---: | ---: | ---: |
@@ -41,15 +41,17 @@ On 500 random COCO val2017 images, with the settings `odii eval` uses:
 | `rfdetr-n` | 50.3 | 27.7 | 78.3 |
 | `rfdetr-s` | 55.3 | 34.0 | 78.8 |
 
-YOLOv3 and YOLOv4 are left out. Their Darknet weights score far above the published figures here (52.3 for YOLOv4), which suggests they were trained on some of these images.
+The table leaves out YOLOv3 and YOLOv4. Their Darknet weights score far above the published figures here (52.3 for YOLOv4), which suggests that their training data included some of these images.
 
 The other sizes load and find sensible boxes, but we haven't measured their accuracy. In rough timings on an Apple M5, the nano and small models took 1.4 to 2 times as long as `yolox-s` on MPS. Run `odii bench` on your own machine before you choose.
 
-- **No NMS.** `iou` has no effect on the model itself. Tiling, TTA, and ensembles still use it to merge boxes.
-- **Input size.** Pass `size=`, for example `odii.load("rfdetr-n", weights=..., size=512)`. A size the model can't take is rounded up to the next one it can, with a warning: a multiple of 32 for most models.
-- **RF-DETR `.pth` files** can come from custom training, including at another resolution. ODII reads the class names from the file. If a file has 90 classes and no names, ODII can't tell it from the COCO model and uses COCO names, so pass `class_names=`.
-- **D-FINE `.pth` files** don't record class names or the input size. Pass `class_names=` for a custom model, and `size=` if you didn't train at 640.
-- **Not supported:** segmentation and keypoint models, and the RF-DETR sizes that aren't under Apache-2.0 (Atto, Femto, Pico, XL, and 2XL).
+These models don't use NMS, so `iou` has no effect on the model itself. Tiling, TTA, and ensembles still use it to merge boxes.
+
+To change the input size, pass `size=`, for example `odii.load("rfdetr-n", weights=..., size=512)`. If the model can't take that size, ODII warns you and rounds up to the next one it can, which is a multiple of 32 for most models.
+
+An RF-DETR `.pth` file can come from custom training, including at another resolution, and ODII reads the class names from the file. If the file has 90 classes and no names, ODII can't tell it from the COCO model and uses the COCO names, so pass `class_names=`. D-FINE `.pth` files don't record class names or the input size. For a custom D-FINE model, pass `class_names=`, and also `size=` if you didn't train at 640.
+
+ODII doesn't support segmentation or keypoint models, or the RF-DETR sizes that aren't under Apache-2.0 (Atto, Femto, Pico, XL, and 2XL).
 
 > [!NOTE]
 > The D-FINE authors warn that files trained on Objects365 (with `obj365` or `obj2coco` in the name) may be subject to that dataset's terms. The IDs that `odii models` lists are the COCO-only versions.
@@ -60,16 +62,15 @@ The other sizes load and find sensible boxes, but we haven't measured their accu
 
 | Output shape | Meaning | Tested with |
 | :--- | :--- | :--- |
-| `(batch, boxes, 5 + classes)` | Centre boxes, objectness, and class scores | YOLOv5 |
-| `(batch, 4 + classes, boxes)` | Centre boxes and class scores | YOLOv8, YOLO11, YOLO26 |
+| `(batch, boxes, 5 + classes)` | Center boxes, objectness, and class scores | YOLOv5 |
+| `(batch, 4 + classes, boxes)` | Center boxes and class scores | YOLOv8, YOLO11, YOLO26 |
 | `(batch, boxes, 6)` | Corner boxes, score, and class, already de-duplicated | YOLOv10 |
 
-The model must take one RGB image, scaled to 0 to 1 and letterboxed to a square. That is how Ultralytics exports expect it. Segmentation, pose, and classification models are refused. So are non-square inputs.
+The model must take a square RGB image, letterboxed and scaled to the range 0 to 1, as Ultralytics exports do. ODII refuses non-square inputs, and segmentation, pose, and classification models.
 
-- **Class names** come from the file's metadata. If it has none, they're numbered, so pass `class_names=`.
-- **Input size** comes from the file. For a file with a variable size, pass `size=`.
-- **No NMS.** `iou` has no effect on the third layout.
-- **Licence.** `det.weights_license` holds what the file declares, or `None`.
+ODII reads the class names and input size from the file. If the file doesn't name its classes, pass `class_names=`. If its input size is variable, you can set one with `size=`. The third layout doesn't need NMS, so `iou` has no effect on it.
+
+`det.weights_license` is the license that the file declares, or `None`.
 
 On the command line, `odii predict best.onnx photo.jpg` works without `--weights`.
 
@@ -78,15 +79,15 @@ On the command line, `odii predict best.onnx photo.jpg` works without `--weights
 For YOLOv7 and YOLOv9, pass `class_names=` as a list or a `.names` file. ODII checks its length against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, and YOLOX accepts `exp="my_exp.py"`. If a non-COCO model has no names, ODII warns you and uses `class_0`, `class_1`, and so on.
 
 > [!WARNING]
-> ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to run code unless you pass `trust=True` (or `--trust` on the command line). Only do that for files whose source you trust. Use a recent PyTorch too, because safe mode itself has had security fixes.
+> ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to run code unless you pass `trust=True` (or `--trust` on the command line). Do that only for files from a source you trust. Keep PyTorch up to date, because safe mode has had security fixes.
 
 ## Changes from 0.1.x
 
-- **YOLOv6 is gone.** Its code is GPL-3.0.
-- **YOLOv7 reads different files.** Use `v7.pt` from MultimediaTechLab/YOLO. A `yolov7.pt` from WongKinYiu/yolov7 no longer loads; export it to ONNX there and load the `.onnx` file.
-- **YOLOv3 reads `.weights` only,** not `.pth`.
-- **Detections differ a little** for YOLOv3 and YOLOv7. YOLOv3 gives one class per box.
-- **Export ONNX bundles again** if you made them for YOLOv3, YOLOv4, YOLOv6, or YOLOv7.
+- ODII no longer includes YOLOv6, because its code is GPL-3.0.
+- YOLOv7 needs `v7.pt` from MultimediaTechLab/YOLO. To use a `yolov7.pt` from WongKinYiu/yolov7, export it to ONNX in that repository and load the `.onnx` file.
+- YOLOv3 loads `.weights` files only.
+- YOLOv3 and YOLOv7 detections differ a little, and YOLOv3 gives one class per box.
+- If you exported bundles for YOLOv3, YOLOv4, or YOLOv7, export them again. YOLOv6 bundles no longer work.
 
 ## Swap a step
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/hero.svg" alt="ODII: Object Detection Inference Interface. Six drawings with labelled detection boxes: apples on a branch, parcels on a conveyor, fish, cells under a microscope, metal parts, and a car." width="100%">
+  <img src="assets/hero.svg" alt="ODII: Object Detection Inference Interface. Six drawings with labeled detection boxes: apples on a branch, parcels on a conveyor, fish, cells under a microscope, metal parts, and a car." width="100%">
 </p>
 
 <h3 align="center">Run, track, test, and deploy any object detector from one Python object.</h3>
@@ -84,7 +84,7 @@ Replace `detr` with another extra, or combine them, as in `odii[detr,export]`:
 
 ## Find small objects
 
-A detector shrinks a large photo before it looks, and small objects disappear. Tiling runs the detector on overlapping pieces at closer to full size, then merges the results.
+A detector shrinks a large photo to its input size, and small objects disappear. Tiling runs the detector on overlapping pieces at closer to full size, then merges the results.
 
 ```python
 dets = odii.tiled(det, tile_size=416)(image)
@@ -117,13 +117,13 @@ The model has no elk label, so it calls an elk a cow in one frame and a horse in
 odii.track(det, "sleigh.mp4", class_groups=[["horse", "cow", "sheep", "dog", "bear", "elephant"]])
 ```
 
-If the camera moves, add `tracker="botsort"`. Trackers go by position, not appearance, so numbers can swap when objects cross.
+If the camera moves, add `tracker="botsort"`. Trackers compare positions and ignore appearance, so numbers can swap when objects cross.
 
 [Tracking guide](docs/features.md#tracking) &nbsp;&middot;&nbsp; [Beginner's notebook](examples/08_object_tracking.ipynb)
 
 ## Know whether a change helped
 
-Score two detectors on your labelled images. ODII puts a 95% interval on the difference, so you can tell a real gain from noise.
+Score two detectors on your labeled images. ODII puts a 95% interval on the difference, so you can tell a real gain from noise.
 
 ```python
 old = odii.evaluate(det, "data.yaml")
@@ -141,7 +141,7 @@ Without labels, `odii.diff` shows where two models disagree, and `odii.shadow` t
 
 ## Deploy without PyTorch
 
-Export to ONNX and start an HTTP server. ODII checks the exported model against the original, and doesn't write it if the results differ.
+Export to ONNX and start an HTTP server. ODII compares the exported model with the original and doesn't write it if the results differ.
 
 ```bash
 odii export rfdetr-s --weights Roboflow/rf-detr-small --out bundle/ --verify-image photo.jpg
@@ -153,7 +153,7 @@ Exporting needs the `export` extra. The machine that serves the model needs only
 
 ### What export changes
 
-Export writes ONNX, and works for all 20 built-in models. Accuracy stays the same: FP32 exports on the CPU matched PyTorch to within 0.01 AP for every model. Speed doesn't always improve.
+Export writes ONNX and works for all 20 built-in models. On the CPU, every FP32 export matched PyTorch to within 0.01 AP. Speed depends on the model and the hardware: YOLOX-x runs almost three times as fast on the Mac GPU after export, while all six models in this table slow down on the CPU.
 
 | Model | PyTorch, Mac GPU | ONNX on the same Mac | PyTorch, CPU | ONNX, CPU |
 | :--- | ---: | ---: | ---: | ---: |
@@ -164,9 +164,9 @@ Export writes ONNX, and works for all 20 built-in models. Accuracy stays the sam
 | RF-DETR small | 36 ms | 260 ms † | 84 ms | 275 ms |
 | D-FINE small | 32 ms | 157 ms † | 108 ms | 150 ms |
 
-<sub>FP32, time per image on an Apple M5, lower is better. "ONNX on the same Mac" uses CoreML. † Measured on the CPU; this model now runs on CoreML, faster than shown. CUDA isn't measured.</sub>
+<sub>FP32, time per image on an Apple M5, lower is better. "ONNX on the same Mac" uses CoreML. † Measured on the CPU; this model now runs on CoreML, faster than shown. We haven't measured CUDA.</sub>
 
-Half precision (`--half`) makes files half the size and stays within 0.21 AP, but it isn't faster here, and it's much slower with CoreML for some models. It isn't available for D-FINE or RF-DETR large. The [full results](docs/deployment.md#exported-models-compared-with-pytorch) cover all 20 models.
+Half precision (`--half`) halves the file size and stays within 0.21 AP. It isn't faster on this Mac, and some models run much slower with it on CoreML. D-FINE and RF-DETR large don't support it. The [full results](docs/deployment.md#exported-models-compared-with-pytorch) cover all 20 models.
 
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
@@ -222,15 +222,15 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 
 `my_model` can be any PyTorch module, or an ONNX file through `OnnxStage("model.onnx")`. The [custom models guide](docs/custom-models.md) shows how to write `MyPostprocessor`.
 
-## Model licences
+## Model licenses
 
-A model file has its own licence, separate from ODII's. Loading it through ODII doesn't change the terms.
+A model file has its own license, separate from ODII's, and loading the file through ODII doesn't change the terms.
 
-- For the built-in models, refer to each project's repository, linked in the [models table](#built-in-models), for the licence of its weights.
-- The `v7.pt` and YOLOv9 files download from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), whose code is MIT. They largely repeat the weights of the WongKinYiu releases, so check the licence there.
-- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) say they're AGPL-3.0 inside the `.onnx` file, even where the download page names another licence. ODII warns you when it loads a file that declares GPL or AGPL.
+- For a built-in model, check the project's repository, linked in the [models table](#built-in-models).
+- The `v7.pt` and YOLOv9 files download from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), whose code is MIT. Most of the weights match the WongKinYiu releases, so check the license there.
+- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) say they're AGPL-3.0 inside the `.onnx` file, even where the download page names another license. ODII warns you when it loads a file that declares GPL or AGPL.
 - You can use GPL and AGPL models with ODII, but their terms then apply to what you build.
-- Training data can have its own limits too. Some public datasets allow only non-commercial use.
+- Training data can have limits too: some public datasets allow only non-commercial use.
 
 Check the terms for your own case. This isn't legal advice.
 
@@ -259,7 +259,7 @@ The [test notes](tests/README.md) explain the parity baselines.
 
 ## License
 
-ODII is licensed under [Apache-2.0](LICENSE). Versions published before this change remain under GPL-3.0. ODII includes code from other projects, each with its license file alongside.
+ODII is licensed under [Apache-2.0](LICENSE). Earlier versions, published under GPL-3.0, keep that license. ODII includes code from other projects, each with its license file alongside.
 
 <details>
 <summary>Included projects</summary>

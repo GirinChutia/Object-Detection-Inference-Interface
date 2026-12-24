@@ -25,7 +25,7 @@ dets.labels()              # list of class names
 
 dets[dets.scores > 0.8]    # boolean mask, slicing
 len(dets)
-dets.to_dict()             # JSON-serialisable
+dets.to_dict()             # JSON-serializable
 dets.plot(image)           # copy of BGR image
 ```
 
@@ -94,7 +94,7 @@ ODII runs the original and each flip at every scale, so `flips=("h",)` with `sca
 
 With the default merge, a box that only some passes find gets a lower score, so TTA can remove doubtful boxes as well as add missed ones. On those photos, the number of objects changed by two at most. Try it on your own images before you pay for the extra time.
 
-`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. In [our tests on COCO](evaluation.md#results), a low score was a better sign of a wrong box than high disagreement, so check both on your own images. To pull out boxes for a person to check:
+`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. In [our tests on COCO](evaluation.md#results), a low score was a better sign of a wrong box than high disagreement, so compare the two on your own images. To pick out boxes for a person to check:
 
 ```python
 dets = tta(image, conf=0.25)
@@ -122,7 +122,7 @@ To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from
 
 Tracking gives each object an ID and keeps it from frame to frame. For a step-by-step introduction with pictures, see [notebook 08](../examples/08_object_tracking.ipynb).
 
-Tracking works on any class the detector finds, such as vehicles, animals, or the classes of [your own model](custom-models.md). Nothing in it is specific to people.
+Tracking works on any class the detector finds, such as vehicles, animals, or the classes of [your own model](custom-models.md).
 
 ```python
 for frame in odii.track(det, "clip.mp4"):
@@ -131,11 +131,11 @@ for frame in odii.track(det, "clip.mp4"):
         print(frame.index, track_id, label, box)
 ```
 
-`odii.track` takes the same sources as `stream` and yields the same results, with `detections.track_ids` set. Only boxes that belong to a track are returned. `latency_ms` is detector time and doesn't include tracking.
+`odii.track` takes the same sources as `stream` and gives the same results, with `detections.track_ids` set. It returns only boxes that belong to a track. `latency_ms` is detector time and doesn't include tracking.
 
-For a live camera or stream, set `drop_frames=True` so that tracking stays current: `odii.track(det, 0, drop_frames=True)`. It's off by default. Don't use it with files. A file is read much faster than it plays, so almost every frame would be skipped.
+For a live camera or stream, set `drop_frames=True` so that tracking stays current: `odii.track(det, 0, drop_frames=True)`. Leave it off for files. ODII reads a file much faster than it plays, so it would skip almost every frame.
 
-It works with every built-in model, custom `Pipeline`s, ONNX bundles, `odii.tiled`, `odii.tta` and `odii.ensemble`.
+Tracking works with every built-in model, custom pipelines, ONNX bundles, `odii.tiled`, `odii.tta`, and `odii.ensemble`.
 
 ### Choose a tracker
 
@@ -150,7 +150,7 @@ It works with every built-in model, custom `Pipeline`s, ONNX bundles, `odii.tile
 | Setting | Default | What it does |
 | :--- | :--- | :--- |
 | `conf` | 0.4, or 0.5 for D-FINE | Lowest score of a strong box. A new object needs `conf + 0.1` to get an ID |
-| `lost_seconds` | 1 | An object unseen for longer than this is forgotten |
+| `lost_seconds` | 1 | How long to remember an object that's out of sight |
 | `class_groups` | `None` | Classes that may share an ID, such as `[["car", "truck", "bus"], ["horse", "cow"]]`, or `"all"`. With `None`, each class matches only itself |
 
 `odii.track` runs the detector at a confidence of 0.1, because weak boxes help keep an object's ID. This replaces the detector's own threshold, including per-class thresholds. An ensemble gets the 0.5 default only if all its members are D-FINE.
@@ -174,7 +174,7 @@ while True:
 cap.release()
 ```
 
-For a live camera, pass `timestamp=time.monotonic()`. Only `botsort` needs `image`. Give a timestamp on every call or on none. Without one, frames are assumed to be `1 / fps` apart (30 per second unless you set `fps`). Call `tracker.reset()` before a new video. `Tracker` uses `conf=0.4` for every model, so pass `conf=0.5` for D-FINE.
+For a live camera, pass `timestamp=time.monotonic()`. Only `botsort` needs `image`. Give a timestamp on every call or on none. Without timestamps, the tracker assumes 30 frames per second unless you set `fps`. Call `tracker.reset()` before a new video. `Tracker` uses `conf=0.4` for every model, so pass `conf=0.5` for D-FINE.
 
 ### Command line
 
@@ -182,7 +182,11 @@ For a live camera, pass `timestamp=time.monotonic()`. Only `botsort` needs `imag
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4 --json tracks.jsonl
 ```
 
-`--class-group car,truck,bus` lets those classes share an ID. Repeat it for each group, or pass `--class-group all`. The source can also be a folder, a URL, or a camera index such as `0`. `--save` writes an annotated video, and `--json` writes one line per frame. Cameras and `rtsp://` sources skip to the newest frame, so tracking stays live. For a live HTTP stream, add `--drop-frames` to do the same. The saved video then keeps real-time speed. `--drop-frames` isn't accepted for local files, and dropping frames can't be combined with `--batch-size` above 1. Run `odii track --help` to see every option.
+`--class-group car,truck,bus` lets those classes share an ID. Repeat it for each group, or pass `--class-group all`. `--save` writes an annotated video, and `--json` writes one line per frame.
+
+The source can also be a folder, a URL, or a camera index such as `0`. For cameras and `rtsp://` sources, ODII skips to the newest frame so that tracking stays live, and the saved video keeps real-time speed. For a live HTTP stream, add `--drop-frames` to get the same behavior. ODII rejects `--drop-frames` for local files, and you can't drop frames with a `--batch-size` above 1.
+
+Run `odii track --help` to see every option.
 
 ### Where the IDs show up
 
@@ -200,18 +204,20 @@ YOLO label files have no field for IDs, so `export_yolo_dir` leaves them out.
 ### What to expect
 
 - A new object appears from its second sighting in a row. Objects in the first frame appear at once.
-- By default, objects of different classes are never matched. If the detector changes an object's class, its ID changes too. To prevent that, put the classes it confuses in one group with `class_groups`, in `odii.track` or `odii.Tracker`. The label still shows what the detector said in that frame. Grouping has a cost: an ID can jump between two grouped objects that overlap. `"all"` lets every class match, so an ID can move between unrelated objects. ID numbers are shared by all classes.
-- In the first 150 frames of a mixed street video, grouping car, truck, bus, and train (plus bicycle with motorcycle, and similar animals together) cut vehicle IDs from 24 to 17 with YOLOX-s, and from 20 to 16 with RF-DETR nano.
 - An object that returns after `lost_seconds` gets a new ID.
-- Trackers compare positions, not appearance. Long occlusions and objects that look alike can swap or change IDs.
+- Trackers compare positions and ignore appearance, so IDs can swap or change when objects cross or stay hidden for long.
 - If your source is slower than one frame per second, raise `lost_seconds` above the time between frames.
-- Don't filter out weak boxes in a custom model or filter. The tracker needs them.
+- The tracker needs weak boxes, so don't remove them in a custom model or filter.
+
+By default, a track keeps to one class, so if the detector changes an object's class, the ID changes too. To prevent the change, use `class_groups` in `odii.track` or `odii.Tracker` to group the classes that your detector confuses. Each box still has the label the detector gave it in that frame.
+
+In the first 150 frames of a mixed street video, we made one group of car, truck, bus, and train, one of bicycle and motorcycle, and one of similar animals. Vehicle IDs dropped from 24 to 17 with YOLOX-s, and from 20 to 16 with RF-DETR nano. However, an ID can jump between two grouped objects that overlap, and with `"all"`, between unrelated objects.
 
 ### Measured results
 
-These results cover pedestrians only, because the test videos label only people. We haven't scored accuracy on other objects yet.
+The test videos label only people, so we haven't scored accuracy on other objects yet.
 
-We tracked pedestrians in the first 400 frames of the four MOT17 training videos with a moving camera. The boxes came with MOT17 (its SDP detections), we used `conf=0.6`, and we scored with the official TrackEval code. Higher HOTA and IDF1 are better. MOT17 isn't included with ODII.
+We tracked pedestrians in the first 400 frames of the four MOT17 training videos with a moving camera. We used the SDP boxes that come with MOT17, set `conf=0.6`, and scored with the official TrackEval code. Higher HOTA and IDF1 are better, as are fewer ID switches. ODII doesn't include MOT17.
 
 | Tracker | HOTA | IDF1 | ID switches |
 | :--- | ---: | ---: | ---: |
@@ -219,7 +225,7 @@ We tracked pedestrians in the first 400 frames of the four MOT17 training videos
 | `cbiou` | 50.6 | 61.6 | 316 |
 | `botsort` | 52.7 | 64.7 | 268 |
 
-On videos from fixed cameras, the three were close. `cbiou` scored up to about 1 point lower in our test.
+On videos from fixed cameras, the three trackers were close, with `cbiou` up to about 1 point lower.
 
 On an Apple M5, `bytetrack` and `cbiou` took about 1 ms or less per frame. `botsort` took about 2 to 6 ms, because it estimates camera motion. We haven't measured tracking on CUDA or Linux.
 

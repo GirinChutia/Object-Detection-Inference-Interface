@@ -1,9 +1,10 @@
 # Plug in your own model
 
-Every detector in ODII is a `Pipeline` of three stages: **preprocess → model → postprocess**.
-Built-in models are ready-made pipelines; your own PyTorch model can use the same machinery.
-All code blocks below run as-is (they are executed by `tests/test_docs.py`).
-They need PyTorch: `pip install -e ".[torch]"` from a clone of the repository.
+Every detector in ODII is a `Pipeline` of three stages: preprocess, model, and postprocess. You
+can put your own PyTorch model in one and reuse the built-in stages around it.
+
+Run the Python blocks in order; each one builds on the last. They need PyTorch, so from a clone of
+the repository, run `pip install -e ".[torch]"`.
 
 ## 1. Wrap an `nn.Module` and reuse built-in stages
 
@@ -47,9 +48,9 @@ assert len(dets) == 1 and dets.labels() == ["cat"]
 
 ## 2. Format tags catch mismatched stages
 
-Stages may declare a format tag; `Pipeline` checks that each stage's output tag matches the next
-stage's input tag, and swapping a stage on a loaded pipeline goes through the same check.
-Untagged stages skip the check.
+A stage can declare format tags. `Pipeline` checks that each stage's output tag matches the next
+stage's input tag, both when you build the pipeline and when you swap a stage later. It doesn't
+check stages without tags.
 
 ```python
 from odii.stages import Postprocessor
@@ -68,8 +69,9 @@ assert isinstance(det.post, YoloNMS)   # the bad swap was rolled back
 
 ## 3. Write your own postprocessor
 
-Subclass `Preprocessor`, `ModelStage` or `Postprocessor`. `PreprocessMeta` tells the
-postprocessor what preprocessing did (original size, input size, ratio, padding).
+Subclass `Postprocessor` and return `Detections`. The `meta` argument is a `PreprocessMeta` that
+records the original size, input size, resize ratio, and padding, so you can map boxes back to the
+original image. To replace the other stages, subclass `Preprocessor` or `ModelStage`.
 
 ```python
 from odii import Detections
@@ -91,7 +93,9 @@ det.post = TopOne()
 print(det(image).to_dict())
 ```
 
-## 4. Register it, so `odii.load`, `odii models` and `odii predict` work
+## 4. Register the model to load it by name
+
+After `odii.register`, your model works with `odii.load` and shows up in `odii.list_models()`.
 
 ```python
 def build_my_detector(weights=None, device="auto", class_names=None, **kwargs):
@@ -109,10 +113,11 @@ assert len(det2(image)) == 1
 assert any(m["name"] == "my-detector" for m in odii.list_models())
 ```
 
-## 5. Ship it as an add-on package
+## 5. Ship the model as an add-on package
 
-A third-party package can add models just by being installed: expose the factory through the
-`odii.models` entry-point group. ODII discovers it the first time models are listed or loaded.
+To make the name work in the `odii` command too, or to share the model, put the factory in a
+package and expose it through the `odii.models` entry-point group. ODII finds it in any
+environment where the package is installed.
 
 ```toml
 # your package's pyproject.toml
@@ -122,8 +127,7 @@ my-detector = "my_package.odii_plugin:build_my_detector"
 
 ## Notes
 
-- Boxes are `float32` and not rounded.
-- Checkpoints are loaded with `map_location="cpu"` and then moved to the device, so the same
-  weights work on CUDA, Apple Silicon (MPS) and CPU.
-- ODII loads checkpoints in PyTorch's safe mode. A file that needs to run code is refused unless you
-  pass `trust=True` (or `--trust`). Only use it for files you trust.
+- Boxes are `float32`, and ODII doesn't round them.
+- In your factory, load weights with `map_location="cpu"`. `Pipeline` then moves the model to the
+  chosen device, so one file works on CUDA, Apple silicon (MPS), and the CPU.
+- Keep `weights_only=True` in `torch.load`, so that a checkpoint can't run code when it loads.
