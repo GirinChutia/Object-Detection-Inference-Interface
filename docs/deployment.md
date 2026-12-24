@@ -18,7 +18,11 @@ Export writes ONNX, the only supported format. It works for all the built-in mod
 
 `--half` writes FP16 weights. ODII refuses it for D-FINE, and RF-DETR large fails the accuracy check.
 
-On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. RF-DETR and D-FINE bundles already default to the CPU, because CoreML can't run them. ODII also uses the CPU when CoreML can't load a model, as with YOLOv9 FP32.
+On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. ODII also uses the CPU when CoreML can't load a model.
+
+With CoreML, ODII loads a bundle with a batch size of one and runs each image in turn, so passing a list of images still works. RF-DETR and D-FINE bundles use CoreML too, except half-precision RF-DETR, which is faster on the CPU.
+
+CoreML compiles a model when ODII loads it, which takes from a few seconds to about 20 for large models, and 30 seconds or more for RF-DETR. ODII keeps the compiled RF-DETR, D-FINE, YOLOX-s and YOLOX-m models in `~/.cache/odii/coreml`, or in `coreml` under `ODII_CACHE_DIR` if you set it, so later loads of those are quick.
 
 The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a `/predict` request to get a JPEG with the boxes drawn. ONNX bundles handle up to `--max-concurrency` requests at once; PyTorch models handle one.
 
@@ -31,7 +35,7 @@ Exported models keep PyTorch's accuracy. Whether they run faster depends on the 
 
 We measured on an Apple M5 running macOS. AP change is in AP points against PyTorch, on 200 COCO images with ONNX Runtime on the CPU. Times are milliseconds per image, including pre- and postprocessing: the median of 21 runs over three photos. Other apps were running, so ignore differences under about 20%. We haven't measured CUDA or Linux.
 
-The "Mac GPU" columns use each tool's default: MPS for PyTorch, and CoreML for ONNX. An asterisk marks an ONNX time that ran on the CPU instead.
+The "Mac GPU" columns use each tool's default: MPS for PyTorch, and CoreML for ONNX. An asterisk marks an ONNX time that ran on the CPU instead. A dagger (†) marks a time measured on the CPU for a model that now runs on CoreML. It runs faster than shown, and we haven't re-timed the table yet.
 
 | Model | AP change, FP32 | AP change, half | Mac GPU: PyTorch | Mac GPU: FP32 | Mac GPU: half | CPU: PyTorch | CPU: FP32 | CPU: half |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -42,23 +46,23 @@ The "Mac GPU" columns use each tool's default: MPS for PyTorch, and CoreML for O
 | `yolov3` | 0.00 | -0.08 | 48 | 11 | 292 | 84 | 273 | 296 |
 | `yolov4` | 0.00 | -0.12 | 145 | 433 | 794 | 381 | 815 | 779 |
 | `yolov7` | 0.00 | -0.20 | 63 | 34 | 464 | 232 | 442 | 455 |
-| `yolov9-t` | 0.00 | +0.13 | 17 | 63\* | 60 | 39 | 52 | 56 |
-| `yolov9-s` | 0.00 | -0.04 | 18 | 153\* | 146 | 83 | 134 | 143 |
-| `yolov9-m` | 0.00 | +0.06 | 45 | 342\* | 352 | 173 | 329 | 345 |
-| `yolov9-c` | 0.00 | -0.02 | 53 | 438\* | 464 | 208 | 436 | 461 |
-| `rfdetr-n` | 0.00 | -0.21 | 23 | 150\* | 211\* | 60 | 148 | 218 |
-| `rfdetr-s` | +0.01 | -0.11 | 36 | 260\* | 385\* | 84 | 275 | 414 |
-| `rfdetr-m` | 0.00 | -0.13 | 45 | 346\* | 486\* | 104 | 364 | 533 |
-| `rfdetr-l` | 0.00 | n/a | 123 | 600\* | n/a | 224 | 589 | n/a |
-| `dfine-n` | 0.00 | n/a | 26 | 59\* | n/a | 73 | 57 | n/a |
-| `dfine-s` | 0.00 | n/a | 32 | 157\* | n/a | 108 | 150 | n/a |
-| `dfine-m` | 0.00 | n/a | 53 | 285\* | n/a | 213 | 295 | n/a |
-| `dfine-l` | 0.00 | n/a | 83 | 432\* | n/a | 317 | 445 | n/a |
-| `dfine-x` | 0.00 | n/a | 182 | 882\* | n/a | 567 | 897 | n/a |
+| `yolov9-t` | 0.00 | +0.13 | 17 | 63 † | 60 | 39 | 52 | 56 |
+| `yolov9-s` | 0.00 | -0.04 | 18 | 153 † | 146 | 83 | 134 | 143 |
+| `yolov9-m` | 0.00 | +0.06 | 45 | 342 † | 352 | 173 | 329 | 345 |
+| `yolov9-c` | 0.00 | -0.02 | 53 | 438 † | 464 | 208 | 436 | 461 |
+| `rfdetr-n` | 0.00 | -0.21 | 23 | 150 † | 211\* | 60 | 148 | 218 |
+| `rfdetr-s` | +0.01 | -0.11 | 36 | 260 † | 385\* | 84 | 275 | 414 |
+| `rfdetr-m` | 0.00 | -0.13 | 45 | 346 † | 486\* | 104 | 364 | 533 |
+| `rfdetr-l` | 0.00 | n/a | 123 | 600 † | n/a | 224 | 589 | n/a |
+| `dfine-n` | 0.00 | n/a | 26 | 59 † | n/a | 73 | 57 | n/a |
+| `dfine-s` | 0.00 | n/a | 32 | 157 † | n/a | 108 | 150 | n/a |
+| `dfine-m` | 0.00 | n/a | 53 | 285 † | n/a | 213 | 295 | n/a |
+| `dfine-l` | 0.00 | n/a | 83 | 432 † | n/a | 317 | 445 | n/a |
+| `dfine-x` | 0.00 | n/a | 182 | 882 † | n/a | 567 | 897 | n/a |
 
-- FP32 on the CPU matches PyTorch to within 0.01 AP. With CoreML, the YOLO models stay within 0.08 AP.
+- FP32 on the CPU matches PyTorch to within 0.01 AP. With CoreML, FP32 stays within 0.2 AP.
 - Half precision halves the file size and stays within 0.21 AP. It isn't faster on this machine.
-- Don't use half bundles with CoreML for YOLOv3, YOLOv7, or YOLOX. They run many times slower than FP32 bundles. YOLOv4 half is nearly twice as slow.
+- Don't use half bundles with CoreML. YOLOv3, YOLOv7, YOLOv9 and YOLOX half bundles run many times slower than FP32 bundles, and YOLOv4 half is nearly twice as slow.
 - CoreML once failed partway through an accuracy run with YOLOv4, and ODII switched to the CPU.
 
 ## Compare and benchmark models

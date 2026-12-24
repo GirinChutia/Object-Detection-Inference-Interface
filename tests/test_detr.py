@@ -7,8 +7,10 @@ import warnings
 from importlib.resources import files
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
+from PIL import Image
 
 import odii
 from odii.models import detr
@@ -62,6 +64,49 @@ def test_preprocessor_converts_bgr_to_rgb_and_scales_to_unit_range():
         x, _ = DetrPreprocessor(32, resize=resize)(blue)
         assert x[0, 2].min() == pytest.approx(1.0)
         assert np.abs(x[0, :2]).max() == 0.0
+
+
+def _slicing_fill(pre, image):
+    """The _fill before cvtColor: slice to RGB, copy the frame, then resize and scale."""
+    in_h, in_w = pre.size
+    rgb = image[:, :, ::-1]
+    if pre.resize == "pil":
+        resized = Image.fromarray(np.ascontiguousarray(rgb)).resize(
+            (in_w, in_h), Image.Resampling.BILINEAR)
+        out = np.asarray(resized, dtype=np.float32) / 255.0
+    else:
+        out = cv2.resize(np.ascontiguousarray(rgb, dtype=np.float32), (in_w, in_h),
+                         interpolation=cv2.INTER_LINEAR) / 255.0
+    if pre.normalize:
+        out = (out - detr._MEAN) / detr._STD
+    return out.transpose(2, 0, 1)
+
+
+def test_bgr_to_rgb_fill_matches_slicing_reference():
+    rng = np.random.default_rng(3)
+    frame = rng.integers(0, 256, (61, 83, 3), dtype=np.uint8)
+    readonly = frame.copy()
+    readonly.flags.writeable = False
+    strided = rng.integers(0, 256, (122, 166, 3), dtype=np.uint8)[::2, 1::2]
+    assert not strided.flags.c_contiguous
+    for resize in ("linear", "pil"):
+        for normalize in (False, True):
+            pre = DetrPreprocessor(40, resize=resize, normalize=normalize)
+            for img in (frame, readonly, strided):
+                batch, _ = pre.pre_batch([img])
+                np.testing.assert_array_equal(batch[0], _slicing_fill(pre, img))
+
+
+def test_bgr_to_rgb_fill_keeps_slicing_for_other_inputs():
+    rng = np.random.default_rng(4)
+    deep = rng.integers(0, 65536, (30, 20, 3), dtype=np.uint16)
+    pre = DetrPreprocessor(16, resize="linear")
+    batch, _ = pre.pre_batch([deep])
+    np.testing.assert_array_equal(batch[0], _slicing_fill(pre, deep))
+    four = np.zeros((30, 20, 4), np.uint8)
+    for resize in ("linear", "pil"):
+        with pytest.raises(ValueError):
+            DetrPreprocessor(16, resize=resize)(four)
 
 
 def test_preprocessor_imagenet_normalization():

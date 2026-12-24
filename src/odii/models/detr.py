@@ -45,6 +45,15 @@ _COCO_SPELLINGS = {"motorcycle": "motorbike", "airplane": "aeroplane", "couch": 
                    "tv": "tvmonitor"}
 
 
+def _bgr_to_rgb(image: np.ndarray) -> np.ndarray:
+    """RGB copy of `image`. cvtColor does it in one pass; other inputs keep the slicing path,
+    which fails (or differs) where cvtColor would not."""
+    if (isinstance(image, np.ndarray) and image.dtype == np.uint8 and image.ndim == 3
+            and image.shape[2] == 3 and image.size):
+        return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    return np.ascontiguousarray(image[:, :, ::-1])
+
+
 class DetrPreprocessor(Preprocessor):
     """Stretch the image to `size` (h, w), without padding, and return RGB NCHW float32.
 
@@ -86,13 +95,12 @@ class DetrPreprocessor(Preprocessor):
     def _fill(self, image: np.ndarray, dst: np.ndarray) -> PreprocessMeta:
         h, w = image.shape[:2]
         in_h, in_w = self.size
-        rgb = image[:, :, ::-1]
+        rgb = _bgr_to_rgb(image)
         if self.resize == "pil":
-            resized = Image.fromarray(np.ascontiguousarray(rgb)).resize(
-                (in_w, in_h), Image.Resampling.BILINEAR)
+            resized = Image.fromarray(rgb).resize((in_w, in_h), Image.Resampling.BILINEAR)
             out = np.asarray(resized, dtype=np.float32) / 255.0
         else:
-            out = cv2.resize(np.ascontiguousarray(rgb, dtype=np.float32), (in_w, in_h),
+            out = cv2.resize(rgb.astype(np.float32), (in_w, in_h),
                              interpolation=cv2.INTER_LINEAR) / 255.0
         if self.normalize:
             out = (out - _MEAN) / _STD

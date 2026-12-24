@@ -17,10 +17,16 @@ from ..post.yolo_nms import YoloNMS
 from ..pre.hooks import CLAHE, ComposePre, ROICrop, Windowing
 from ..pre.letterbox import Letterbox
 from ..pre.quality import InputQualityGate
-from .onnx import OnnxStage
+from .onnx import OnnxStage, coreml_available
 
 SCHEMA_VERSION = 1
 MANIFEST_NAME = "odii.json"
+#: YOLOX files below this size run faster as a CoreML MLProgram; larger ones run faster as a
+#: NeuralNetwork
+_COREML_YOLOX_MLPROGRAM_MAX_BYTES = 150_000_000
+#: full-precision RF-DETR files are larger than this; half-precision ones are smaller and run
+#: faster on the CPU than on CoreML
+_RFDETR_FP32_MIN_BYTES = 80_000_000
 
 
 def _serialize_size(size: int | tuple[int, int]) -> int | list[int]:
@@ -305,12 +311,40 @@ def write_manifest(manifest: dict[str, Any], bundle_dir: str | Path) -> Path:
     return path
 
 
+def _coreml_ready() -> bool:
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return False
+    return coreml_available(ort)
+
+
+def _coreml_format(post_type: str | None, onnx_path: Path) -> str:
+    """The CoreML model format that suits this bundle."""
+    if post_type == "DetrPostprocessor":
+        return "MLProgram"  # RF-DETR does not run well, or at all, as a NeuralNetwork
+    if (
+        post_type == "YoloxPostprocessor"
+        and onnx_path.stat().st_size < _COREML_YOLOX_MLPROGRAM_MAX_BYTES
+    ):
+        return "MLProgram"
+    return "NeuralNetwork"
+
+
+def _is_half_rfdetr(input_format: str | None, onnx_path: Path) -> bool:
+    return (
+        input_format == "detr_rgb_imagenet_nchw"
+        and onnx_path.stat().st_size < _RFDETR_FP32_MIN_BYTES
+    )
+
+
 def load_bundle(
     bundle_dir: str | Path,
     *,
     providers: Sequence[str] | None = None,
     provenance: bool = False,
     _session: Any = None,
+    _coreml_cache: bool = True,
 ) -> Pipeline:
     """Load an ODII bundle directory into a torch-free :class:`Pipeline` backed by :class:`OnnxStage`."""
     root = Path(bundle_dir)
@@ -339,14 +373,28 @@ def load_bundle(
         raise FileNotFoundError(f"ONNX model not found in bundle: {onnx_path}")
 
     model_cfg = manifest.get("model") or {}
+    post_type = (manifest.get("post") or {}).get("type")
     if providers is None:
         providers = manifest.get("default_providers")
+        if (
+            providers is not None
+            and list(providers) == ["CPUExecutionProvider"]
+            and post_type == "DetrPostprocessor"
+            and _coreml_ready()
+            and not (
+                _session is None and _is_half_rfdetr(model_cfg.get("input_format"), onnx_path)
+            )
+        ):
+            # older ODII versions wrote this CPU default because CoreML failed on these graphs
+            providers = None
     stage = OnnxStage(
         onnx_path if _session is None else None,
         providers=providers,
         input_format=model_cfg.get("input_format"),
         output_format=model_cfg.get("output_format"),
         num_classes=model_cfg.get("num_classes"),
+        coreml_format=None if _session is not None else _coreml_format(post_type, onnx_path),
+        coreml_cache=_coreml_cache,
         session=_session,
     )
 

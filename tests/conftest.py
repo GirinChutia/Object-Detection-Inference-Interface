@@ -4,6 +4,12 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _odii_cache_in_tmp(tmp_path, monkeypatch):
+    """CoreML compiled models go to a per-test temporary directory, never ~/.cache/odii."""
+    monkeypatch.setenv("ODII_CACHE_DIR", str(tmp_path / "odii-cache"))
+
+
 @pytest.fixture(scope="session")
 def weights_dir() -> Path:
     """Directory with COCO checkpoints; tests marked `weights` skip when unset."""

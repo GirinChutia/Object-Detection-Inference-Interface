@@ -285,7 +285,8 @@ def export(
         write_manifest(manifest, staging)
 
         if verify:
-            onnx_pipe = load_bundle(staging, _session=_verify_session)
+            # the staging copy is thrown away, so don't keep a compiled CoreML model of it
+            onnx_pipe = load_bundle(staging, _session=_verify_session, _coreml_cache=False)
             imgs = (
                 list(verify_images)
                 if verify_images is not None
@@ -293,8 +294,14 @@ def export(
             )
             report = diff(export_pipe, onnx_pipe, imgs)
             report.assert_no_regression()
+            del onnx_pipe  # release the model file before moving it
             if dynamic_batch and _is_detr(export_pipe):
-                _verify_batch(export_pipe, onnx_pipe, imgs)
+                # CoreML runs batches one image at a time, so check the batched graph on the CPU
+                cpu_pipe = load_bundle(
+                    staging, providers=["CPUExecutionProvider"], _session=_verify_session
+                )
+                _verify_batch(export_pipe, cpu_pipe, imgs)
+                del cpu_pipe
             if not (
                 report.total_matched
                 or report.total_only_baseline
@@ -306,7 +313,6 @@ def export(
                     UserWarning,
                     stacklevel=2,
                 )
-            del onnx_pipe  # release the model file before moving it
         _promote(staging, target_dir)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

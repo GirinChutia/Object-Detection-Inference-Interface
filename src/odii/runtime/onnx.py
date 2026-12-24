@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+import re
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from ..stages import ModelStage
+from ..weights import file_sha256
 
 _DEFAULT_PROVIDERS = (
     "CUDAExecutionProvider",
@@ -17,6 +21,9 @@ _DEFAULT_PROVIDERS = (
     "DmlExecutionProvider",
     "CPUExecutionProvider",
 )
+
+#: the batch-override and CoreML options used here need onnxruntime 1.20 or newer
+_COREML_MIN_ORT = (1, 20)
 
 
 def _select_providers(ort: Any, providers: Sequence[str] | None) -> list[str]:
@@ -27,8 +34,39 @@ def _select_providers(ort: Any, providers: Sequence[str] | None) -> list[str]:
     return chosen or ["CPUExecutionProvider"]
 
 
+def coreml_available(ort: Any) -> bool:
+    """True when CoreML is usable through this onnxruntime build (version 1.20 or newer)."""
+    numbers = [int(n) for n in re.findall(r"\d+", str(getattr(ort, "__version__", "0")))[:2]]
+    if tuple(numbers) < _COREML_MIN_ORT:
+        return False
+    return "CoreMLExecutionProvider" in ort.get_available_providers()
+
+
+def _coreml_cache_dir(onnx_path: Path, ort_version: str, model_format: str) -> Path | None:
+    """Compiled-model cache for one model file, or None when it cannot be created.
+
+    onnxruntime does not notice when the ONNX file changes, so the key hashes the file
+    contents together with the onnxruntime version and the CoreML format.
+    """
+    root = os.environ.get("ODII_CACHE_DIR") or None
+    base = Path(root) if root else Path.home() / ".cache" / "odii"
+    token = f"{file_sha256(onnx_path)}\0{ort_version}\0{model_format}"
+    key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    target = base / "coreml" / key
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return target
+
+
 class OnnxStage(ModelStage):
-    """Execute an exported ONNX model via ``onnxruntime`` without importing ``torch``."""
+    """Execute an exported ONNX model via ``onnxruntime`` without importing ``torch``.
+
+    With ``coreml_format`` set and CoreML in use, the dynamic ``batch`` dimension is fixed to
+    1 at session load and batches run one image at a time, because CoreML handles a dynamic
+    batch badly. The outputs are concatenated again, so callers see the same shapes.
+    """
 
     is_torch = False
     runtime_name = "onnx"
@@ -41,6 +79,8 @@ class OnnxStage(ModelStage):
         input_format: str | None = None,
         output_format: str | None = None,
         num_classes: int | None = None,
+        coreml_format: str | None = None,
+        coreml_cache: bool = True,
         session: Any = None,
     ) -> None:
         super().__init__(
@@ -52,6 +92,8 @@ class OnnxStage(ModelStage):
         )
         #: rebuilds a CPU-only session if an auto-selected accelerator fails at run time
         self._cpu_fallback = None
+        #: True while CoreML runs the model one image at a time
+        self._split_batch = False
         if session is not None:
             self.onnx_path = Path(onnx_path) if onnx_path is not None else None
             self.session = session
@@ -73,8 +115,18 @@ class OnnxStage(ModelStage):
                 self._cpu_fallback = lambda: ort.InferenceSession(
                     str(path), providers=["CPUExecutionProvider"]
                 )
+            # a plain "CoreMLExecutionProvider" string only; a (name, options) tuple is kept as given
+            use_coreml = (
+                coreml_format is not None
+                and coreml_available(ort)
+                and "CoreMLExecutionProvider" in chosen
+            )
             try:
-                self.session = ort.InferenceSession(str(path), providers=chosen)
+                if use_coreml:
+                    self.session = self._coreml_session(ort, path, chosen, coreml_format, coreml_cache)
+                    self._split_batch = True
+                else:
+                    self.session = ort.InferenceSession(str(path), providers=chosen)
             except Exception as exc:
                 if self._cpu_fallback is None:
                     raise
@@ -83,7 +135,7 @@ class OnnxStage(ModelStage):
                     f"{chosen[0]} could not load this model ({str(exc)[:200]}); using the CPU.",
                     stacklevel=2,
                 )
-                self.session, self._cpu_fallback = self._cpu_fallback(), None
+                self._use_cpu()
 
         inputs = self.session.get_inputs()
         input_meta = inputs[0]
@@ -92,17 +144,54 @@ class OnnxStage(ModelStage):
         self._input_dtype = np.float16 if input_type == "tensor(float16)" else np.float32
         self._output_names: list[str] = [o.name for o in self.session.get_outputs()]
 
+    @staticmethod
+    def _coreml_session(
+        ort: Any, path: Path, chosen: list[str], model_format: str, use_cache: bool
+    ) -> Any:
+        options: dict[str, str] = {"ModelFormat": model_format}
+        # only MLProgram is cached: its entries are small and save seconds, while a
+        # NeuralNetwork entry can reach hundreds of megabytes to save about two
+        if use_cache and model_format == "MLProgram":
+            cache = _coreml_cache_dir(path, str(ort.__version__), model_format)
+            if cache is not None:
+                options["ModelCacheDirectory"] = str(cache)
+        sess_options = ort.SessionOptions()
+        sess_options.add_free_dimension_override_by_name("batch", 1)
+        providers = [
+            ("CoreMLExecutionProvider", options) if p == "CoreMLExecutionProvider" else p
+            for p in chosen
+        ]
+        return ort.InferenceSession(str(path), sess_options=sess_options, providers=providers)
+
+    def _use_cpu(self) -> None:
+        self.session, self._cpu_fallback = self._cpu_fallback(), None
+        self._split_batch = False
+
     def to(self, device) -> OnnxStage:
         # ONNX Runtime execution providers are configured on session creation.
         return self
+
+    def _run(self, arr: np.ndarray) -> list[np.ndarray]:
+        if not self._split_batch or arr.shape[0] <= 1:
+            return self.session.run(self._output_names, {self._input_name: arr})
+        parts = [
+            self.session.run(
+                self._output_names,
+                {self._input_name: np.ascontiguousarray(arr[i : i + 1])},
+            )
+            for i in range(arr.shape[0])
+        ]
+        return [
+            np.concatenate([part[k] for part in parts], axis=0)
+            for k in range(len(self._output_names))
+        ]
 
     def __call__(self, x: Any):
         arr = np.asarray(x, dtype=self._input_dtype)
         if not arr.flags.c_contiguous:
             arr = np.ascontiguousarray(arr)
-        feed = {self._input_name: arr}
         try:
-            outputs = self.session.run(self._output_names, feed)
+            outputs = self._run(arr)
         except Exception as exc:
             if self._cpu_fallback is None:
                 raise
@@ -113,8 +202,8 @@ class OnnxStage(ModelStage):
                 RuntimeWarning,
                 stacklevel=2,
             )
-            self.session, self._cpu_fallback = self._cpu_fallback(), None
-            outputs = self.session.run(self._output_names, feed)
+            self._use_cpu()
+            outputs = self._run(arr)
         if len(outputs) == 1:
             return outputs[0]
         return list(outputs)
