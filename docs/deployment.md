@@ -78,6 +78,8 @@ odii bench yolox-s --weights weights/yolox_s.pth --image tests/images/test_image
 
 `odii diff` measures how well two models agree, matching detections by class name and box overlap. With `--assert-no-regression`, it exits with status 1 if the differences exceed the default limits. To measure accuracy on labeled images, see the [evaluation guide](evaluation.md).
 
+To measure the accuracy and speed of several models in one run, use [`odii compare`](evaluation.md#compare-several-models).
+
 To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir="shadow/")`. It returns the primary model's results and logs the differences in the background.
 
 ## Command line

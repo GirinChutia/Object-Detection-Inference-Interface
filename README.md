@@ -135,6 +135,12 @@ print(new.compare(old).to_markdown())
   <img src="assets/compare.svg" alt="Change in AP for YOLOX-s. A mirrored pass gave +1.1, with an interval from +0.6 to +1.8, a clear gain. 416-pixel tiles gave +0.5, with an interval from -0.5 to +1.7, no clear difference." width="100%">
 </p>
 
+To measure several models at once, with speed and your device details in one table, use the command line. `voc2007` downloads a public test set, or you can pass your own images:
+
+```bash
+odii compare voc2007 yolox-s=yolox_s.pth rfdetr-s --export
+```
+
 Without labels, `odii.diff` shows where two models disagree, and `odii.shadow` tries a new model on live traffic while the old one keeps answering. Evaluation needs the `eval` extra.
 
 [Evaluation guide](docs/evaluation.md) &nbsp;&middot;&nbsp; [Notebook 7](examples/07_compare_and_monitor.ipynb)

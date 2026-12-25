@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -186,12 +188,59 @@ class BenchReport:
         return "\n".join(lines) + "\n"
 
 
-def _collect_env() -> dict[str, str]:
+def _command(*args: str) -> str:
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def _cpu_name() -> str:
+    if sys.platform == "darwin":
+        name = _command("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string")
+    elif sys.platform == "linux":
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8") as fh:
+                rows = [ln.partition(":")[2].strip() for ln in fh if ln.startswith("model name")]
+        except OSError:
+            rows = []
+        name = rows[0] if rows else ""
+    else:
+        name = ""
+    return name or platform.processor() or platform.machine()
+
+
+def _gpu_name() -> str:
+    """The GPU's name, or "" if there is none that ODII can use."""
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        try:
+            rows = json.loads(_command("/usr/sbin/system_profiler", "SPDisplaysDataType", "-json"))
+            gpu = rows["SPDisplaysDataType"][0]
+            return f"{gpu['sppci_model']}, {gpu['sppci_cores']} cores"
+        except (ValueError, KeyError, IndexError, TypeError):
+            return "Apple silicon"
+    return _command("nvidia-smi", "--query-gpu=name", "--format=csv,noheader").replace("\n", ", ")
+
+
+def _memory() -> str:
+    try:
+        size = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, OSError, ValueError):  # Windows
+        return "unknown"
+    return f"{size / 1024**3:.0f} GB"
+
+
+def collect_env() -> dict[str, str]:
+    """The device and package versions behind a measurement. It leaves out the host's name."""
     from importlib.metadata import PackageNotFoundError, version
 
+    mac = platform.mac_ver()[0]
     env = {
-        "os": platform.platform(),
-        "cpu": platform.processor() or platform.machine(),
+        "os": f"macOS {mac}" if mac else platform.platform(),
+        "cpu": f"{_cpu_name()}, {os.cpu_count()} cores",
+        "gpu": _gpu_name() or "none found",
+        "memory": _memory(),
         "python": platform.python_version(),
     }
     for pkg in ("odii", "numpy", "torch", "onnxruntime"):
@@ -310,7 +359,7 @@ def bench(
                     vram_mib=_vram_mib(device_type),
                 )
             )
-    return BenchReport(rows=rows, env=_collect_env(), runs=runs, warmup=warmup)
+    return BenchReport(rows=rows, env=collect_env(), runs=runs, warmup=warmup)
 
 
-__all__ = ["BenchReport", "BenchRow", "bench", "profile_stages"]
+__all__ = ["BenchReport", "BenchRow", "bench", "collect_env", "profile_stages"]

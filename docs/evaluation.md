@@ -31,6 +31,12 @@ odii eval yolox-s data.yaml --weights weights/yolox_s.pth
 odii eval yolox-s instances.json --images val/ --weights weights/yolox_s.pth --json --out runs/yolox-s.json
 ```
 
+If you don't have labeled images yet, use `voc2007` as the dataset. ODII downloads the Pascal VOC 2007 test set (4,952 images, 430 MB) on first use and keeps it in `~/.cache/odii/datasets`:
+
+```bash
+odii eval yolox-s voc2007 --weights weights/yolox_s.pth
+```
+
 The command prints the report as markdown, or as JSON with `--json`. `--out` writes the JSON to a file. Run `odii eval --help` to see every option.
 
 ## Dataset formats
@@ -46,6 +52,12 @@ Pass a `data.yaml` file with `names` and a `val` entry, or a folder that holds e
 ODII reads labels from the matching `labels` folder, so `images/val/a.jpg` uses `labels/val/a.txt`. Each line is `class cx cy w h`, with values as fractions of the image size. ODII turns polygon lines into boxes, and treats an image without a label file as having no objects.
 
 To evaluate another split, pass `--split test`. In Python, load the dataset first: `odii.evaluate(det, odii.load_dataset("data.yaml", split="test"))`.
+
+### Pascal VOC
+
+Pass a folder that has `Annotations`, `JPEGImages`, and `ImageSets/Main`, such as `VOCdevkit/VOC2007`. ODII evaluates the `test` split if the folder has one, or `val` if it doesn't. To choose another, pass `--split`.
+
+Objects marked "difficult" don't count for or against the detector. ODII reports COCO-style AP for every dataset format, so don't compare it with scores from the original VOC code.
 
 ### Image sizes
 
@@ -101,9 +113,29 @@ report = odii.evaluate(
 )
 ```
 
+## Compare several models
+
+`odii compare` measures the accuracy and speed of any number of models on one dataset:
+
+```bash
+odii compare voc2007 yolox-s=weights/yolox_s.pth yolov7=weights/v7.pt rfdetr-s --export
+```
+
+Give each model as `NAME=WEIGHTS`, or pass the path of an ODII bundle or a YOLO-style `.onnx` file. RF-DETR and D-FINE names download their own weights. The dataset can be `voc2007` or your own images in any format on this page.
+
+With `--export`, ODII also exports each PyTorch model to ONNX and measures the exported version. You need the `export` extra for that, and the `detr` extra for RF-DETR and D-FINE. For a quick look before a long run, add `--limit 100`.
+
+ODII prints one table and saves it in the `comparison` folder, or the folder you give with `--out`:
+
+- `results.md` has the table, the device, and the package versions.
+- `results.json` has the same results, plus AP for each class.
+- `bundles` has the exported models.
+
+A full run can take hours. ODII saves each model as it finishes, so if you stop the run, use the same command to continue. To get reliable times, close other apps and keep a laptop plugged in.
+
 ## Compare two models
 
-Evaluate both models on the same dataset, then compare the reports:
+To find out whether one model is more accurate than another, evaluate both on the same dataset and compare the reports:
 
 ```python
 old = odii.evaluate(old_det, "data.yaml")

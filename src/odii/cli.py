@@ -1,4 +1,4 @@
-"""`odii` command line: models, predict, export, serve, diff, bench, eval, track."""
+"""`odii` command line: models, predict, export, serve, diff, bench, eval, compare, track."""
 
 from __future__ import annotations
 
@@ -121,14 +121,16 @@ def build_parser() -> argparse.ArgumentParser:
     v = sub.add_parser("eval", help="measure accuracy (mAP) on a labelled dataset")
     v.add_argument("model", metavar="MODEL_OR_BUNDLE")
     v.add_argument("data", metavar="DATA",
-                   help="COCO .json, YOLO data.yaml, or a dataset folder with one data.yaml")
+                   help="COCO .json, YOLO data.yaml, a YOLO or Pascal VOC folder, or voc2007 "
+                        "to download the VOC2007 test set (430 MB)")
     v.add_argument("--weights", help="model weights (required for non-bundle models)")
     v.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     v.add_argument("--exp", help="YOLOX experiment file (custom models)")
     v.add_argument("--names", help="class names file (one per line)")
     v.add_argument("--images", help="folder with the images of a COCO .json "
                                     "(default: the json's own folder)")
-    v.add_argument("--split", default="val", help="YOLO split to evaluate (default: %(default)s)")
+    v.add_argument("--split", help="split to evaluate (default: val for YOLO; test for VOC, "
+                                   "or val if it has no test list)")
     v.add_argument("--limit", type=int, help="evaluate N random images (fixed seed)")
     v.add_argument("--conf", type=float, default=0.001,
                    help="score threshold for mAP; keep it low (default: %(default)s)")
@@ -152,6 +154,30 @@ def build_parser() -> argparse.ArgumentParser:
                    help="print the report as JSON instead of markdown")
     v.add_argument("--device", default="auto")
     v.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
+
+    c = sub.add_parser("compare", help="measure accuracy and speed of several models")
+    c.add_argument("data", metavar="DATA",
+                   help="COCO .json, YOLO data.yaml, a YOLO or Pascal VOC folder, or voc2007 "
+                        "to download the VOC2007 test set (430 MB)")
+    c.add_argument("models", metavar="MODEL", nargs="+",
+                   help="NAME=WEIGHTS, a bundle, an .onnx file, or an RF-DETR or D-FINE name, "
+                        "which downloads its own weights")
+    c.add_argument("--out", default="comparison",
+                   help="folder for the results; run again with the same folder to continue "
+                        "(default: %(default)s)")
+    c.add_argument("--export", action="store_true",
+                   help="also export each PyTorch model to ONNX and measure it")
+    c.add_argument("--images", help="folder with the images of a COCO .json "
+                                    "(default: the json's own folder)")
+    c.add_argument("--split", help="split to evaluate (default: val for YOLO; test for VOC, "
+                                   "or val if it has no test list)")
+    c.add_argument("--limit", type=int, help="use N random images (fixed seed), for a quick look")
+    c.add_argument("--batch-size", type=int, default=8,
+                   help="images per detector call when measuring accuracy (default: %(default)s)")
+    c.add_argument("--runs", type=int, default=50, help="timed runs (default: %(default)s)")
+    c.add_argument("--device", default="auto")
+    c.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
 
     t = sub.add_parser("track", help="detect and follow objects in a video, folder or camera")
@@ -383,6 +409,45 @@ def _cmd_eval(args) -> int:
     return 0
 
 
+def _cmd_compare(args) -> int:
+    import importlib.util
+
+    import odii
+
+    from .eval.compare import compare_models, parse_model, to_markdown
+
+    if importlib.util.find_spec("hotcoco") is None:
+        raise ImportError(_HOTCOCO_HINT)
+    if args.export and importlib.util.find_spec("onnx") is None:
+        raise ImportError('--export needs onnx; install with `pip install "odii[export]"`')
+    if args.runs < 1:
+        raise ValueError(f"--runs must be at least 1, got {args.runs}")
+    models = [parse_model(text) for text in args.models]
+    ds = odii.load_dataset(args.data, images_dir=args.images, split=args.split)
+    if args.limit is not None:
+        ds = ds.subset(args.limit)
+
+    def load(spec):
+        kw = {"trust": True} if args.trust and not spec.is_file else {}
+        return odii.load(spec.target, weights=spec.weights, device=args.device, **kw)
+
+    tty = sys.stderr.isatty()
+
+    def progress(done: int, total: int) -> None:
+        _eval_progress(done, total)
+        if done == total:
+            print(file=sys.stderr)
+
+    doc = compare_models(
+        models, ds, args.out, load=load, export=args.export, batch_size=args.batch_size,
+        runs=args.runs, log=lambda text: print(text, file=sys.stderr, flush=True),
+        progress=progress if tty else None,
+    )
+    print(to_markdown(doc), end="")
+    print(f"results: {args.out}", file=sys.stderr)
+    return 1 if doc["failed"] else 0
+
+
 _FOURCC = {".mp4": "mp4v", ".mov": "mp4v", ".m4v": "mp4v", ".avi": "MJPG", ".mkv": "mp4v"}
 
 
@@ -593,11 +658,11 @@ def main(argv=None) -> int:
         return 0
     import odii
 
-    if args.cmd in ("diff", "bench", "eval", "track"):
+    if args.cmd in ("diff", "bench", "eval", "compare", "track"):
         handlers = {"diff": _cmd_diff, "bench": _cmd_bench, "eval": _cmd_eval,
-                    "track": _cmd_track}
+                    "compare": _cmd_compare, "track": _cmd_track}
         errors = (KeyError, FileNotFoundError, ValueError, ImportError)
-        if args.cmd in ("eval", "track"):  # unreadable or unwritable files are usage errors
+        if args.cmd in ("eval", "compare", "track"):  # unreadable or unwritable files are usage errors
             errors += (OSError,)
         try:
             return handlers[args.cmd](args)

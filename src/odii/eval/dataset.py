@@ -1,4 +1,4 @@
-"""Labelled detection datasets for ``odii.evaluate``: COCO JSON and YOLO layouts.
+"""Labelled detection datasets for ``odii.evaluate``: COCO JSON, YOLO and Pascal VOC layouts.
 
 Torch-free: numpy, OpenCV (image sizes only) and PyYAML.
 """
@@ -333,30 +333,73 @@ class EvalDataset:
         return cls(images=images, class_names=class_names, source=str(path))
 
 
+    @classmethod
+    def from_voc(cls, path: str | Path, split: str | None = None) -> EvalDataset:
+        """Load a Pascal VOC folder, which has Annotations, ImageSets/Main and JPEGImages.
+
+        ``split`` defaults to "test" if the folder has that list, else "val". Objects marked
+        difficult are kept as crowd boxes, so finding or missing one doesn't change the score.
+        """
+        from . import voc
+
+        root = voc.voc_root(_abs(Path(path)))
+        if root is None:
+            raise ValueError(f"{path}: not a VOC folder (needs Annotations and ImageSets/Main)")
+        rows, class_names, _ = voc.read_split(root, split)
+        index = {name: i for i, name in enumerate(class_names)}
+        images = []
+        for image_id, row in enumerate(rows, start=1):
+            width, height = row["size"] if min(row["size"]) > 0 else _image_size(row["image"])
+            boxes = np.array(row["boxes"], dtype=np.float64).reshape(-1, 4)
+            images.append(
+                EvalImage(
+                    id=image_id,
+                    path=row["image"],
+                    width=width,
+                    height=height,
+                    boxes=boxes,
+                    class_ids=np.array([index[n] for n in row["names"]], dtype=np.int64),
+                    crowd=np.array(row["difficult"], dtype=bool),
+                    area=(boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1]),
+                )
+            )
+        return cls(images=images, class_names=class_names, source=str(path))
+
+
 def load_dataset(
     data: EvalDataset | str | Path,
     images_dir: str | Path | None = None,
-    split: str = "val",
+    split: str | None = None,
 ) -> EvalDataset:
-    """Dispatch on the input: EvalDataset as is, .json as COCO, .yaml/.yml or a directory as YOLO.
+    """Dispatch on the input: EvalDataset as is, .json as COCO, .yaml/.yml or a folder as YOLO
+    or Pascal VOC. The name "voc2007" downloads the VOC2007 test set on first use.
 
-    ``images_dir`` is for COCO only: a YOLO YAML already says where its images are.
+    ``images_dir`` is for COCO only: the other formats say where their images are. ``split``
+    defaults to "val" for YOLO; for VOC, see :meth:`EvalDataset.from_voc`.
     """
     if isinstance(data, EvalDataset):
         return data
+    from . import voc
+
     path = Path(data)
+    if str(data).lower() == voc.VOC2007 and not path.exists():
+        if split not in (None, "test"):
+            raise ValueError(f"{data} has only a test split, got split={split!r}")
+        path = voc.download_voc2007()
     suffix = path.suffix.lower()
     if images_dir is not None and (path.is_dir() or suffix in (".yaml", ".yml")):
         raise ValueError(f"{path}: images_dir only applies to COCO .json files")
     if path.is_dir():
-        return EvalDataset.from_yolo(path, split)
+        if voc.is_voc(path):
+            return EvalDataset.from_voc(path, split)
+        return EvalDataset.from_yolo(path, split or "val")
     if suffix == ".json":
         return EvalDataset.from_coco(path, images_dir)
     if suffix in (".yaml", ".yml"):
-        return EvalDataset.from_yolo(path, split)
+        return EvalDataset.from_yolo(path, split or "val")
     raise ValueError(
-        f"{path}: unsupported dataset; expected a COCO .json, a YOLO .yaml/.yml "
-        "or a dataset directory"
+        f"{path}: unsupported dataset; expected a COCO .json, a YOLO .yaml/.yml, "
+        "a dataset directory or voc2007"
     )
 
 
