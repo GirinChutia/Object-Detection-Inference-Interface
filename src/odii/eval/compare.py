@@ -9,11 +9,12 @@ from __future__ import annotations
 import gc
 import hashlib
 import json
+import re
 import sys
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ class ModelSpec:
     target: str
     weights: str | None = None
     exported: bool = False
+    options: tuple[tuple[str, Any], ...] = ()  # more arguments for odii.load
 
     @property
     def is_file(self) -> bool:
@@ -40,17 +42,56 @@ class ModelSpec:
         )
 
 
+_OPTION = re.compile(r",(names|config|exp|size)=")
+
+
+def _split_options(text: str) -> tuple[str, tuple[tuple[str, Any], ...]]:
+    """``best.pth,names=cat,dog,size=512`` as the model and the options of odii.load."""
+    from ..pipeline import parse_names
+
+    if Path(text).exists():
+        return text, ()
+    model, *parts = _OPTION.split(text)
+    options: dict[str, Any] = {}
+    for key, value in zip(parts[::2], parts[1::2]):
+        if not value or key in options:
+            raise ValueError(f"{text!r}: {key}= is {'repeated' if value else 'empty'}")
+        if key == "names":
+            names = parse_names(value)
+            options["class_names"] = tuple(names) if isinstance(names, list) else names
+        elif key == "size":
+            if not value.isdigit():
+                raise ValueError(f"{text!r}: size= must be a whole number, got {value!r}")
+            options["size"] = int(value)
+        else:
+            options[key] = value
+    return model, tuple(options.items())
+
+
 def parse_model(text: str) -> ModelSpec:
-    """``NAME=WEIGHTS``, a bundle, an ``.onnx`` file, or a name whose weights ODII can download."""
+    """A model to compare, with its own options after commas.
+
+    The model is the path of a checkpoint, model folder, ``.onnx`` file or bundle,
+    ``NAME=WEIGHTS``, or a name whose weights ODII can download.
+    """
+    from .. import api, registry
+    from ..models.identify import WEIGHT_EXTS, identify, is_model_path
+
+    text, options = _split_options(text)
     path = Path(text)
-    spec = ModelSpec(path.name, text)
+    spec = ModelSpec(path.name, text, options=options)
     if spec.is_file:
         return spec
-    from .. import api, registry
+    if not registry.has(text) and is_model_path(path):
+        given = dict(options)
+        name = identify(path, config=given.get("config"), exp=given.get("exp")).loadable_name()
+        return ModelSpec(path.name, name, text, options=options)
 
     name, eq, weights = text.partition("=")
     if eq and (not name or not weights):
         raise ValueError(f"{text!r}: expected NAME=WEIGHTS, such as yolox-s=yolox_s.pth")
+    if not eq and path.suffix.lower() in (".onnx", *WEIGHT_EXTS):
+        raise FileNotFoundError(f"model file not found: {text}")
     known = {m["name"]: m for m in api.list_models()}
     entry = known[registry.resolve(name).name]  # an unknown name raises KeyError
     if not eq:
@@ -62,18 +103,41 @@ def parse_model(text: str) -> ModelSpec:
             )
     elif not Path(weights).exists() and not entry.get("hub_id"):
         raise FileNotFoundError(f"weights file not found: {weights}")
-    return ModelSpec(entry["name"], entry["name"], weights)
+    return ModelSpec(entry["name"], entry["name"], weights, options=options)
+
+
+def parse_models(texts: Sequence[str]) -> list[ModelSpec]:
+    """Parse several models, and tell apart files of the same name and sizes of the same file."""
+    specs = [parse_model(text) for text in texts]
+    # a spec named after its file, rather than after a registered model
+    paths = [Path(s.weights or s.target).absolute() for s in specs]
+    paths = [p if s.label == p.name else None for s, p in zip(specs, paths)]
+    out = []
+    for spec, path in zip(specs, paths):
+        label = spec.label
+        if path is not None:
+            same = {p for p in paths if p is not None and p.name == path.name}
+            depth = 1
+            while len({p.parts[-depth:] for p in same}) < len(same):
+                depth += 1
+            label = "-".join(path.parts[-depth:])
+        size = dict(spec.options).get("size")
+        twins = [s for s in specs if (s.target, s.weights) == (spec.target, spec.weights)]
+        out.append(replace(spec, label=f"{label}-{size}" if size and len(twins) > 1 else label))
+    return out
 
 
 def _key(spec: ModelSpec, settings: dict[str, Any]) -> str:
     """Changes when the model file, dataset or settings change, so old results aren't reused."""
     files = []
-    for item in (spec.target, spec.weights):
+    for item in (spec.target, spec.weights, *(v for _, v in spec.options if isinstance(v, str))):
         path = Path(item) if item else None
         if path is not None and path.exists():
             parts = sorted(path.iterdir()) if path.is_dir() else [path]
             files += [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in parts]
     doc = [spec.label, spec.target, spec.weights, spec.exported, files, settings]
+    if spec.options:
+        doc.append(spec.options)
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()[:16]
 
 

@@ -17,7 +17,12 @@ import cv2
 import numpy as np
 
 from ..io.stream import _IMAGE_EXTS, _VIDEO_EXTS
+from ..models.identify import WEIGHT_EXTS, identify, is_model_path
+from ..registry import has as has_model
 from .catalog_data import model_nms_mode, model_supports_half, sample_hint
+
+# model files, and the files that can go with them
+MODEL_UPLOAD_EXTS = (".onnx", *WEIGHT_EXTS, ".cfg", ".py", ".txt", ".names", ".yaml", ".yml")
 
 
 class APIError(Exception):
@@ -46,6 +51,7 @@ class LoadedModelEntry:
     supports_half: bool
     loaded_at: float
     detector: Any = field(repr=False)
+    options: dict[str, Any] = field(default_factory=dict)  # what the user gave besides weights
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -64,6 +70,7 @@ class LoadedModelEntry:
             "default_iou": self.default_iou,
             "supports_half": self.supports_half,
             "loaded_at": self.loaded_at,
+            "options": dict(self.options),
         }
 
 
@@ -301,6 +308,22 @@ class StudioState:
 
     # -- models ---------------------------------------------------------------
 
+    def _shown_path(self, path) -> str | None:
+        """A path as the user knows it: an uploaded file goes by its name, not its temporary path."""
+        if path is None:
+            return None
+        return Path(path).name if self.temp_path in Path(path).parents else str(path)
+
+    def new_model_upload(self, filename: str) -> Path:
+        """Where to store an uploaded model file. It is deleted when the server stops."""
+        name = Path(filename.replace("\\", "/")).name
+        if Path(name).suffix.lower() not in MODEL_UPLOAD_EXTS:
+            raise APIError(400, f"{name or 'This file'} isn't a model file. Choose a "
+                                f"{', '.join(MODEL_UPLOAD_EXTS)} file.", code="BAD_REQUEST")
+        folder = self.temp_path / "models" / uuid.uuid4().hex[:12]
+        folder.mkdir(parents=True)
+        return folder / name
+
     def register_model(
         self,
         detector: Any,
@@ -309,7 +332,14 @@ class StudioState:
         weights: str | None = None,
         device: str | None = None,
         label: str | None = None,
+        options: dict[str, Any] | None = None,
     ) -> LoadedModelEntry:
+        options = {k: v for k, v in (options or {}).items() if v}
+        if weights is None and not has_model(str(target)) and is_model_path(target):
+            # a trained file: keep the model it holds as the target and show the file's name
+            info = identify(target, config=options.get("config"), exp=options.get("exp"))
+            label = label or Path(target).name
+            target, weights = info.model or target, target
         runtime, is_torch = _infer_runtime(detector)
         raw_conf = getattr(detector, "conf", 0.5)
         default_conf = (
@@ -333,7 +363,7 @@ class StudioState:
             id=model_id,
             label=display_label,
             target=target_str,
-            weights=str(weights) if weights is not None else None,
+            weights=self._shown_path(weights),
             device=_infer_device(detector, device),
             runtime=runtime,
             is_torch=is_torch,
@@ -345,6 +375,8 @@ class StudioState:
             supports_half=model_supports_half(target_str, is_torch=is_torch),
             loaded_at=time.time(),
             detector=detector,
+            options={k: self._shown_path(v) if isinstance(v, str) else v
+                     for k, v in options.items()},
         )
         with self._lock:
             self._models[model_id] = entry

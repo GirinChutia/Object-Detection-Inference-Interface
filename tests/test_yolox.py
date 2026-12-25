@@ -24,11 +24,18 @@ def test_alias_and_errors(tmp_path):
         odii.load("yolox-s", weights=bad)
 
 
-def test_class_names_validated_against_exp(tmp_path):
+def test_class_names_validated_against_the_file(tmp_path):
+    import torch
+
     w = tmp_path / "w.pth"
-    w.write_text("x")
+    blocks = {f"backbone.backbone.dark3.1.m.{i}.x": torch.zeros(1) for i in range(3)}
+    torch.save({"model": {"head.cls_preds.0.weight": torch.zeros(80, 1), **blocks,
+                          "backbone.backbone.stem.conv.conv.weight": torch.zeros(32, 1)}}, w)
     with pytest.raises(ValueError, match="num_classes=80"):
         odii.load("yolox-s", weights=w, class_names=["a", "b"])
+    torch.save({"model": {}}, w)
+    with pytest.raises(ValueError, match="not a YOLOX checkpoint"):
+        odii.load("yolox-s", weights=w)
 
 
 def test_custom_exp_loads_without_sys_path_change(tmp_path):

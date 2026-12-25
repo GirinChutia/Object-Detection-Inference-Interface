@@ -1,5 +1,8 @@
 # Plug in your own model
 
+This guide is for networks that ODII doesn't know. If you trained a YOLO, RF-DETR, or D-FINE model,
+see [Use your trained model](trained-models.md).
+
 Every detector in ODII is a `Pipeline` of three stages: preprocess, model, and postprocess. You
 can put your own PyTorch model in one and reuse the built-in stages around it.
 

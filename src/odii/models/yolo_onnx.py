@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from ..detections import Detections
-from ..pipeline import Pipeline
+from ..pipeline import Pipeline, _resolve_names
 from ..post.yolo_nms import YoloNMS
 from ..pre.letterbox import Letterbox, fit_to_stride
 from ..runtime.onnx import OnnxStage
@@ -154,9 +154,7 @@ def load_yolo_onnx(
     stage.fixed_batch = batch == 1
 
     names = class_names
-    if isinstance(names, (str, Path)):
-        names = [n.strip() for n in Path(names).read_text().splitlines() if n.strip()]
-    names = list(names) if names is not None else _metadata_names(meta.get("names"))
+    names = _resolve_names(names) if names is not None else _metadata_names(meta.get("names"))
 
     # output sizes are often symbolic, so run the model once to see the real shape
     shape = stage(np.zeros((1, 3, size, size), dtype=np.float32)).shape

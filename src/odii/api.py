@@ -35,6 +35,25 @@ def _check_conf(conf) -> None:
             )
 
 
+def _refuse_training_files(kwargs: dict, what: str) -> None:
+    for option in ("config", "exp"):
+        if kwargs.pop(option, None) is not None:
+            raise ValueError(f"{option} doesn't apply to {what}.")
+
+
+def _model_in(path, kwargs: dict) -> str | None:
+    """The registered name for a trained file or folder, or None if ``path`` is a name itself."""
+    from .models.identify import WEIGHT_EXTS, identify, is_model_path
+
+    if registry.has(str(path)):
+        return None
+    if is_model_path(path):
+        return identify(path, config=kwargs.get("config"), exp=kwargs.get("exp")).loadable_name()
+    if Path(path).suffix.lower() in (*WEIGHT_EXTS, ".onnx"):
+        raise FileNotFoundError(f"Model file not found: {path}")
+    return None
+
+
 def _bundle_input_size(pipeline) -> tuple[int, int]:
     pre = pipeline.pre
     if not hasattr(pre, "size"):  # StretchResize keeps width and height instead
@@ -62,7 +81,11 @@ def load(
     _session=None,
     **kwargs,
 ):
-    """Build a Pipeline for a registered model, a YOLO-style ``.onnx`` file, or an ODII bundle.
+    """Build a Pipeline for a registered model, a trained file, or an ODII bundle.
+
+    ``name`` is a registered name with ``weights=``, or just the path of a checkpoint, a
+    Hugging Face model folder, a YOLO-style ``.onnx`` file or a bundle. For a checkpoint or
+    folder, ODII reads from the file which model it is.
 
     Checkpoints load in PyTorch's safe mode. A file that holds pickled Python
     objects needs ``trust=True``, which lets the file run code. Use it only for
@@ -82,6 +105,7 @@ def load(
             raise ValueError(
                 "dtype and fixed_size don't apply to an ODII bundle; they are set when it is exported."
             )
+        _refuse_training_files(kwargs, "an ODII bundle")
         size = kwargs.pop("size", None)
         conf = kwargs.pop("conf", None)
         if conf is not None:
@@ -131,12 +155,18 @@ def load(
 
         if dtype is not None or fixed_size is not None or trust:
             raise ValueError("dtype, fixed_size and trust don't apply to an .onnx file.")
+        _refuse_training_files(kwargs, "an .onnx file")
         pipeline = load_yolo_onnx(
             bundle_path, device=device, class_names=class_names, providers=providers,
             _session=_session, **kwargs,
         )
         weights, model_name = bundle_path, bundle_path.stem
     else:
+        if weights is None:
+            found = _model_in(name, kwargs)
+            if found is not None:
+                weights, name = Path(name), found
+                model_name = name
         entry = registry.resolve(name)
         if dtype is not None:
             kwargs["dtype"] = dtype

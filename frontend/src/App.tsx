@@ -7,6 +7,7 @@ import {
   loadModel,
   unloadModel,
   uploadMedia,
+  type LoadModelPayload,
 } from './api';
 import type {
   Capabilities,
@@ -44,6 +45,7 @@ export default function App() {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceId>('inspect');
   const [modelManagerOpen, setModelManagerOpen] = useState(false);
+  const [modelManagerPath, setModelManagerPath] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [loadedModels, setLoadedModels] = useState<LoadedModel[]>([]);
@@ -129,12 +131,7 @@ export default function App() {
   }, []);
 
   const handleLoadModel = useCallback(
-    async (payload: {
-      model: string;
-      weights?: string;
-      device?: string;
-      trust?: boolean;
-    }): Promise<LoadedModel> => {
+    async (payload: LoadModelPayload): Promise<LoadedModel> => {
       const loaded = await loadModel(payload);
       setLoadedModels((prev) => {
         const filtered = prev.filter((m) => m.id !== loaded.id);
@@ -145,6 +142,27 @@ export default function App() {
     },
     [],
   );
+
+  const openModelManager = useCallback(() => {
+    setModelManagerPath(null);
+    setModelManagerOpen(true);
+    // pick up files that were added since the page opened
+    getCatalog().then(
+      (catalog) => {
+        setCatalogModels(catalog.models);
+        setLocalFiles(catalog.local_files);
+      },
+      () => undefined,
+    );
+  }, []);
+
+  const closeModelManager = useCallback(() => setModelManagerOpen(false), []);
+
+  /** Open the manager with a file that needs class names or other details. */
+  const completeModel = useCallback((path: string) => {
+    setModelManagerPath(path);
+    setModelManagerOpen(true);
+  }, []);
 
   const handleUnloadModel = useCallback(async (id: string) => {
     await unloadModel(id);
@@ -183,7 +201,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         activeModel={activeModel}
         loadedCount={loadedModels.length}
-        onOpenModelManager={() => setModelManagerOpen(true)}
+        onOpenModelManager={openModelManager}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'darkroom' ? 'paper' : 'darkroom'))}
         onOpenShortcuts={() => setShortcutsOpen(true)}
@@ -195,10 +213,11 @@ export default function App() {
             loadedModels={loadedModels}
             activeModel={activeModel}
             onSelectModel={setActiveModelId}
-            onOpenModelManager={() => setModelManagerOpen(true)}
+            onOpenModelManager={openModelManager}
             catalogModels={catalogModels}
             localFiles={localFiles}
             onQuickLoadModel={handleLoadModel}
+            onCompleteModel={completeModel}
             samples={samples}
             uploads={uploads}
             onUploadFiles={handleUploadFiles}
@@ -212,7 +231,7 @@ export default function App() {
           <CompareWorkspace
             loadedModels={loadedModels}
             activeModel={activeModel}
-            onOpenModelManager={() => setModelManagerOpen(true)}
+            onOpenModelManager={openModelManager}
             samples={samples}
             uploads={uploads}
             onToast={pushToast}
@@ -223,7 +242,7 @@ export default function App() {
           <TrackWorkspace
             loadedModels={loadedModels}
             activeModel={activeModel}
-            onOpenModelManager={() => setModelManagerOpen(true)}
+            onOpenModelManager={openModelManager}
             samples={samples}
             uploads={uploads}
             onUploadFiles={handleUploadFiles}
@@ -236,7 +255,7 @@ export default function App() {
           <BenchExportWorkspace
             loadedModels={loadedModels}
             activeModel={activeModel}
-            onOpenModelManager={() => setModelManagerOpen(true)}
+            onOpenModelManager={openModelManager}
             onQuickLoadModel={handleLoadModel}
             onSelectActiveModel={setActiveModelId}
             samples={samples}
@@ -249,11 +268,12 @@ export default function App() {
             catalogModels={catalogModels}
             localFiles={localFiles}
             onLoadModel={handleLoadModel}
+            onCompleteModel={completeModel}
             onSelectActiveAndInspect={(id) => {
               setActiveModelId(id);
               setActiveTab('inspect');
             }}
-            onOpenModelManager={() => setModelManagerOpen(true)}
+            onOpenModelManager={openModelManager}
             onToast={pushToast}
           />
         </div>
@@ -261,7 +281,8 @@ export default function App() {
 
       <ModelManagerPopover
         open={modelManagerOpen}
-        onClose={() => setModelManagerOpen(false)}
+        onClose={closeModelManager}
+        initialPath={modelManagerPath}
         loadedModels={loadedModels}
         activeModelId={activeModel?.id ?? null}
         onSelectActive={setActiveModelId}

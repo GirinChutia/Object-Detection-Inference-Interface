@@ -75,7 +75,7 @@ These models don't use NMS, so `iou` has no effect on the model itself. Tiling, 
 
 To change the input size, pass `size=`, for example `odii.load("rfdetr-n", weights=..., size=512)`. If the model can't take that size, ODII warns you and rounds up to the next one it can, which is a multiple of 32 for most models.
 
-An RF-DETR `.pth` file can come from custom training, including at another resolution, and ODII reads the class names from the file. If the file has 90 classes and no names, ODII can't tell it from the COCO model and uses the COCO names, so pass `class_names=`. D-FINE `.pth` files don't record class names or the input size. For a custom D-FINE model, pass `class_names=`, and also `size=` if you didn't train at 640.
+An RF-DETR `.pth` file can come from custom training, including at another resolution, and ODII reads the class names from the file. If the file has 90 classes and no names, ODII can't tell it from the COCO model and uses the COCO names, so pass `class_names=`. D-FINE `.pth` files record the input size but not the class names, so pass `class_names=` for a custom D-FINE model.
 
 ODII doesn't support segmentation or keypoint models, or the RF-DETR sizes that aren't under Apache-2.0 (Atto, Femto, Pico, XL, and 2XL).
 
@@ -102,7 +102,7 @@ On the command line, `odii predict best.onnx photo.jpg` works without `--weights
 
 ## Custom-trained checkpoints
 
-For YOLOv7 and YOLOv9, pass `class_names=` as a list or a `.names` file. ODII checks its length against the checkpoint. YOLOv3 and YOLOv4 accept `config="my.cfg"`, and YOLOX accepts `exp="my_exp.py"`. If a non-COCO model has no names, ODII warns you and uses `class_0`, `class_1`, and so on.
+To load a model you trained, see [Use your trained model](trained-models.md).
 
 > [!WARNING]
 > ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to run code unless you pass `trust=True` (or `--trust` on the command line). Do that only for files from a source you trust. Keep PyTorch up to date, because safe mode has had security fixes.

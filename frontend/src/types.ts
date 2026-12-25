@@ -53,9 +53,32 @@ export interface CatalogModel {
 export interface LocalFile {
   path: string;
   name: string;
-  kind: 'onnx' | 'bundle' | 'weights';
+  kind: 'onnx' | 'bundle' | 'weights' | 'folder';
   size_bytes: number;
   suggested_model: string | null;
+  title: string | null;
+  num_classes: number | null;
+  /** What the user has to supply: 'names', 'config' or 'exp' */
+  needs: string[];
+  /** Why ODII can't load the file, and what to do about it */
+  problem: string | null;
+  /** The published COCO weights of a built-in model, rather than the user's own */
+  standard: boolean;
+}
+
+export interface ModelFileInfo {
+  kind: 'name' | 'onnx' | 'bundle' | 'checkpoint' | 'folder';
+  name: string;
+  model: string | null;
+  auto_download?: boolean;
+  title: string | null;
+  class_names: string[] | null;
+  num_classes: number | null;
+  input_size: number | null;
+  needs: string[];
+  problem: string | null;
+  given_names: string[] | null;
+  names_problem: string | null;
 }
 
 export interface CatalogResponse {
@@ -78,6 +101,13 @@ export interface LoadedModel {
   default_iou: number;
   supports_half: boolean;
   loaded_at: number | string;
+  options: {
+    names?: string[] | string;
+    config?: string;
+    exp?: string;
+    size?: number;
+    trust?: boolean;
+  };
 }
 
 export interface MediaItem {

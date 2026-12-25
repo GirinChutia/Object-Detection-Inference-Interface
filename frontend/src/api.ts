@@ -7,6 +7,7 @@ import type {
   HealthResponse,
   LoadedModel,
   MediaItem,
+  ModelFileInfo,
   PredictRequest,
   PredictResponse,
   SampleApiItem,
@@ -67,8 +68,29 @@ export interface LoadModelPayload {
   config?: string;
   exp?: string;
   names?: string;
+  size?: number;
   device?: string;
   trust?: boolean;
+}
+
+export async function inspectModel(
+  payload: Pick<LoadModelPayload, 'model' | 'names' | 'config' | 'exp'>,
+): Promise<ModelFileInfo> {
+  const data = await requestJson<{ info: ModelFileInfo }>('/api/models/inspect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return data.info;
+}
+
+/** Hand a file from the file picker to the local server, which keeps it until it stops. */
+export async function uploadModelFile(file: File): Promise<{ path: string; name: string }> {
+  return requestJson(`/api/models/upload?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: file,
+  });
 }
 
 export async function loadModel(payload: LoadModelPayload): Promise<LoadedModel> {

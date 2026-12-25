@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Box,
   Cpu,
   Download,
   HardDrive,
   Loader2,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react';
-import { ApiError } from '../api';
+import { ApiError, inspectModel, type LoadModelPayload } from '../api';
 import type { Capabilities, CatalogModel, LoadedModel, LocalFile } from '../types';
-import { formatBytes } from '../lib/format';
+import { describeLocalFile } from '../lib/modelFiles';
+import { LoadModelForm } from './LoadModelForm';
 
 interface ModelManagerPopoverProps {
   open: boolean;
@@ -23,12 +22,9 @@ interface ModelManagerPopoverProps {
   catalogModels: CatalogModel[];
   localFiles: LocalFile[];
   capabilities: Capabilities | null;
-  onLoadModel: (payload: {
-    model: string;
-    weights?: string;
-    device?: string;
-    trust?: boolean;
-  }) => Promise<LoadedModel>;
+  onLoadModel: (payload: LoadModelPayload) => Promise<LoadedModel>;
+  /** A file picked elsewhere that needs more details before it can load */
+  initialPath: string | null;
   onUnloadModel: (id: string) => Promise<void>;
 }
 
@@ -43,56 +39,43 @@ export function ModelManagerPopover({
   capabilities,
   onLoadModel,
   onUnloadModel,
+  initialPath,
 }: ModelManagerPopoverProps) {
-  const [target, setTarget] = useState('');
-  const [weights, setWeights] = useState('');
-  const [device, setDevice] = useState('auto');
-  const [trust, setTrust] = useState(false);
-  const [trustPrompt, setTrustPrompt] = useState<string | null>(null);
+  const [formFile, setFormFile] = useState<{ path: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    setTrustPrompt(null);
+    setFormFile(initialPath ? { path: initialPath } : null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, initialPath]);
 
   const readyCatalog = useMemo(
     () => catalogModels.filter((m) => m.local_ready),
     [catalogModels],
   );
 
-  const quickLocalFiles = useMemo(
-    () => localFiles.filter((f) => f.kind === 'onnx' || f.kind === 'bundle').slice(0, 8),
-    [localFiles],
-  );
+  const ownFiles = useMemo(() => localFiles.filter((f) => !f.standard), [localFiles]);
 
   if (!open) return null;
 
-  async function executeLoad(
-    key: string,
-    payload: { model: string; weights?: string; device?: string; trust?: boolean },
-  ) {
+  async function executeLoad(key: string, payload: LoadModelPayload) {
     setBusyKey(key);
     setError(null);
     try {
       const loaded = await onLoadModel(payload);
       onSelectActive(loaded.id);
-      setTrustPrompt(null);
-      setTrust(false);
+      scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TRUST_REQUIRED') {
-        setTarget(payload.model);
-        setWeights(payload.weights || '');
-        setDevice(payload.device || 'auto');
-        setTrustPrompt(err.message);
+        completeInForm(payload.weights || payload.model);
       } else {
         setError(err instanceof Error ? err.message : 'Failed to load model');
       }
@@ -101,16 +84,29 @@ export function ModelManagerPopover({
     }
   }
 
-  function handleManualSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const cleaned = target.trim();
-    if (!cleaned) return;
-    void executeLoad('manual', {
-      model: cleaned,
-      weights: weights.trim() || undefined,
-      device,
-      trust,
-    });
+  function completeInForm(path: string) {
+    setFormFile({ path });
+    scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /** Load in one click when the file says everything, or ask for the rest in the form. */
+  async function loadFile(key: string, file: LocalFile) {
+    let needs = file.needs;
+    if (file.kind === 'onnx') {
+      setBusyKey(key);
+      setError(null);
+      try {
+        const info = await inspectModel({ model: file.path });
+        needs = info.problem ? ['problem'] : info.needs;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : `Could not read ${file.name}`);
+        return;
+      } finally {
+        setBusyKey(null);
+      }
+    }
+    if (needs.length > 0) completeInForm(file.path);
+    else await executeLoad(key, { model: file.path });
   }
 
   return (
@@ -124,7 +120,7 @@ export function ModelManagerPopover({
       aria-label="Model manager"
     >
       <div
-        className="odii-fade-up w-full max-w-[460px] max-h-[calc(100dvh-64px)] flex flex-col rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
+        className="odii-fade-up w-full max-w-[480px] max-h-[calc(100dvh-64px)] flex flex-col rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
         <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
@@ -166,7 +162,7 @@ export function ModelManagerPopover({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
+        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-4">
           {/* Loaded models */}
           <section>
             <h3 className="text-[12px] font-semibold text-[var(--ink-secondary)] mb-2">
@@ -174,7 +170,7 @@ export function ModelManagerPopover({
             </h3>
             {loadedModels.length === 0 ? (
               <div className="px-3 py-3 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[12px] text-[var(--ink-muted)]">
-                No models loaded yet. Pick a local model below or enter a path or catalog ID.
+                No models loaded yet. Choose a file, or pick one of the models below.
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -258,124 +254,66 @@ export function ModelManagerPopover({
           {/* Load form */}
           <section className="pt-3 border-t border-[var(--border-subtle)]">
             <h3 className="text-[12px] font-semibold text-[var(--ink-secondary)] mb-2">
-              Load model or bundle
+              Load a model
             </h3>
-            <form onSubmit={handleManualSubmit} className="space-y-2.5">
-              <div className="grid grid-cols-[1fr_92px] gap-2">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
-                  placeholder="rfdetr-s, output/domains/dental.onnx, ..."
-                  className="odii-input h-8 px-2.5 text-[12px] font-mono"
-                />
-                <select
-                  value={device}
-                  onChange={(e) => setDevice(e.target.value)}
-                  className="odii-select h-8 px-2 text-[12px] font-mono"
-                  aria-label="Compute device"
-                >
-                  <option value="auto">auto</option>
-                  <option value="cpu">cpu</option>
-                  <option value="mps">mps</option>
-                  <option value="cuda">cuda</option>
-                </select>
-              </div>
-              <input
-                type="text"
-                value={weights}
-                onChange={(e) => setWeights(e.target.value)}
-                placeholder="Optional weights path override (e.g. weights/yolox_s.pth)"
-                className="odii-input w-full h-8 px-2.5 text-[12px] font-mono"
-              />
-
-              {trustPrompt && (
-                <div className="p-2.5 rounded-[4px] border border-[var(--warning)] bg-[var(--warning-soft)] space-y-2">
-                  <div className="flex items-start gap-2 text-[11.5px] text-[var(--ink)]">
-                    <AlertTriangle size={14} strokeWidth={1.7} className="text-[var(--warning)] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-medium">Untrusted pickle checkpoint</div>
-                      <p className="text-[var(--ink-secondary)] mt-0.5 leading-snug">
-                        {trustPrompt}
-                      </p>
-                    </div>
-                  </div>
-                  <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="odii-check"
-                      checked={trust}
-                      onChange={(e) => setTrust(e.target.checked)}
-                    />
-                    <span>I trust this checkpoint file (allow pickle deserialization)</span>
-                  </label>
-                </div>
-              )}
-
-              {error && (
-                <div className="px-2.5 py-2 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-soft)] text-[11.5px] text-[var(--ink)]">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={!target.trim() || busyKey === 'manual' || (Boolean(trustPrompt) && !trust)}
-                className="odii-btn-primary w-full h-8 flex items-center justify-center gap-1.5 px-3 text-[12.5px]"
-              >
-                {busyKey === 'manual' ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" />
-                    Loading model...
-                  </>
-                ) : (
-                  <>
-                    <Plus size={14} strokeWidth={1.8} />
-                    {trustPrompt ? 'Retry with trusted load' : 'Load model'}
-                  </>
-                )}
-              </button>
-            </form>
+            <LoadModelForm
+              initialFile={formFile}
+              onLoadModel={onLoadModel}
+              onLoaded={(loaded) => {
+                setFormFile(null);
+                onSelectActive(loaded.id);
+                scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           </section>
 
-          {/* Local ONNX & Bundles */}
-          {quickLocalFiles.length > 0 && (
+          {error && (
+            <div
+              role="alert"
+              className="px-2.5 py-2 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-soft)] text-[12px] leading-snug"
+            >
+              {error}
+            </div>
+          )}
+
+          {/* The user's own models */}
+          {ownFiles.length > 0 && (
             <section className="pt-3 border-t border-[var(--border-subtle)]">
               <h3 className="text-[12px] font-semibold text-[var(--ink-secondary)] mb-2 flex items-center gap-1.5">
                 <HardDrive size={13} strokeWidth={1.7} />
-                Discovered ONNX &amp; bundles
+                Your models ({ownFiles.length})
               </h3>
-              <div className="space-y-1">
-                {quickLocalFiles.map((f) => {
+              <ul className="space-y-1">
+                {ownFiles.map((f) => {
                   const key = `file:${f.path}`;
                   return (
-                    <div
+                    <li
                       key={f.path}
                       className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)]"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0" title={f.path}>
                         <div className="font-mono text-[12px] truncate">{f.name}</div>
-                        <div className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums truncate">
-                          {f.kind} {formatBytes(f.size_bytes)}
+                        <div
+                          className={`text-[11px] text-[var(--ink-muted)] tabular-nums ${f.problem ? 'leading-snug' : 'truncate'}`}
+                        >
+                          {f.problem ?? describeLocalFile(f)}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busyKey !== null}
-                        onClick={() => executeLoad(key, { model: f.path, device })}
-                        className="odii-btn-secondary h-7 px-2.5 text-[11.5px] shrink-0 flex items-center gap-1"
-                      >
-                        {busyKey === key ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : (
-                          'Load'
-                        )}
-                      </button>
-                    </div>
+                      {!f.problem && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          aria-label={`Load ${f.name}`}
+                          onClick={() => void loadFile(key, f)}
+                          className="odii-btn-secondary h-7 px-2.5 text-[11.5px] shrink-0 flex items-center gap-1"
+                        >
+                          {busyKey === key ? <Loader2 size={12} className="animate-spin" /> : 'Load'}
+                        </button>
+                      )}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </section>
           )}
 
@@ -384,7 +322,7 @@ export function ModelManagerPopover({
             <section className="pt-3 border-t border-[var(--border-subtle)]">
               <h3 className="text-[12px] font-semibold text-[var(--ink-secondary)] mb-2 flex items-center gap-1.5">
                 <Box size={13} strokeWidth={1.7} />
-                Ready locally ({readyCatalog.length})
+                Built-in models on this computer ({readyCatalog.length})
               </h3>
               <div className="grid grid-cols-2 gap-1.5">
                 {readyCatalog.slice(0, 12).map((m) => {
@@ -399,7 +337,6 @@ export function ModelManagerPopover({
                         executeLoad(key, {
                           model: m.name,
                           weights: m.default_weights || preferredWeight || undefined,
-                          device,
                         })
                       }
                       className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-left transition-colors"

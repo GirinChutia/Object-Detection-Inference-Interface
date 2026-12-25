@@ -121,7 +121,7 @@ report = odii.evaluate(
 odii compare voc2007 yolox-s=weights/yolox_s.pth yolov7=weights/v7.pt rfdetr-s --export
 ```
 
-Give each model as `NAME=WEIGHTS`, or pass the path of an ODII bundle or a YOLO-style `.onnx` file. RF-DETR and D-FINE names download their own weights. The dataset can be `voc2007` or your own images in any format on this page.
+Give each model as `NAME=WEIGHTS`, or pass the path of a trained model, an ODII bundle, or a YOLO-style `.onnx` file. Add options for one model after commas, such as `best.pth,names=data.yaml,size=512`. RF-DETR and D-FINE names download their own weights. The dataset can be `voc2007` or your own images in any format on this page.
 
 With `--export`, ODII also exports each PyTorch model to ONNX and measures the exported version. You need the `export` extra for that, and the `detr` extra for RF-DETR and D-FINE. For a quick look before a long run, add `--limit 100`.
 

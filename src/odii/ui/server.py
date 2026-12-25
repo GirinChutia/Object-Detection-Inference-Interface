@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -13,13 +14,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 from . import api
 from .state import APIError, StudioState
 
 _LOG = logging.getLogger(__name__)
 
+MAX_MODEL_BYTES = 4 * 1024**3
 MAX_BODY_BYTES = 200 * 1024 * 1024  # 200 MB (allows video uploads)
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 _CHUNK_SIZE = 64 * 1024
@@ -60,7 +62,7 @@ _FALLBACK_HTML = """<!doctype html>
     p { margin: 0 0 12px; color: #c9c3b4; line-height: 1.5; font-size: 14px; }
     code {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      background: #17211f; color: #ff8a65; padding: 2px 6px; border-radius: 4px;
+      background: #17211f; color: #a5e6be; padding: 2px 6px; border-radius: 4px;
     }
   </style>
 </head>
@@ -70,7 +72,7 @@ _FALLBACK_HTML = """<!doctype html>
     <p>Static frontend assets were not found in <code>src/odii/ui/static/index.html</code>.</p>
     <p>Build the frontend (e.g. <code>cd frontend &amp;&amp; npm run build</code>) or run the Vite
        dev server proxying <code>/api</code> to this process.</p>
-    <p>Health check: <a href="/api/health" style="color:#ff8a65">/api/health</a></p>
+    <p>Health check: <a href="/api/health" style="color:#a5e6be">/api/health</a></p>
   </main>
 </body>
 </html>
@@ -110,6 +112,24 @@ def _parse_range(header: str, size: int) -> tuple[int, int] | None:
     return start, end
 
 
+def _is_loopback(host: str | None) -> bool:
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _hostname(netloc: str) -> str | None:
+    try:
+        return urlsplit(f"//{netloc}").hostname
+    except ValueError:
+        return None
+
+
 class _ThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -118,13 +138,49 @@ class _ThreadingHTTPServer(ThreadingHTTPServer):
 def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
     state = server_wrapper.state
     static_dir = server_wrapper.static_dir
+    local_only = _is_loopback(server_wrapper.host)
 
     class _Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
             return
 
+        def _refusal(self) -> str | None:
+            """Why not to answer this request, or None. It refuses requests that other websites make
+            through the user's browser.
+
+            Studio can read local files and load models, and a model may run code, so a page
+            the user happens to visit must not reach it.
+            """
+            host = self.headers.get("Host", "")
+            origin = self.headers.get("Origin")
+            if local_only and host and not _is_loopback(_hostname(host)):
+                return f"ODII Studio only answers on this computer, not as {host}."
+            if origin is not None and not self._own_origin(origin, host):
+                return "ODII Studio doesn't answer requests from other websites."
+            return None
+
+        def _refused(self) -> bool:
+            message = self._refusal()
+            if message is None:
+                return False
+            self.close_connection = True  # the body, if any, stays unread
+            self._send_error_json(403, message, "FORBIDDEN")
+            return True
+
+        @staticmethod
+        def _own_origin(origin: str, host: str) -> bool:
+            netloc = origin.partition("://")[2]
+            # the Vite development server runs on another local port
+            return bool(netloc) and (
+                netloc == host or (_is_loopback(_hostname(netloc)) and _is_loopback(_hostname(host)))
+            )
+
         def _add_cors(self) -> None:
-            self.send_header("Access-Control-Allow-Origin", "*")
+            origin = self.headers.get("Origin")
+            if origin is None or self._refusal() is not None:
+                return
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header(
                 "Access-Control-Allow-Headers",
@@ -305,13 +361,45 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
             # SPA fallback for client-side routes.
             self._send_file(index_file, content_type="text/html; charset=utf-8", allow_range=False)
 
+        def _receive_model(self, filename: str) -> dict[str, Any]:
+            """Write the request body to a temporary file as it arrives; weights can be large."""
+            try:
+                left = int(self.headers.get("Content-Length", ""))
+            except ValueError as exc:
+                raise APIError(400, "Invalid Content-Length header", code="BAD_REQUEST") from exc
+            if not 0 < left <= MAX_MODEL_BYTES:
+                self.close_connection = True
+                raise APIError(413 if left > 0 else 400,
+                               "The file is empty" if left <= 0 else "The file is over 4 GB. Type "
+                               "its path instead.", code="BAD_REQUEST")
+            try:
+                path = state.new_model_upload(filename)
+            except APIError:
+                self.close_connection = True
+                raise
+            with path.open("wb") as out:
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    left -= len(chunk)
+            if left:
+                path.unlink()
+                raise APIError(400, "The upload was cut off", code="BAD_REQUEST")
+            return {"path": str(path), "name": path.name}
+
         def do_OPTIONS(self) -> None:
+            if self._refused():
+                return
             self.send_response(204)
             self._add_cors()
             self.send_header("Content-Length", "0")
             self.end_headers()
 
         def do_GET(self) -> None:
+            if self._refused():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             query = parse_qs(parsed.query)
@@ -367,6 +455,8 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 self._send_error_json(500, "Internal server error", "INTERNAL")
 
         def do_POST(self) -> None:
+            if self._refused():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             query = parse_qs(parsed.query)
@@ -375,6 +465,13 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/models/load":
                     payload = self._read_json()
                     self._send_json(200, api.handle_load_model(state, payload))
+                    return
+                if path == "/api/models/inspect":
+                    payload = self._read_json()
+                    self._send_json(200, api.handle_inspect_model(state, payload))
+                    return
+                if path == "/api/models/upload":
+                    self._send_json(200, self._receive_model((query.get("name") or [""])[0]))
                     return
                 if path == "/api/media/upload":
                     body = self._read_body()
@@ -425,6 +522,8 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 self._send_error_json(500, "Internal server error", "INTERNAL")
 
         def do_DELETE(self) -> None:
+            if self._refused():
+                return
             parsed = urlparse(self.path)
             path = parsed.path
             try:
@@ -544,6 +643,7 @@ def serve_ui(
     initial_target: str | None = None,
     initial_weights: str | None = None,
     initial_device: str | None = None,
+    initial_options: dict[str, Any] | None = None,
 ) -> None:
     """Start ODII Studio and block until interrupted."""
     server = UIServer(
@@ -558,5 +658,6 @@ def serve_ui(
             target=initial_target,
             weights=initial_weights,
             device=initial_device,
+            options=initial_options,
         )
     server.serve_forever(open_browser=open_browser)

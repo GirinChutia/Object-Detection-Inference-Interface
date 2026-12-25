@@ -57,6 +57,11 @@ def _load_entry_points() -> None:
             warnings.warn(f"Could not load odii.models entry point {ep.name!r}: {e}")
 
 
+def has(name: str) -> bool:
+    _load_entry_points()
+    return name.lower() in _REGISTRY or name.lower() in _ALIASES
+
+
 def resolve(name: str) -> ModelEntry:
     _load_entry_points()
     key = name.lower()
@@ -67,6 +72,11 @@ def resolve(name: str) -> ModelEntry:
     close = difflib.get_close_matches(name.lower(), known + sorted(_ALIASES), n=3)
     hint = f" Did you mean: {', '.join(close)}?" if close else ""
     raise KeyError(f"Unknown model {name!r}.{hint} Available: {', '.join(known) or '(none)'}")
+
+
+def default_weights(name: str) -> str | None:
+    """The Hugging Face ID that holds a model's weights, or None if they need a local file."""
+    return resolve(name).metadata.get("hub_id") if has(name) else None
 
 
 def list_models() -> list[dict]:

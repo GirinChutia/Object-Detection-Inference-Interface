@@ -443,7 +443,7 @@ def _resolve_class_names(names: list[str], n_classes: int, explicit) -> list[str
         return resolved
     if _is_coco(names):
         return load_coco_names()
-    if names and all(re.fullmatch(r"LABEL_\d+", n) for n in names):
+    if names and all(re.fullmatch(r"(LABEL|class)_\d+", n) for n in names):
         warnings.warn(f"class_names not given for a {n_classes}-class model; "
                       "using class_0, class_1, ...", stacklevel=3)
         return [f"class_{i}" for i in range(n_classes)]

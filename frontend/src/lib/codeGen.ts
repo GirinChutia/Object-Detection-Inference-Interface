@@ -22,6 +22,11 @@ function normalizeCliDevice(device: string | undefined): string | null {
   return null;
 }
 
+/** Quote a shell argument only when it needs it. */
+function shellArg(text: string): string {
+  return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
 export function buildPythonSnippet(s: CodeGenState): string {
   const modelTarget = s.model?.target || 'rfdetr-s';
   const weightsArg = s.model?.weights ? `, weights=${JSON.stringify(s.model.weights)}` : '';
@@ -54,6 +59,18 @@ export function buildPythonSnippet(s: CodeGenState): string {
 
   const loadArgs: string[] = [JSON.stringify(modelTarget)];
   if (weightsArg) loadArgs.push(weightsArg.slice(2));
+  const options = s.model?.options ?? {};
+  if (options.names) {
+    loadArgs.push(
+      Array.isArray(options.names)
+        ? `class_names=[${options.names.map((n) => JSON.stringify(n)).join(', ')}]`
+        : `class_names=${JSON.stringify(options.names)}`,
+    );
+  }
+  if (options.config) loadArgs.push(`config=${JSON.stringify(options.config)}`);
+  if (options.exp) loadArgs.push(`exp=${JSON.stringify(options.exp)}`);
+  if (options.size) loadArgs.push(`size=${options.size}`);
+  if (options.trust) loadArgs.push('trust=True');
   if (deviceArg) loadArgs.push(deviceArg.slice(2));
   if (preHooks.length > 0) loadArgs.push(`pre_hooks=[${preHooks.join(', ')}]`);
   if (s.qualityEnabled) loadArgs.push(`quality_gate=InputQualityGate(min_blur=${s.minBlur})`);
@@ -86,8 +103,16 @@ export function buildPythonSnippet(s: CodeGenState): string {
 
 export function buildCliSnippet(s: CodeGenState): string {
   const modelTarget = s.model?.target || 'rfdetr-s';
-  const parts: string[] = ['odii predict', modelTarget, s.imageName];
-  if (s.model?.weights) parts.push('--weights', s.model.weights);
+  const parts: string[] = ['odii predict', shellArg(modelTarget), shellArg(s.imageName)];
+  if (s.model?.weights) parts.push('--weights', shellArg(s.model.weights));
+  const options = s.model?.options ?? {};
+  if (options.names) {
+    parts.push('--names', shellArg([options.names].flat().join(',')));
+  }
+  if (options.config) parts.push('--config', shellArg(options.config));
+  if (options.exp) parts.push('--exp', shellArg(options.exp));
+  if (options.size) parts.push('--size', String(options.size));
+  if (options.trust) parts.push('--trust');
   const safeDevice = normalizeCliDevice(s.model?.device);
   if (safeDevice) parts.push('--device', safeDevice);
   parts.push('--conf', s.conf.toFixed(2));

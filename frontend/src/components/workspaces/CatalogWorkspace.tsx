@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { HardDrive, Loader2, Search } from 'lucide-react';
 import { ApiError } from '../../api';
 import type { CatalogModel, LoadedModel, LocalFile } from '../../types';
-import { formatBytes } from '../../lib/format';
+import { describeLocalFile } from '../../lib/modelFiles';
 import { InfoTip } from '../InfoTip';
 
 type SortMetric = 'voc_ap' | 'voc_ap50' | 'voc_aps' | 'voc_apm' | 'voc_apl' | 'voc_export_ap';
@@ -38,6 +38,7 @@ interface CatalogWorkspaceProps {
   onLoadModel: (payload: { model: string; weights?: string; device?: string }) => Promise<LoadedModel>;
   onSelectActiveAndInspect: (id: string) => void;
   onOpenModelManager: () => void;
+  onCompleteModel: (path: string) => void;
   onToast: (kind: 'info' | 'success' | 'error', message: string) => void;
 }
 
@@ -47,6 +48,7 @@ export function CatalogWorkspace({
   onLoadModel,
   onSelectActiveAndInspect,
   onOpenModelManager,
+  onCompleteModel,
   onToast,
 }: CatalogWorkspaceProps) {
   const [family, setFamily] = useState('All');
@@ -89,8 +91,7 @@ export function CatalogWorkspace({
       onToast('success', `Loaded ${loaded.label}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TRUST_REQUIRED') {
-        onOpenModelManager();
-        onToast('info', 'Confirm checkpoint trust in Model Manager to load this file.');
+        onCompleteModel(payload.weights || payload.model);
       } else {
         onToast('error', err instanceof Error ? err.message : 'Failed to load model');
       }
@@ -99,10 +100,7 @@ export function CatalogWorkspace({
     }
   }
 
-  const standaloneOnnx = useMemo(
-    () => localFiles.filter((f) => f.kind === 'onnx' || f.kind === 'bundle'),
-    [localFiles],
-  );
+  const ownFiles = useMemo(() => localFiles.filter((f) => !f.standard), [localFiles]);
 
   return (
     <div className="h-full flex flex-col overflow-hidden bg-[var(--bg-canvas)]">
@@ -166,50 +164,68 @@ export function CatalogWorkspace({
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-5 items-start max-w-[1600px] mx-auto">
           {/* Left Primary Column: Local ONNX + Built-in Catalog Table */}
           <div className="min-w-0 space-y-4">
-            {standaloneOnnx.length > 0 && (
-              <section className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[13px] font-semibold flex items-center gap-2 text-[var(--ink)]">
-                    <HardDrive size={14} strokeWidth={1.7} className="text-[var(--optic)]" />
-                    <span>Discovered ONNX models</span>
-                    <span className="font-mono text-[11px] font-normal text-[var(--ink-muted)] tabular-nums">
-                      ({standaloneOnnx.length})
-                    </span>
-                  </h2>
-                  <span className="text-[11px] font-mono text-[var(--ink-muted)]">
-                    Torch-free local files
+            <section className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-panel)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[13px] font-semibold flex items-center gap-2 text-[var(--ink)]">
+                  <HardDrive size={14} strokeWidth={1.7} className="text-[var(--optic)]" />
+                  <span>Your models</span>
+                  <span className="font-mono text-[11px] font-normal text-[var(--ink-muted)] tabular-nums">
+                    ({ownFiles.length})
                   </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {standaloneOnnx.map((f) => {
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenModelManager}
+                  className="odii-btn-primary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0"
+                >
+                  Load your model
+                </button>
+              </div>
+              {ownFiles.length === 0 ? (
+                <p className="text-[12px] text-[var(--ink-secondary)] leading-snug">
+                  Models you put in the weights or output folder appear here.
+                </p>
+              ) : (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {ownFiles.map((f) => {
                     const key = `local:${f.path}`;
                     return (
-                      <div
+                      <li
                         key={f.path}
-                        className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] transition-colors"
+                        title={f.path}
+                        className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)]"
                       >
                         <div className="min-w-0">
                           <div className="font-mono text-[11.5px] font-semibold truncate text-[var(--ink)]">
                             {f.name}
                           </div>
-                          <div className="text-[10.5px] font-mono text-[var(--ink-muted)] tabular-nums truncate">
-                            {f.kind} · {formatBytes(f.size_bytes)}
+                          <div className="text-[11px] text-[var(--ink-muted)] tabular-nums truncate">
+                            {f.problem ? "Can't be opened directly" : describeLocalFile(f)}
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleLoad(key, { model: f.path })}
-                          className="odii-btn-secondary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0 flex items-center gap-1"
-                        >
-                          {busyKey === key ? <Loader2 size={12} className="animate-spin" /> : 'Load'}
-                        </button>
-                      </div>
+                        {f.problem ? (
+                          <InfoTip label={`Why ${f.name} can't be opened`} text={f.problem} />
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            aria-label={`Load ${f.name}`}
+                            onClick={() =>
+                              f.needs.length > 0
+                                ? onCompleteModel(f.path)
+                                : void handleLoad(key, { model: f.path })
+                            }
+                            className="odii-btn-secondary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0 flex items-center gap-1"
+                          >
+                            {busyKey === key ? <Loader2 size={12} className="animate-spin" /> : 'Load'}
+                          </button>
+                        )}
+                      </li>
                     );
                   })}
-                </div>
-              </section>
-            )}
+                </ul>
+              )}
+            </section>
 
             {/* Built-in Catalog Table */}
             <section className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-panel)] overflow-hidden">

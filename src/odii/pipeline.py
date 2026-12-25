@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -584,6 +585,9 @@ class Pipeline:
         return results  # type: ignore[return-value]
 
 
+_NAMES_EXTS = (".txt", ".names", ".yaml", ".yml")
+
+
 def _resolve_names(names) -> list[str]:
     if names is None:
         return load_coco_names()
@@ -591,8 +595,39 @@ def _resolve_names(names) -> list[str]:
         p = Path(names)
         if not p.is_file():
             raise FileNotFoundError(f"Class names file not found: {p}")
-        return [ln.strip() for ln in p.read_text().splitlines() if ln.strip()]
+        if p.suffix.lower() in (".yaml", ".yml"):
+            return _yaml_names(p)
+        return [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip()]
     return list(names)
+
+
+def _yaml_names(path: Path) -> list[str]:
+    """The ``names`` of a YOLO data.yaml, which are a list or a dict keyed by class number."""
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        names = data["names"]
+        if isinstance(names, dict):
+            names = [names[k] for k in sorted(names, key=int)]
+    except (yaml.YAMLError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"{path} has no `names` list") from exc
+    if not isinstance(names, list) or not names:
+        raise ValueError(f"{path} has no `names` list")
+    return [str(n) for n in names]
+
+
+def parse_names(text):
+    """Class names typed by a person: the path of a file, or the names separated by commas.
+
+    Returns a path unchanged, so that a missing file is reported when the model loads.
+    """
+    if text is None or not isinstance(text, str):
+        return text
+    path = Path(text.strip())
+    if path.is_file() or path.suffix.lower() in _NAMES_EXTS or "/" in text or "\\" in text:
+        return str(path)
+    return [n.strip() for n in re.split(r"[,\n]", text) if n.strip()] or None
 
 
 def load_coco_names() -> list[str]:

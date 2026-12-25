@@ -69,6 +69,8 @@ odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --json
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4
 ```
 
+For a model you trained, pass the path of its file, as in `odii predict best.pth photo.jpg --names data.yaml`. See [Use your trained model](trained-models.md).
+
 The [tracking guide](features.md#tracking) explains `odii track`. To see every option of a command, run `odii <command> --help`.
 
 <details>

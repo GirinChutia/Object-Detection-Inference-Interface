@@ -6,6 +6,7 @@ import io
 import json
 import threading
 import time
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -156,6 +157,18 @@ def _encode_jpeg(width: int = 200, height: int = 160) -> bytes:
     return buf.tobytes()
 
 
+def _write_yolov7(path: Path, classes: int) -> Path:
+    """A checkpoint holding only the tensor that gives YOLOv7 and its class count away."""
+    rows = 3 * (5 + classes)
+    pickled = (
+        "(dS'105.heads.0.head_conv.weight'\nctorch._utils\n_rebuild_tensor_v2\n"
+        f"(NI0\n(I{rows}\nI1\nttRs."
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("archive/data.pkl", pickled)
+    return path
+
+
 @pytest.fixture()
 def studio(tmp_path: Path):
     samples = tmp_path / "samples"
@@ -164,7 +177,9 @@ def studio(tmp_path: Path):
 
     weights = tmp_path / "weights"
     weights.mkdir(parents=True, exist_ok=True)
-    (weights / "v7.pt").write_bytes(b"fake-pt")
+    _write_yolov7(weights / "v7.pt", classes=80)
+    _write_yolov7(weights / "helmets.pt", classes=3)
+    (weights / "damaged.pt").write_bytes(b"fake-pt")
     (weights / "dental.onnx").write_bytes(b"fake-onnx")
     bundle = weights / "my_bundle"
     bundle.mkdir()
@@ -191,11 +206,10 @@ def test_health_cors_and_fallback_html(studio):
     with _client(server.url) as client:
         opt = client.options("/api/health")
         assert opt.status_code == 204
-        assert opt.headers.get("access-control-allow-origin") == "*"
+        assert "access-control-allow-origin" not in opt.headers
 
         r = client.get("/api/health")
         assert r.status_code == 200
-        assert r.headers.get("access-control-allow-origin") == "*"
         data = r.json()
         assert data["status"] == "ok"
         assert data["loaded_models"] == 0
@@ -250,6 +264,14 @@ def test_catalog_merges_voc_scores_and_local_files(studio):
         assert kinds["dental.onnx"] == "onnx"
         assert kinds["my_bundle"] == "bundle"
         assert kinds["v7.pt"] == "weights"
+
+        # a model trained on other classes is listed, and doesn't stand in for the built-in one
+        files = {f["name"]: f for f in data["local_files"]}
+        assert files["helmets.pt"]["suggested_model"] == "yolov7"
+        assert files["helmets.pt"]["needs"] == ["names"] and files["helmets.pt"]["num_classes"] == 3
+        assert files["v7.pt"]["standard"] and not files["helmets.pt"]["standard"]
+        assert [Path(p).name for p in models["yolov7"]["local_paths"]] == ["v7.pt"]
+        assert "damaged" in files["damaged.pt"]["problem"]
 
 
 def test_models_load_list_delete_and_error_codes(studio):
@@ -714,3 +736,122 @@ def test_cli_ui_parser_defaults_and_flags():
     assert b.samples_dir == "my_samples"
     assert b.weights_dir == "my_weights"
     assert b.trust is True
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://evil.example"}, {"Origin": "null"}, {"Host": "evil.example"},
+    {"Host": "evil.example:7860", "Origin": "http://evil.example:7860"},
+])
+def test_other_websites_are_refused(studio, headers):
+    server, _ = studio
+    with _client(server.url) as client, patch("odii.load") as load:
+        for method, path in (("GET", "/api/catalog"), ("POST", "/api/models/load"),
+                             ("POST", "/api/models/upload?name=a.pt"), ("DELETE", "/api/models/x"),
+                             ("OPTIONS", "/api/models/load")):
+            res = client.request(method, path, headers=headers, content=b"{}" * (method == "POST"))
+            assert res.status_code == 403, (method, path)
+            assert res.json()["code"] == "FORBIDDEN"
+            assert "access-control-allow-origin" not in res.headers
+        load.assert_not_called()
+
+
+def test_own_page_and_dev_server_are_allowed(studio):
+    server, _ = studio
+    with _client(server.url) as client:
+        for origin in (server.url, "http://localhost:5173"):
+            res = client.get("/api/health", headers={"Origin": origin})
+            assert res.status_code == 200
+            assert res.headers["access-control-allow-origin"] == origin
+
+
+def test_a_server_opened_to_the_network_accepts_its_own_name(tmp_path):
+    with (
+        UIServer(host="0.0.0.0", port=0, root_dir=tmp_path) as server,
+        _client(f"http://127.0.0.1:{server.server_address[1]}") as client,
+    ):
+        own = {"Host": "studio.lan:7860", "Origin": "http://studio.lan:7860"}
+        assert client.get("/api/health", headers=own).status_code == 200
+        other = {"Host": "studio.lan:7860", "Origin": "https://evil.example"}
+        assert client.get("/api/health", headers=other).status_code == 403
+
+
+def test_inspect_says_what_is_missing(studio):
+    server, tmp_path = studio
+    path = str(tmp_path / "weights" / "helmets.pt")
+    names = tmp_path / "data.yaml"
+    names.write_text("names: [a, b, c]")
+    with _client(server.url) as client:
+        def inspect(**payload):
+            return client.post("/api/models/inspect", json=payload)
+
+        info = inspect(model=f"  '{path}' ").json()["info"]  # as pasted from a file manager
+        assert (info["name"], info["model"], info["title"]) == ("helmets.pt", "yolov7", "YOLOv7")
+        assert info["needs"] == ["names"] and info["names_problem"] is None
+        assert inspect(model=path, names="a, b").json()["info"]["names_problem"] == (
+            "The model has 3 classes, but this gives 2 names.")
+        assert inspect(model=path, names=str(names)).json()["info"]["given_names"] == ["a", "b", "c"]
+        assert "not found" in inspect(model=path, names="no.txt").json()["info"]["names_problem"]
+        assert inspect(model="rfdetr-s").json()["info"]["auto_download"] is True
+        assert inspect(model="yolox-s").json()["info"]["auto_download"] is False
+        assert "damaged" in inspect(
+            model=str(tmp_path / "weights" / "damaged.pt")).json()["info"]["problem"]
+        assert inspect(model="nope.pt").status_code == 404
+        assert inspect(model=" ").status_code == 400
+
+
+def test_trained_file_loads_with_its_options(studio):
+    server, tmp_path = studio
+    path = str(tmp_path / "weights" / "helmets.pt")
+    with _client(server.url) as client:
+        with patch("odii.load", return_value=_make_fake_pipeline()) as load:
+            res = client.post("/api/models/load", json={
+                "model": path, "names": "hat, vest, boots", "size": 512})
+        assert res.status_code == 200
+        load.assert_called_once_with(path, weights=None, device="auto",
+                                     class_names=["hat", "vest", "boots"], size=512)
+        model = res.json()["model"]
+        assert (model["label"], model["target"], model["weights"]) == ("helmets.pt", "yolov7", path)
+        assert model["options"] == {"names": ["hat", "vest", "boots"], "size": 512}
+
+        with patch("odii.load", return_value=_make_fake_pipeline()) as load:
+            client.post("/api/models/load", json={"model": "rfdetr-s"})
+        assert load.call_args.kwargs["weights"] == "Roboflow/rf-detr-small"
+
+        with patch("odii.load", side_effect=RuntimeError("size mismatch")):
+            res = client.post("/api/models/load", json={"model": path})
+        assert res.status_code == 400 and "size mismatch" in res.json()["error"]
+
+
+def test_uploaded_model_file(studio):
+    server, tmp_path = studio
+    data = (tmp_path / "weights" / "helmets.pt").read_bytes()
+    with _client(server.url) as client:
+        saved = client.post("/api/models/upload", params={"name": "../my best.pt"}, content=data)
+        assert saved.status_code == 200
+        path = Path(saved.json()["path"])
+        assert saved.json()["name"] == "my best.pt" and path.read_bytes() == data
+        assert server.state.temp_path in path.parents
+        assert client.post("/api/models/inspect",
+                           json={"model": str(path)}).json()["info"]["model"] == "yolov7"
+        with patch("odii.load", return_value=_make_fake_pipeline()):
+            model = client.post("/api/models/load", json={"model": str(path)}).json()["model"]
+        assert model["weights"] == model["label"] == "my best.pt"  # not the temporary path
+
+        for name, content in (("photo.jpg", b"x"), ("a.sh", b"x"), ("", b"x"), ("a.pt", b"")):
+            res = client.post("/api/models/upload", params={"name": name}, content=content)
+            assert res.status_code == 400, name
+    server.shutdown()
+    assert not path.exists()
+
+
+def test_cli_ui_starts_with_a_trained_file(monkeypatch):
+    import odii.ui.server as ui
+
+    seen = {}
+    monkeypatch.setattr(ui, "serve_ui", lambda **kw: seen.update(kw))
+    with patch("odii.load", return_value=_make_fake_pipeline()) as load:
+        assert cli.main(["ui", "rfdetr-s"]) == 0
+        assert load.call_args.kwargs["weights"] == "Roboflow/rf-detr-small"
+        assert cli.main(["ui", "best.pt", "--names", "a,b", "--size", "512"]) == 0
+    assert seen["initial_target"] == "best.pt"
+    assert {k: v for k, v in seen["initial_options"].items() if v} == {"names": ["a", "b"], "size": 512}

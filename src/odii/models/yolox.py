@@ -31,8 +31,8 @@ class YoloxPreprocessor(Preprocessor):
     fixed_size = True
     stride = 32
 
-    def __init__(self, size: int = 640):
-        self.size = (size, size)
+    def __init__(self, size: int | tuple[int, int] = 640):
+        self.size = size
 
     @property
     def size(self) -> tuple[int, int]:
@@ -158,14 +158,34 @@ def load_exp_file(path):
     return mod.Exp()
 
 
+def _fit_standard_size(state, variant: str, name: str) -> int:
+    """The number of classes in a file of a standard size; other sizes need their own exp file."""
+    from .identify import yolox_variant
+
+    found = yolox_variant({k: tuple(v.shape) for k, v in state.items()})
+    if found is None:
+        raise ValueError(f"{name} is not a standard YOLOX size (s, m, l or x). Pass the "
+                         "experiment file you trained it with as exp= (or --exp).")
+    if found != variant:
+        raise ValueError(f"{name} does not fit yolox-{variant}, but it does fit yolox-{found}. "
+                         f"Load it with the name yolox-{found}.")
+    return int(state["head.cls_preds.0.weight"].shape[0])
+
+
 def build(variant: str = "s", *, weights=None, device="auto", class_names=None, exp=None,
-          size: int = 640, dtype: str = "fp32", trust: bool = False, **_):
+          size: int | None = None, dtype: str = "fp32", trust: bool = False, **_):
     p = check_weights_path(weights, ".pth", WEIGHTS_URL)
+    ckpt = load_checkpoint(p, trust=trust)
+    if not isinstance(ckpt, dict) or "head.cls_preds.0.weight" not in (ckpt.get("model") or {}):
+        raise ValueError(f"{p.name} is not a YOLOX checkpoint.")
     if exp is None:
         with as_file(files("odii").joinpath(f"data/yolox_exps/yolox_{variant}.py")) as f:
             exp_obj = load_exp_file(f)
+        exp_obj.num_classes = _fit_standard_size(ckpt["model"], variant, p.name)
+        size = size or 640
     else:
         exp_obj = load_exp_file(exp)
+        size = size or tuple(exp_obj.test_size)
     num_classes = int(exp_obj.num_classes)
 
     names = class_names
@@ -181,11 +201,11 @@ def build(variant: str = "s", *, weights=None, device="auto", class_names=None, 
 
         names = _resolve_names(names)
     if len(names) != num_classes:
-        raise ValueError(f"class_names has {len(names)} entries but the YOLOX experiment "
-                         f"has num_classes={num_classes}; pass exp= for a custom model")
+        raise ValueError(f"class_names has {len(names)} entries but the model has "
+                         f"num_classes={num_classes}")
 
-    model = exp_obj.get_model()
-    ckpt = load_checkpoint(p, trust=trust)
+    with module_aliases({"yolox": _VENDOR}):  # upstream's nano file imports it in get_model
+        model = exp_obj.get_model()
     model.load_state_dict(ckpt["model"])
     stage = ModelStage(model, input_format="yolox_bgr255_nchw",
                        output_format="yolox_decoded_xywh_obj_cls", num_classes=num_classes,

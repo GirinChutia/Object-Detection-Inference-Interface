@@ -9,9 +9,13 @@ WEIGHTS_URL = "https://pjreddie.com/media/files/yolov3.weights"
 
 
 def build(variant: str = "", *, weights=None, device="auto", class_names=None, config=None,
-          size: int = 416, dtype: str = "fp32", **_):
+          size: int | None = None, dtype: str = "fp32", **_):
+    # a custom cfg states the size its model was trained at; the letterbox is square
+    def pre_for(width, height):
+        return Letterbox(size or (max(width, height) if config is not None else 416), pad_value=128)
+
     return build_darknet(
-        "yolov3", lambda width, height: Letterbox(size, pad_value=128), weights=weights,
+        "yolov3", pre_for, weights=weights,
         weights_url=WEIGHTS_URL, config=config, class_names=class_names, device=device,
         dtype=dtype,
     )

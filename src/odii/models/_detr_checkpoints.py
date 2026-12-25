@@ -180,7 +180,12 @@ def _load_dfine(path, variant, trust):
     rows = int(sd[key].shape[0])
     names = load_coco_names() if rows == 80 else None
     model = _instantiate("dfine", variant, _dfine_state(sd), rows, path.name)
-    return OriginalCheckpoint(model, names, None, None)
+    size = None
+    if "decoder.anchors" in sd:
+        from .identify import dfine_input_size
+
+        size = dfine_input_size(int(sd["decoder.anchors"].shape[1]), model.config.num_feature_levels)
+    return OriginalCheckpoint(model, names, None, size)
 
 
 def _check_family(path, sd, family):

@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ..models.identify import WEIGHT_EXTS, ModelFile, identify, is_model_folder
+
 # model_name -> metadata merged onto odii.list_models() entries.
 # Tuple order for voc: (ap, ap50, aps, apm, apl, export_ap)
 _VOC_SCORES: dict[str, tuple[float, float, float, float, float, float]] = {
@@ -35,36 +37,7 @@ _VOC_SCORES: dict[str, tuple[float, float, float, float, float, float]] = {
     "yolov3": (53.1, 82.5, 23.1, 39.2, 58.5, 53.1),
 }
 
-_WEIGHT_EXTS = frozenset({".pt", ".pth", ".weights"})
 _NO_HALF_MODELS = frozenset({"rfdetr-l", "dfine-n", "dfine-s", "dfine-m", "dfine-l", "dfine-x"})
-
-# Direct filename stem matches (lowercase) -> registered model name.
-_FILENAME_MODEL_MAP: dict[str, str] = {
-    "v7": "yolov7",
-    "yolov7": "yolov7",
-    "v9-t": "yolov9-t",
-    "v9-s": "yolov9-s",
-    "v9-m": "yolov9-m",
-    "v9-c": "yolov9-c",
-    "yolov9-t": "yolov9-t",
-    "yolov9-s": "yolov9-s",
-    "yolov9-m": "yolov9-m",
-    "yolov9-c": "yolov9-c",
-    "yolov9_t": "yolov9-t",
-    "yolov9_s": "yolov9-s",
-    "yolov9_m": "yolov9-m",
-    "yolov9_c": "yolov9-c",
-    "yolox_s": "yolox-s",
-    "yolox_m": "yolox-m",
-    "yolox_l": "yolox-l",
-    "yolox_x": "yolox-x",
-    "yolox-s": "yolox-s",
-    "yolox-m": "yolox-m",
-    "yolox-l": "yolox-l",
-    "yolox-x": "yolox-x",
-    "yolov3": "yolov3",
-    "yolov4": "yolov4",
-}
 
 _SAMPLE_HINTS: dict[str, str] = {
     "crossing_shibuya.jpg": "Dense street scene (1920x1080), great for tiling",
@@ -104,18 +77,29 @@ def sample_hint(name: str) -> str:
     return _SAMPLE_HINTS.get(name, "")
 
 
-def suggest_model_for_file(path: Path) -> str | None:
-    """Infer a registered ODII model name from a weight filename when unambiguous."""
-    suffix = path.suffix.lower()
-    if suffix not in _WEIGHT_EXTS:
-        return None
-    stem = path.stem.lower()
-    if stem in _FILENAME_MODEL_MAP:
-        return _FILENAME_MODEL_MAP[stem]
-    for prefix, model in _FILENAME_MODEL_MAP.items():
-        if stem == prefix or stem.startswith((prefix + "_", prefix + "-")):
-            return model
-    return None
+# (path, size, modified) -> what the file is, so that opening the catalog again is instant
+_IDENTIFIED: dict[tuple[str, int, int], ModelFile] = {}
+
+
+def _describe(path: Path) -> dict[str, Any]:
+    """Catalog fields read from the file itself, without PyTorch and without running its code."""
+    ident = path / "config.json" if path.is_dir() else path
+    try:
+        stat = ident.stat()
+        key = (str(path), stat.st_size, stat.st_mtime_ns)
+        if key not in _IDENTIFIED:
+            _IDENTIFIED[key] = identify(path)
+        info = _IDENTIFIED[key]
+    except (OSError, ValueError) as exc:
+        info = ModelFile(str(path), "checkpoint", problem=str(exc))
+    return {
+        "suggested_model": info.model,
+        "title": info.title,
+        "num_classes": info.num_classes,
+        "needs": list(info.needs),
+        "problem": info.problem,
+        "standard": info.is_coco and info.model is not None,
+    }
 
 
 def _hf_cache_exists(repo_id: str | None) -> bool:
@@ -124,6 +108,10 @@ def _hf_cache_exists(repo_id: str | None) -> bool:
     cache_dir = Path.home() / ".cache" / "huggingface" / "hub"
     repo_dir = cache_dir / f"models--{repo_id.replace('/', '--')}"
     return repo_dir.is_dir()
+
+
+_UNREAD: dict[str, Any] = {"suggested_model": None, "title": None, "num_classes": None,
+                           "needs": [], "problem": None, "standard": False}
 
 
 def _scan_dir_for_local_files(
@@ -154,6 +142,15 @@ def _scan_dir_for_local_files(
             if resolved in seen:
                 continue
             if entry.is_dir():
+                if is_model_folder(entry):
+                    seen.add(resolved)
+                    try:
+                        size = sum(f.stat().st_size for f in entry.glob("*.safetensors"))
+                    except OSError:
+                        size = 0
+                    results.append({"path": str(entry), "name": entry.name, "kind": "folder",
+                                    "size_bytes": size, **_describe(entry)})
+                    continue
                 if (entry / "odii.json").is_file():
                     seen.add(resolved)
                     onnx_path = entry / "model.onnx"
@@ -169,7 +166,7 @@ def _scan_dir_for_local_files(
                             "name": entry.name,
                             "kind": "bundle",
                             "size_bytes": size,
-                            "suggested_model": None,
+                            **_UNREAD,
                         }
                     )
                     continue
@@ -181,7 +178,7 @@ def _scan_dir_for_local_files(
             ext = entry.suffix.lower()
             if ext == ".onnx":
                 kind = "onnx"
-            elif ext in _WEIGHT_EXTS:
+            elif ext in WEIGHT_EXTS:
                 kind = "weights"
             else:
                 continue
@@ -196,7 +193,8 @@ def _scan_dir_for_local_files(
                     "name": entry.name,
                     "kind": kind,
                     "size_bytes": size,
-                    "suggested_model": suggest_model_for_file(entry),
+                    # opening an .onnx file takes a while, so it is read when it is picked
+                    **(_describe(entry) if kind == "weights" else _UNREAD),
                 }
             )
 
@@ -205,7 +203,7 @@ def _scan_dir_for_local_files(
 
 
 def discover_local_files(weight_dirs: list[Path]) -> list[dict[str, Any]]:
-    """Scan ``weight_dirs`` for `.onnx` models, ODII bundles, and local weight files."""
+    """Scan ``weight_dirs`` for ``.onnx`` files, bundles, checkpoints and model folders."""
     seen: set[Path] = set()
     files: list[dict[str, Any]] = []
     for directory in weight_dirs:
@@ -221,7 +219,8 @@ def build_catalog(raw_models: list[dict[str, Any]], weight_dirs: list[Path]) -> 
     local_by_model: dict[str, list[str]] = {}
     for entry in local_files:
         suggested = entry.get("suggested_model")
-        if suggested and entry["kind"] == "weights":
+        # a model trained on other classes must not stand in for the built-in one
+        if suggested and entry["standard"] and entry["kind"] in ("weights", "folder"):
             local_by_model.setdefault(suggested, []).append(entry["path"])
 
     models: list[dict[str, Any]] = []

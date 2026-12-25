@@ -6,6 +6,7 @@ import base64
 import copy
 import importlib.util
 import json
+import logging
 import queue
 import threading
 import time
@@ -22,14 +23,17 @@ import numpy as np
 
 from ..detections import Detections
 from ..enhancers.tiled import _compute_tile_grid
-from ..pipeline import Pipeline, _display_image, _load_for
+from ..models.identify import identify
+from ..pipeline import Pipeline, _display_image, _load_for, _resolve_names, parse_names
 from ..post.filters import SizeFilter, ZoneFilter
 from ..pre.hooks import ComposePre, ROICrop
 from ..pre.quality import InputQualityGate
+from ..registry import default_weights, has, resolve
 from ..runtime.serve import _concurrency_safe, _decode_image
 from .catalog_data import build_catalog
 from .state import APIError, LoadedModelEntry, StudioState, TrackJob
 
+_LOG = logging.getLogger(__name__)
 _MAX_PREVIEW_WIDTH = 960
 _PREVIEW_JPEG_QUALITY = 78
 _TRACK_QUEUE_MAX = 16
@@ -344,6 +348,67 @@ def handle_list_models(state: StudioState) -> dict[str, Any]:
     return {"models": state.list_models()}
 
 
+def _typed_path(value: Any) -> str | None:
+    """A path as people paste it: maybe quoted, with ``~`` or spaces around it."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise APIError(400, "Paths must be text", code="BAD_REQUEST")
+    text = value.strip()
+    if len(text) > 1 and text[0] == text[-1] and text[0] in "'\"":
+        text = text[1:-1]
+    return str(Path(text).expanduser()) if text.startswith("~") else text or None
+
+
+def _typed_names(value: Any) -> str | list[str] | None:
+    if isinstance(value, list):
+        return [str(n) for n in value] or None
+    return parse_names(_typed_path(value))
+
+
+def handle_inspect_model(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
+    """Say what a model name or file is, and what else is needed to load it."""
+
+    target = _typed_path(payload.get("model"))
+    if target is None:
+        raise APIError(400, "'model' is required", code="BAD_REQUEST")
+    if has(target):
+        entry = resolve(target)
+        info: dict[str, Any] = {
+            "kind": "name", "model": entry.name, "needs": [], "problem": None, "title": None,
+            "num_classes": None, "class_names": None, "input_size": entry.metadata.get("input_size"),
+            "auto_download": default_weights(target) is not None,
+        }
+    else:
+        try:
+            info = identify(
+                target,
+                config=_typed_path(payload.get("config")),
+                exp=_typed_path(payload.get("exp")),
+            ).to_dict()
+        except FileNotFoundError as exc:
+            raise APIError(404, str(exc), code="NOT_FOUND") from exc
+        except ImportError as exc:
+            raise APIError(400, str(exc), code="MISSING_EXTRA") from exc
+        except OSError as exc:
+            raise APIError(400, f"Can't read {target}: {exc.strerror}", code="BAD_REQUEST") from exc
+    info["name"] = Path(target).name
+
+    # the user's own class names, read back so that the page can show and count them
+    names, info["given_names"], info["names_problem"] = _typed_names(payload.get("names")), None, None
+    if names is not None:
+        try:
+            info["given_names"] = given = _resolve_names(names)
+            count = info.get("num_classes")
+            if count and len(given) != count:
+                info["names_problem"] = (
+                    f"The model has {count} {'class' if count == 1 else 'classes'}, but this "
+                    f"gives {len(given)} {'name' if len(given) == 1 else 'names'}.")
+        except (OSError, ValueError) as exc:
+            info["names_problem"] = str(exc)
+    return {"info": info}
+
+
 def handle_load_model(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
     import odii
 
@@ -351,24 +416,23 @@ def handle_load_model(state: StudioState, payload: dict[str, Any]) -> dict[str, 
     if not isinstance(model_target, str) or not model_target.strip():
         raise APIError(400, "'model' is required", code="BAD_REQUEST")
 
-    weights = payload.get("weights") or None
-    config = payload.get("config") or None
-    exp = payload.get("exp") or None
-    names = payload.get("names") or None
+    model_target = _typed_path(model_target)
+    weights = _typed_path(payload.get("weights"))
+    if weights is None:
+        weights = default_weights(model_target)
+    names = _typed_names(payload.get("names"))
     device = payload.get("device") or "auto"
-    trust = bool(payload.get("trust", False))
-
-    kw: dict[str, Any] = {}
-    if config:
-        kw["config"] = config
-    if exp:
-        kw["exp"] = exp
-    if trust:
-        kw["trust"] = True
+    kw: dict[str, Any] = {
+        "config": _typed_path(payload.get("config")),
+        "exp": _typed_path(payload.get("exp")),
+        "size": _as_optional_int(payload.get("size") or None, "size"),
+        "trust": bool(payload.get("trust", False)),
+    }
+    kw = {k: v for k, v in kw.items() if v}
 
     try:
         detector = odii.load(
-            model_target.strip(),
+            model_target,
             weights=weights,
             device=device,
             class_names=names,
@@ -386,12 +450,17 @@ def handle_load_model(state: StudioState, payload: dict[str, Any]) -> dict[str, 
     except KeyError as exc:
         msg = exc.args[0] if exc.args else str(exc)
         raise APIError(400, str(msg), code="BAD_REQUEST") from exc
+    except Exception as exc:  # a damaged file or a faulty experiment file can raise anything
+        _LOG.exception("Could not load %s", model_target)
+        raise APIError(400, f"Couldn't load {Path(model_target).name}: {exc}",
+                       code="BAD_REQUEST") from exc
 
     entry = state.register_model(
         detector,
-        target=model_target.strip(),
+        target=model_target,
         weights=weights,
         device=device,
+        options={**kw, "names": names},
     )
     return {"model": entry.to_dict()}
 

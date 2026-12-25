@@ -22,7 +22,7 @@ odii.evaluate(det, "data.yaml")     # measure accuracy on your own images
 odii.export(det, "bundle/")         # run without PyTorch
 ```
 
-Built-in models detect 80 COCO classes. For custom domains, load your own weights or [wrap your own model](#use-your-own-model).
+Built-in models detect 80 COCO classes. For your own classes, [load the model you trained](#use-your-own-model).
 
 ## Quickstart
 
@@ -164,6 +164,7 @@ Start the browser workbench to inspect detections, diff two runs with a split cu
 ```bash
 odii ui
 odii ui rfdetr-s
+odii ui best.pth --names data.yaml
 odii ui bundle/ --port 7860 --no-open
 ```
 
@@ -225,6 +226,22 @@ Model weights keep their upstream licenses, separate from ODII's Apache-2.0 lice
 
 ## Use your own model
 
+Give ODII the file your training produced. It reads from the file which model it is:
+
+```bash
+odii predict best.onnx photo.jpg                       # YOLO-style ONNX, such as an Ultralytics export
+odii predict best.pth photo.jpg --names data.yaml      # RF-DETR, D-FINE, or YOLOX checkpoint
+odii ui best.pth --names data.yaml                     # the same model in ODII Studio
+```
+
+```python
+det = odii.load("best.pth", class_names="data.yaml")
+```
+
+The [trained models guide](docs/trained-models.md) lists which file to use for each training tool, and when you need class names or an input size.
+
+### How it works
+
 Every detector runs through three replaceable stages:
 
 <p align="center">
@@ -235,14 +252,7 @@ Every detector runs through three replaceable stages:
   </picture>
 </p>
 
-### YOLO-style ONNX files
-
-Load a square-input detection `.onnx` file directly using only the `onnx` extra (tested with YOLOv5, YOLOv8, YOLOv10, YOLO11, and YOLO26 exports; see the [models guide](docs/models.md#yolo-style-onnx-files)):
-
-```python
-det = odii.load("best.onnx")        # class names come from the file
-det("photo.jpg")
-```
+YOLO-style `.onnx` files need only the `onnx` extra. We tested YOLOv5, YOLOv8, YOLOv10, YOLO11, and YOLO26 exports; see the [models guide](docs/models.md#yolo-style-onnx-files) for the layouts ODII reads.
 
 ### Custom PyTorch or ONNX networks
 
@@ -262,7 +272,8 @@ The [custom models guide](docs/custom-models.md) shows how to implement `MyPostp
 | Guide | Covers |
 | :--- | :--- |
 | [Features](docs/features.md) | Results, filters, zones, tiling, ensembles, video, and tracking |
-| [Built-in models](docs/models.md) | Input sizes, accuracy, and custom trained weights |
+| [Trained models](docs/trained-models.md) | Loading a model you trained, in Python, on the command line, and in Studio |
+| [Built-in models](docs/models.md) | Input sizes, accuracy, and ONNX layouts |
 | [Custom models](docs/custom-models.md) | Connecting your own network |
 | [Evaluation](docs/evaluation.md) | Measuring accuracy and comparing two models |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, benchmarks, and the CLI |

@@ -48,9 +48,10 @@ import { ConfHistogram } from '../ConfHistogram';
 import { CodePopover } from '../CodePopover';
 import { InfoTip } from '../InfoTip';
 import { OdiiMark } from '../OdiiMark';
+import { describeLocalFile } from '../../lib/modelFiles';
 import { buildCliSnippet, buildPythonSnippet } from '../../lib/codeGen';
 import { BRAND_MINT, getClassColor } from '../../lib/colors';
-import { downloadBlob, formatBytes, formatDuration, formatMs, parseScalesPreset } from '../../lib/format';
+import { downloadBlob, formatDuration, formatMs, parseScalesPreset } from '../../lib/format';
 import { isSupportedMediaFile, MEDIA_ACCEPT } from '../../lib/media';
 import type { CanvasBox } from '../../lib/canvasUtils';
 
@@ -61,6 +62,7 @@ interface InspectWorkspaceProps {
   onOpenModelManager: () => void;
   catalogModels: CatalogModel[];
   localFiles: LocalFile[];
+  onCompleteModel: (path: string) => void;
   onQuickLoadModel: (payload: {
     model: string;
     weights?: string;
@@ -85,6 +87,7 @@ export function InspectWorkspace({
   catalogModels,
   localFiles,
   onQuickLoadModel,
+  onCompleteModel,
   samples,
   uploads,
   onUploadFiles,
@@ -637,8 +640,7 @@ export function InspectWorkspace({
       onToast('success', `Loaded ${loaded.label}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'TRUST_REQUIRED') {
-        onOpenModelManager();
-        onToast('info', 'This checkpoint requires explicit trust confirmation in Model Manager.');
+        onCompleteModel(payload.weights || payload.model);
       } else {
         onToast('error', err instanceof Error ? err.message : 'Failed to load model');
       }
@@ -647,24 +649,24 @@ export function InspectWorkspace({
     }
   }
 
-  // Curated max 4 quick-load chips: up to 2 local ONNX/bundle files first, filled to 4 with top cached built-in models
+  // Up to 4 quick-load chips: the user's own models first, then built-in ones on this computer
   const quickLoadChips = useMemo(() => {
     const chips: Array<{
       key: string;
       name: string;
       meta: string;
       payload: { model: string; weights?: string };
+      incomplete?: boolean;
     }> = [];
 
-    const onnxFiles = localFiles
-      .filter((f) => f.kind === 'onnx' || f.kind === 'bundle')
-      .slice(0, 2);
-    for (const f of onnxFiles) {
+    const ownFiles = localFiles.filter((f) => !f.standard && !f.problem).slice(0, 3);
+    for (const f of ownFiles) {
       chips.push({
         key: `qs-file:${f.path}`,
         name: f.name,
-        meta: `${f.kind} ${formatBytes(f.size_bytes)}`,
+        meta: describeLocalFile(f),
         payload: { model: f.path },
+        incomplete: f.needs.length > 0,
       });
     }
 
@@ -1469,7 +1471,7 @@ export function InspectWorkspace({
                   onClick={onOpenModelManager}
                   className="odii-btn-primary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0"
                 >
-                  All models...
+                  Load your model
                 </button>
               </div>
 
@@ -1482,7 +1484,11 @@ export function InspectWorkspace({
                         key={chip.key}
                         type="button"
                         disabled={quickLoadingKey !== null}
-                        onClick={() => void handleQuickLoad(chip.key, chip.payload)}
+                        onClick={() =>
+                          chip.incomplete
+                            ? onCompleteModel(chip.payload.model)
+                            : void handleQuickLoad(chip.key, chip.payload)
+                        }
                         className="px-2.5 py-2 rounded-[6px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--accent)] text-left transition-colors disabled:opacity-60"
                       >
                         <div className="font-mono text-[11.5px] font-semibold text-[var(--ink)] flex items-center justify-between gap-1">

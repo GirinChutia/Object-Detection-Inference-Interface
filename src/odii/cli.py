@@ -25,17 +25,36 @@ def _models_table() -> str:
                                    "get weights"])
 
 
+_NAMES_HELP = ("class names: a data.yaml, a file with one name per line, "
+               "or the names separated by commas")
+_SIZE_HELP = "input size in pixels, if the model was trained at another one than the default"
+_WEIGHTS_HELP = "model weights, when MODEL is a name rather than a path"
+_MODEL_HELP = "model name (see `odii models`) or the path of a trained model"
+
+
+def _load_options(args) -> dict:
+    """The options of odii.load that are only passed when given."""
+    options = {k: getattr(args, k, None) for k in ("config", "exp", "size")}
+    options = {k: v for k, v in options.items() if v is not None}
+    if args.trust:
+        options["trust"] = True
+    return options
+
+
 def build_parser() -> argparse.ArgumentParser:
+    from .pipeline import parse_names
+
     p = argparse.ArgumentParser(prog="odii", description="Object Detection Inference Interface")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("models", help="list available models")
     q = sub.add_parser("predict", help="run a model on an image")
-    q.add_argument("model")
+    q.add_argument("model", help=_MODEL_HELP)
     q.add_argument("image")
-    q.add_argument("--weights", help="model weights (not needed for .onnx files and bundles)")
+    q.add_argument("--weights", help=_WEIGHTS_HELP)
     q.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     q.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    q.add_argument("--names", help="class names file (one per line)")
+    q.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    q.add_argument("--size", type=int, help=_SIZE_HELP)
     q.add_argument("--conf", type=float,
                    help="score threshold (default: the bundle's or the model's own value)")
     q.add_argument("--iou", type=float,
@@ -47,12 +66,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="allow pickled checkpoints, which can run code; only for files you trust")
 
     e = sub.add_parser("export", help="export a model to a self-contained ODII ONNX bundle")
-    e.add_argument("model")
-    e.add_argument("--weights", required=True)
+    e.add_argument("model", help=_MODEL_HELP)
+    e.add_argument("--weights", help=_WEIGHTS_HELP)
     e.add_argument("--out", required=True)
     e.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     e.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    e.add_argument("--names", help="class names file (one per line)")
+    e.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    e.add_argument("--size", type=int, help=_SIZE_HELP)
     e.add_argument("--opset", type=int, default=17)
     e.add_argument("--fixed-size", action="store_true")
     e.add_argument("--force-fixed-size", action="store_true")
@@ -67,10 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("serve", help="serve a model or ODII bundle over HTTP")
     s.add_argument("model", metavar="MODEL_OR_BUNDLE")
-    s.add_argument("--weights", help="model weights (required for non-bundle models)")
+    s.add_argument("--weights", help=_WEIGHTS_HELP)
     s.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     s.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    s.add_argument("--names", help="class names file (one per line)")
+    s.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    s.add_argument("--size", type=int, help=_SIZE_HELP)
     s.add_argument("--host", default="127.0.0.1",
                    help="interface to bind (default: %(default)s, local only; "
                         "use --host 0.0.0.0 in a container or to accept remote clients)")
@@ -89,7 +110,8 @@ def build_parser() -> argparse.ArgumentParser:
         d.add_argument(f"--{side}-weights")
         d.add_argument(f"--{side}-config")
         d.add_argument(f"--{side}-exp")
-    d.add_argument("--names", help="class names file (one per line)")
+        d.add_argument(f"--{side}-size", type=int, help=_SIZE_HELP)
+    d.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
     d.add_argument("--conf", type=float)
     d.add_argument("--iou", type=float)
     d.add_argument("--iou-match", type=float, default=0.5)
@@ -104,10 +126,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("bench", help="profile latency and memory of a model or bundle")
     b.add_argument("model", metavar="MODEL_OR_BUNDLE")
-    b.add_argument("--weights", help="model weights (required for non-bundle models)")
+    b.add_argument("--weights", help=_WEIGHTS_HELP)
     b.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     b.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    b.add_argument("--names", help="class names file (one per line)")
+    b.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    b.add_argument("--size", type=int, help=_SIZE_HELP)
     b.add_argument("--image", action="append", help="input image (repeatable)")
     b.add_argument("--batch-sizes", default="1", help="comma-separated, e.g. 1,4,8")
     b.add_argument("--runs", type=int, default=50)
@@ -123,10 +146,11 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("data", metavar="DATA",
                    help="COCO .json, YOLO data.yaml, a YOLO or Pascal VOC folder, or voc2007 "
                         "to download the VOC2007 test set (430 MB)")
-    v.add_argument("--weights", help="model weights (required for non-bundle models)")
+    v.add_argument("--weights", help=_WEIGHTS_HELP)
     v.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     v.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    v.add_argument("--names", help="class names file (one per line)")
+    v.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    v.add_argument("--size", type=int, help=_SIZE_HELP)
     v.add_argument("--images", help="folder with the images of a COCO .json "
                                     "(default: the json's own folder)")
     v.add_argument("--split", help="split to evaluate (default: val for YOLO; test for VOC, "
@@ -161,8 +185,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="COCO .json, YOLO data.yaml, a YOLO or Pascal VOC folder, or voc2007 "
                         "to download the VOC2007 test set (430 MB)")
     c.add_argument("models", metavar="MODEL", nargs="+",
-                   help="NAME=WEIGHTS, a bundle, an .onnx file, or an RF-DETR or D-FINE name, "
-                        "which downloads its own weights")
+                   help="the path of a trained model, .onnx file or bundle, NAME=WEIGHTS, or an "
+                        "RF-DETR or D-FINE name, which downloads its own weights. Options of one "
+                        "model follow it: best.pth,names=data.yaml,size=512 (also config= and exp=)")
     c.add_argument("--out", default="comparison",
                    help="folder for the results; run again with the same folder to continue "
                         "(default: %(default)s)")
@@ -184,10 +209,11 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("model", metavar="MODEL_OR_BUNDLE")
     t.add_argument("source", metavar="SOURCE",
                    help="video, image folder, glob, URL, or camera index such as 0")
-    t.add_argument("--weights", help="model weights (required for non-bundle models)")
+    t.add_argument("--weights", help=_WEIGHTS_HELP)
     t.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     t.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    t.add_argument("--names", help="class names file (one per line)")
+    t.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    t.add_argument("--size", type=int, help=_SIZE_HELP)
     t.add_argument("--tracker", choices=("bytetrack", "cbiou", "botsort"), default="bytetrack",
                    help="default: %(default)s; botsort corrects for camera motion")
     t.add_argument("--conf", type=float,
@@ -219,10 +245,11 @@ def build_parser() -> argparse.ArgumentParser:
     u = sub.add_parser("ui", help="launch the local ODII Studio web interface")
     u.add_argument("model", nargs="?", default=None, metavar="MODEL_OR_BUNDLE",
                    help="optional model, bundle directory, or .onnx file to pre-load")
-    u.add_argument("--weights", help="model weights (required for non-bundle models)")
+    u.add_argument("--weights", help=_WEIGHTS_HELP)
     u.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     u.add_argument("--exp", help="YOLOX experiment file (custom models)")
-    u.add_argument("--names", help="class names file (one per line)")
+    u.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
+    u.add_argument("--size", type=int, help=_SIZE_HELP)
     u.add_argument("--device", default="auto")
     u.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
@@ -238,13 +265,11 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _load(name, *, weights, config, exp, names, device, trust=False):
-    """Load a bundle directory or a registered model for diff/bench."""
+def _load(name, *, weights, config, exp, names, device, size=None, trust=False):
+    """Load a model by name or path, passing only the options that were given."""
     import odii
 
-    if weights is None and (Path(name) / "odii.json").is_file():
-        return odii.load(name)
-    kw = {k: v for k, v in (("config", config), ("exp", exp)) if v}
+    kw = {k: v for k, v in (("config", config), ("exp", exp), ("size", size)) if v is not None}
     if trust:
         kw["trust"] = True
     return odii.load(name, weights=weights, device=device, class_names=names, **kw)
@@ -278,6 +303,7 @@ def _cmd_diff(args) -> int:
             weights=getattr(args, f"{side}_weights"),
             config=getattr(args, f"{side}_config"),
             exp=getattr(args, f"{side}_exp"),
+            size=getattr(args, f"{side}_size"),
             names=args.names,
             device=args.device,
             trust=getattr(args, f"{side}_trust"),
@@ -311,7 +337,8 @@ def _cmd_bench(args) -> int:
     batch_sizes = [int(x) for x in args.batch_sizes.split(",") if x.strip()]
     images = _expand_images(args.image) if args.image else None
     det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
-                names=args.names, device=args.device, trust=args.trust)
+                names=args.names, size=args.size,
+                device=args.device, trust=args.trust)
     name = Path(args.model).name
     if args.enhancer:
         det = getattr(odii, args.enhancer)(det)
@@ -368,7 +395,8 @@ def _cmd_eval(args) -> int:
         )
 
     det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
-                names=args.names, device=args.device, trust=args.trust)
+                names=args.names, size=args.size,
+                device=args.device, trust=args.trust)
     det.warmup()
     name = Path(args.model).name
     if args.enhancer:
@@ -434,7 +462,7 @@ def _cmd_compare(args) -> int:
 
     import odii
 
-    from .eval.compare import compare_models, parse_model, to_markdown
+    from .eval.compare import compare_models, parse_models, to_markdown
 
     if importlib.util.find_spec("hotcoco") is None:
         raise ImportError(_HOTCOCO_HINT)
@@ -442,13 +470,15 @@ def _cmd_compare(args) -> int:
         raise ImportError('--export needs onnx; install with `pip install "odii[export]"`')
     if args.runs < 1:
         raise ValueError(f"--runs must be at least 1, got {args.runs}")
-    models = [parse_model(text) for text in args.models]
+    models = parse_models(args.models)
     ds = odii.load_dataset(args.data, images_dir=args.images, split=args.split)
     if args.limit is not None:
         ds = ds.subset(args.limit)
 
     def load(spec):
-        kw = {"trust": True} if args.trust and not spec.is_file else {}
+        kw = dict(spec.options)
+        if args.trust and not spec.is_file:
+            kw["trust"] = True
         return odii.load(spec.target, weights=spec.weights, device=args.device, **kw)
 
     tty = sys.stderr.isatty()
@@ -585,7 +615,8 @@ def _track(args, stdout) -> int:
                          "for frames that are being dropped")
 
     det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
-                names=args.names, device=args.device, trust=args.trust)
+                names=args.names, size=args.size,
+                device=args.device, trust=args.trust)
     if args.classes is not None:
         if not isinstance(det, Pipeline):
             raise ValueError(f"--classes needs an ODII Pipeline, got {type(det).__name__}")
@@ -674,16 +705,21 @@ def _track(args, stdout) -> int:
 def _cmd_ui(args) -> int:
     import importlib
 
+    from .registry import default_weights
+
     ui_mod = importlib.import_module("odii.ui.server")
     det = None
     try:
         if args.model is not None:
+            if args.weights is None:
+                args.weights = default_weights(args.model)
             det = _load(
                 args.model,
                 weights=args.weights,
                 config=args.config,
                 exp=args.exp,
                 names=args.names,
+                size=args.size,
                 device=args.device,
                 trust=args.trust,
             )
@@ -697,6 +733,7 @@ def _cmd_ui(args) -> int:
             initial_target=args.model,
             initial_weights=args.weights,
             initial_device=args.device,
+            initial_options={**_load_options(args), "names": args.names},
         )
     except (KeyError, FileNotFoundError, ValueError, ImportError, OSError) as e:
         print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
@@ -724,15 +761,9 @@ def main(argv=None) -> int:
             return 2
 
     if args.cmd == "export":
-        kw = {}
-        if args.config:
-            kw["config"] = args.config
-        if args.exp:
-            kw["exp"] = args.exp
+        kw = _load_options(args)
         if args.fixed_size:
             kw["fixed_size"] = True
-        if args.trust:
-            kw["trust"] = True
         try:
             det = odii.load(
                 args.model,
@@ -780,13 +811,7 @@ def main(argv=None) -> int:
                 }
                 det = odii.load(args.model)
             else:
-                kw = {}
-                if args.config:
-                    kw["config"] = args.config
-                if args.exp:
-                    kw["exp"] = args.exp
-                if args.trust:
-                    kw["trust"] = True
+                kw = _load_options(args)
                 det = odii.load(
                     args.model,
                     weights=args.weights,
@@ -809,13 +834,7 @@ def main(argv=None) -> int:
 
     from odii.pipeline import _display_image, _load_for
 
-    kw = {}
-    if args.config:
-        kw["config"] = args.config
-    if args.exp:
-        kw["exp"] = args.exp
-    if args.trust:
-        kw["trust"] = True
+    kw = _load_options(args)
     try:
         det = odii.load(args.model, weights=args.weights, device=args.device,
                         class_names=args.names, **kw)
