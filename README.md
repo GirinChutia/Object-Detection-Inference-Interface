@@ -173,6 +173,24 @@ Close other apps first, and keep a laptop plugged in. `--half` halves the file s
 
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
+## Web interface
+
+Start the local web interface from the command line to inspect detections, compare two runs, track video, profile latency, and export ONNX bundles in your browser:
+
+```bash
+odii ui
+```
+
+Pass a model, ONNX file, or exported bundle to load it on startup:
+
+```bash
+odii ui rfdetr-s
+odii ui yolox-s --weights weights/yolox_s.pth
+odii ui bundle/ --port 7860 --no-open
+```
+
+The server binds to `127.0.0.1:7860` by default and requires no extra Python packages beyond the runtime for the model you load. Inside the browser you can sweep confidence thresholds on cached detections, draw ROI crops and zone polygons, turn on tiling or TTA, compare two configurations with a split curtain, stream video or webcam tracking, run `odii bench`, export ONNX bundles, and copy matching Python or CLI commands.
+
 ## Built-in models
 
 <p align="center">
@@ -289,6 +307,12 @@ python scripts/run_notebooks.py           # runs the example notebooks (needs we
 ```
 
 The [test notes](tests/README.md) explain the parity baselines.
+
+The web interface source lives in `frontend/` (React, TypeScript, and Vite) and compiles into `src/odii/ui/static/`. To rebuild the bundle after frontend edits:
+
+```bash
+cd frontend && npm install && npm run build
+```
 
 ## License
 
