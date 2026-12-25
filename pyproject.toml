@@ -37,6 +37,7 @@ onnx = ["onnxruntime>=1.16"]
 export = ["onnx>=1.15", "onnxruntime>=1.16"]
 detr = ["odii[torch]", "transformers>=5.20,<6", "torch>=2.6"]  # RF-DETR and D-FINE
 serve = []  # stdlib HTTP worker works with zero extra deps
+ui = []  # local web studio works with zero extra deps
 
 [project.scripts]
 odii = "odii.cli:main"
@@ -48,6 +49,7 @@ where = ["src"]
 odii = [
     "data/*.names", "data/cfg/*.cfg", "data/yolox_exps/*.py", "data/detr/*.json",
     "_vendor/*/LICENSE*", "_vendor/*/NOTICE",
+    "ui/static/*", "ui/static/assets/*",
 ]
 
 [tool.ruff]

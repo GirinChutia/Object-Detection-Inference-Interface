@@ -215,6 +215,26 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--device", default="auto")
     t.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
+
+    u = sub.add_parser("ui", help="launch the local ODII Studio web interface")
+    u.add_argument("model", nargs="?", default=None, metavar="MODEL_OR_BUNDLE",
+                   help="optional model, bundle directory, or .onnx file to pre-load")
+    u.add_argument("--weights", help="model weights (required for non-bundle models)")
+    u.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
+    u.add_argument("--exp", help="YOLOX experiment file (custom models)")
+    u.add_argument("--names", help="class names file (one per line)")
+    u.add_argument("--device", default="auto")
+    u.add_argument("--trust", action="store_true",
+                   help="allow pickled checkpoints, which can run code; only for files you trust")
+    u.add_argument("--host", default="127.0.0.1",
+                   help="interface to bind (default: %(default)s, local only)")
+    u.add_argument("--port", type=int, default=7860)
+    u.add_argument("--no-open", action="store_true",
+                   help="do not open the browser automatically")
+    u.add_argument("--samples-dir", help="extra directory to scan for sample images/videos")
+    u.add_argument("--weights-dir",
+                   help="extra directory to scan for local weights "
+                        "(./weights and ./output are detected automatically)")
     return p
 
 
@@ -651,6 +671,39 @@ def _track(args, stdout) -> int:
     return 130 if interrupted and kind != "live" else 0
 
 
+def _cmd_ui(args) -> int:
+    import importlib
+
+    ui_mod = importlib.import_module("odii.ui.server")
+    det = None
+    try:
+        if args.model is not None:
+            det = _load(
+                args.model,
+                weights=args.weights,
+                config=args.config,
+                exp=args.exp,
+                names=args.names,
+                device=args.device,
+                trust=args.trust,
+            )
+        ui_mod.serve_ui(
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_open,
+            samples_dir=args.samples_dir,
+            weights_dir=args.weights_dir,
+            initial_detector=det,
+            initial_target=args.model,
+            initial_weights=args.weights,
+            initial_device=args.device,
+        )
+    except (KeyError, FileNotFoundError, ValueError, ImportError, OSError) as e:
+        print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "models":
@@ -658,11 +711,11 @@ def main(argv=None) -> int:
         return 0
     import odii
 
-    if args.cmd in ("diff", "bench", "eval", "compare", "track"):
+    if args.cmd in ("diff", "bench", "eval", "compare", "track", "ui"):
         handlers = {"diff": _cmd_diff, "bench": _cmd_bench, "eval": _cmd_eval,
-                    "compare": _cmd_compare, "track": _cmd_track}
+                    "compare": _cmd_compare, "track": _cmd_track, "ui": _cmd_ui}
         errors = (KeyError, FileNotFoundError, ValueError, ImportError)
-        if args.cmd in ("eval", "compare", "track"):  # unreadable or unwritable files are usage errors
+        if args.cmd in ("eval", "compare", "track", "ui"):  # unreadable or unwritable files are usage errors
             errors += (OSError,)
         try:
             return handlers[args.cmd](args)
