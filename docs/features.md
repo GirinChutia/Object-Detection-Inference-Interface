@@ -227,6 +227,6 @@ We tracked pedestrians in the first 400 frames of the four MOT17 training videos
 
 On videos from fixed cameras, the three trackers were close, with `cbiou` up to about 1 point lower.
 
-On an Apple M5, `bytetrack` and `cbiou` took about 1 ms or less per frame. `botsort` took about 2 to 6 ms, because it estimates camera motion. We haven't measured tracking on CUDA or Linux.
+`botsort` is the slowest of the three, because it estimates camera motion. We haven't measured tracking on CUDA or Linux.
 
 To see these features on real images, open notebooks [3](../examples/03_small_and_hard_objects.ipynb), [4](../examples/04_pipeline_controls.ipynb), and [5](../examples/05_video_and_streams.ipynb).

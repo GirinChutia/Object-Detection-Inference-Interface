@@ -69,7 +69,7 @@ det = odii.load("dfine-n", weights="ustc-community/dfine-nano-coco")
 det = odii.load("dfine-n", weights="dfine_n_coco.pth")                 # the authors' own file
 ```
 
-In rough timings on an Apple M5, the nano and small models took 1.4 to 2 times as long as `yolox-s` on MPS. Run `odii bench` on your own machine before you choose.
+To compare their speed on your machine, use [`odii compare`](evaluation.md#compare-several-models).
 
 These models don't use NMS, so `iou` has no effect on the model itself. Tiling, TTA, and ensembles still use it to merge boxes.
 

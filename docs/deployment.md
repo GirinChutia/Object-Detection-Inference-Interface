@@ -35,39 +35,17 @@ The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a
 
 ## Exported models compared with PyTorch
 
-Exported models keep PyTorch's accuracy. Whether they run faster depends on the model and the hardware.
+Exported models keep PyTorch's accuracy. On the full VOC2007 test set, all 20 built-in models stayed within 0.1 AP after export, as FP32 bundles on CoreML. The [accuracy table](models.md#accuracy) has the scores and the device details.
 
-We measured these results on an Apple M5 running macOS. AP change is in AP points against PyTorch, on 200 COCO images with ONNX Runtime on the CPU. Times are milliseconds per image, including pre- and postprocessing: the median of 21 runs over three photos. Other apps were running, so ignore differences under about 20%. We haven't measured CUDA or Linux.
+Speed depends on the model, your hardware, and what else is running, so we don't publish times. To measure your models before and after export, use `odii compare`:
 
-The "Mac GPU" columns use each tool's default: MPS for PyTorch, and CoreML for ONNX. An asterisk marks an ONNX time that ran on the CPU instead. A dagger (†) also marks a time measured on the CPU, but that model now runs on CoreML, faster than shown. We haven't re-timed the table yet.
+```bash
+odii compare voc2007 yolox-s=weights/yolox_s.pth rfdetr-s --export
+```
 
-| Model | AP change, FP32 | AP change, half | Mac GPU: PyTorch | Mac GPU: FP32 | Mac GPU: half | CPU: PyTorch | CPU: FP32 | CPU: half |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `yolox-s` | 0.00 | -0.03 | 17 | 19 | 136 | 61 | 125 | 131 |
-| `yolox-m` | 0.00 | -0.06 | 31 | 25 | 315 | 149 | 308 | 314 |
-| `yolox-l` | 0.00 | +0.11 | 67 | 35 | 640 | 255 | 634 | 643 |
-| `yolox-x` | 0.00 | +0.13 | 138 | 49 | 1145 | 427 | 1113 | 1119 |
-| `yolov3` | 0.00 | -0.08 | 48 | 11 | 292 | 84 | 273 | 296 |
-| `yolov4` | 0.00 | -0.12 | 145 | 433 | 794 | 381 | 815 | 779 |
-| `yolov7` | 0.00 | -0.20 | 63 | 34 | 464 | 232 | 442 | 455 |
-| `yolov9-t` | 0.00 | +0.13 | 17 | 63 † | 60 | 39 | 52 | 56 |
-| `yolov9-s` | 0.00 | -0.04 | 18 | 153 † | 146 | 83 | 134 | 143 |
-| `yolov9-m` | 0.00 | +0.06 | 45 | 342 † | 352 | 173 | 329 | 345 |
-| `yolov9-c` | 0.00 | -0.02 | 53 | 438 † | 464 | 208 | 436 | 461 |
-| `rfdetr-n` | 0.00 | -0.21 | 23 | 150 † | 211\* | 60 | 148 | 218 |
-| `rfdetr-s` | +0.01 | -0.11 | 36 | 260 † | 385\* | 84 | 275 | 414 |
-| `rfdetr-m` | 0.00 | -0.13 | 45 | 346 † | 486\* | 104 | 364 | 533 |
-| `rfdetr-l` | 0.00 | n/a | 123 | 600 † | n/a | 224 | 589 | n/a |
-| `dfine-n` | 0.00 | n/a | 26 | 59 † | n/a | 73 | 57 | n/a |
-| `dfine-s` | 0.00 | n/a | 32 | 157 † | n/a | 108 | 150 | n/a |
-| `dfine-m` | 0.00 | n/a | 53 | 285 † | n/a | 213 | 295 | n/a |
-| `dfine-l` | 0.00 | n/a | 83 | 432 † | n/a | 317 | 445 | n/a |
-| `dfine-x` | 0.00 | n/a | 182 | 882 † | n/a | 567 | 897 | n/a |
+Close other apps first, and keep a laptop plugged in. For a quick look, add `--limit 100`. The [evaluation guide](evaluation.md#compare-several-models) describes the results.
 
-- FP32 on the CPU matches PyTorch to within 0.01 AP. With CoreML, FP32 stays within 0.2 AP.
-- Half precision halves the file size and stays within 0.21 AP. It isn't faster on this machine.
-- Don't use half bundles with CoreML. Half bundles of YOLOv3, YOLOv7, YOLOv9, and YOLOX run many times slower than FP32 bundles, and YOLOv4 is nearly twice as slow.
-- CoreML failed partway through one accuracy run with YOLOv4, and ODII finished it on the CPU.
+`odii compare` exports in FP32. Half precision halves the file size, but the model can run slower, so time a half bundle with `odii bench` before you use it.
 
 ## Compare and benchmark models
 

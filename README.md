@@ -159,20 +159,15 @@ Exporting needs the `export` extra. The machine that serves the model needs only
 
 ### What export changes
 
-Export writes ONNX and works for all 20 built-in models. On the CPU, every FP32 export matched PyTorch to within 0.01 AP. Speed depends on the model and the hardware: YOLOX-x runs almost three times as fast on the Mac GPU after export, while all six models in this table slow down on the CPU.
+Export writes ONNX and works for all 20 built-in models. On the full VOC2007 test set, the exported FP32 models stayed within 0.1 AP of PyTorch.
 
-| Model | PyTorch, Mac GPU | ONNX on the same Mac | PyTorch, CPU | ONNX, CPU |
-| :--- | ---: | ---: | ---: | ---: |
-| YOLOX-s | 17 ms | 19 ms | 61 ms | 125 ms |
-| YOLOX-x | 138 ms | 49 ms | 427 ms | 1113 ms |
-| YOLOv7 | 63 ms | 34 ms | 232 ms | 442 ms |
-| YOLOv9-s | 18 ms | 153 ms † | 83 ms | 134 ms |
-| RF-DETR small | 36 ms | 260 ms † | 84 ms | 275 ms |
-| D-FINE small | 32 ms | 157 ms † | 108 ms | 150 ms |
+Speed depends on your hardware, so we don't publish times. To time models on your own machine, before and after export, run:
 
-<sub>FP32, time per image on an Apple M5, lower is better. "ONNX on the same Mac" uses CoreML. † Measured on the CPU; this model now runs on CoreML, faster than shown. We haven't measured CUDA.</sub>
+```bash
+odii compare voc2007 yolox-s=yolox_s.pth rfdetr-s --export --limit 100
+```
 
-Half precision (`--half`) halves the file size and stays within 0.21 AP. It isn't faster on this Mac, and some models run much slower with it on CoreML. D-FINE and RF-DETR large don't support it. The [full results](docs/deployment.md#exported-models-compared-with-pytorch) cover all 20 models.
+Close other apps first, and keep a laptop plugged in. `--half` halves the file size, but the model can run slower. D-FINE and RF-DETR large don't support it.
 
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
