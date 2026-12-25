@@ -8,7 +8,7 @@ export type ZoneMode = 'center' | 'any' | 'all';
 
 export type TrackerMode = 'bytetrack' | 'cbiou' | 'botsort';
 
-export type BoxColorMode = 'class' | 'vermilion';
+export type BoxColorMode = 'class' | 'single';
 
 export type CanvasTool = 'pan' | 'roi' | 'zone';
 

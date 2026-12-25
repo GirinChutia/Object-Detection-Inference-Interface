@@ -356,7 +356,7 @@ export function BenchExportWorkspace({
                       Preprocess
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#fa6d38]" />
+                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#5fd19a]" />
                       Model forward
                     </span>
                     <span className="flex items-center gap-1.5">
@@ -366,7 +366,7 @@ export function BenchExportWorkspace({
                   </>
                 ) : (
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-[1px] bg-[#fa6d38]" />
+                    <span className="w-2.5 h-2.5 rounded-[1px] bg-[#5fd19a]" />
                     End-to-end latency per image
                   </span>
                 )}
@@ -421,7 +421,7 @@ export function BenchExportWorkspace({
                             )}
                             {mod !== null && mod > 0 && (
                               <div
-                                className="h-full bg-[#fa6d38]"
+                                className="h-full bg-[#5fd19a]"
                                 style={{ width: `${modPct}%` }}
                                 title={`Model forward: ${formatMs(mod)}`}
                               />
@@ -436,7 +436,7 @@ export function BenchExportWorkspace({
                           </>
                         ) : (
                           <div
-                            className="h-full bg-[#fa6d38]"
+                            className="h-full bg-[#5fd19a]"
                             style={{ width: `${totalPct}%` }}
                             title={`Mean latency: ${formatMs(total)}`}
                           />
@@ -481,7 +481,7 @@ export function BenchExportWorkspace({
                 </div>
                 <ArrowRight size={13} className="text-[var(--ink-muted)]" />
                 <div className="flex items-center gap-2 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-                  <span className="w-2 h-2 rounded-[1px] bg-[#fa6d38]" />
+                  <span className="w-2 h-2 rounded-[1px] bg-[#5fd19a]" />
                   <span className="font-medium text-[var(--ink-secondary)]">Model forward</span>
                 </div>
                 <ArrowRight size={13} className="text-[var(--ink-muted)]" />

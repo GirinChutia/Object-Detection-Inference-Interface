@@ -24,7 +24,7 @@ type EnhancerPreset = 'none' | 'tiled' | 'tta';
 
 const COLOR_MATCHED = '#5bbeed';
 const COLOR_BASE_ONLY = '#f3b94c';
-const COLOR_CAND_ONLY = '#fa6d38';
+const COLOR_CAND_ONLY = '#5fd19a';
 
 interface CompareWorkspaceProps {
   loadedModels: LoadedModel[];
@@ -350,7 +350,7 @@ export function CompareWorkspace({
         {/* Candidate B Deck */}
         <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)] shrink-0">
           <span className="inline-flex items-center gap-1 pl-0.5 pr-0.5 text-[11px] font-mono font-semibold text-[var(--accent-text)] shrink-0">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#5fd19a]" />
             B
           </span>
           <select
@@ -510,7 +510,7 @@ export function CompareWorkspace({
                     }}
                   />
                   <div className="pointer-events-none absolute top-2.5 left-2.5 stage-chrome px-2 py-0.5 rounded-[6px] text-[11px] font-mono text-[var(--ink)] inline-flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#5fd19a]" />
                     <span>B: {modelB?.label || 'Candidate'} ({presetB})</span>
                   </div>
                 </div>
@@ -672,7 +672,7 @@ export function CompareWorkspace({
             </div>
             <div className="px-3 py-2">
               <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--ink-muted)]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[#5fd19a]" />
                 Candidate B
               </div>
               <div className="font-mono text-[16px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
@@ -726,7 +726,7 @@ export function CompareWorkspace({
                   checked={showCandOnly}
                   onChange={(e) => setShowCandOnly(e.target.checked)}
                 />
-                <span className="w-2 h-2 rounded-[1px] bg-[#fa6d38]" />
+                <span className="w-2 h-2 rounded-[1px] bg-[#5fd19a]" />
                 <span className="text-[var(--ink)]">Candidate only</span>
               </span>
               <span className="font-mono tabular-nums font-semibold text-[var(--accent-text)]">

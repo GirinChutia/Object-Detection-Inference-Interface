@@ -1,5 +1,5 @@
 import { ChevronDown, HelpCircle, Moon, Sun } from 'lucide-react';
-import { OdiiMark } from './OdiiMark';
+import { OdiiMark, OdiiWordmark } from './OdiiMark';
 import type { LoadedModel, Theme, WorkspaceId } from '../types';
 
 const TABS: Array<{ id: WorkspaceId; label: string; keyHint: string }> = [
@@ -40,11 +40,9 @@ export function TopBar({
         className="flex items-center gap-2 shrink-0 min-w-0"
         title={version ? `ODII Studio v${version}` : 'ODII Studio'}
       >
-        <OdiiMark className="w-[20px] h-[20px] text-[var(--ink)] shrink-0" />
-        <div className="flex items-baseline gap-1.5 leading-none">
-          <span className="font-bold text-[15px] tracking-[-0.03em] text-[var(--ink)]">
-            ODII
-          </span>
+        <OdiiMark className="w-[22px] h-[22px] shrink-0" />
+        <div className="flex items-baseline gap-2 leading-none">
+          <OdiiWordmark className="h-[13px] w-[38px] shrink-0 text-[var(--ink)]" />
           <span className="hidden sm:inline font-medium text-[13.5px] tracking-[-0.01em] text-[var(--ink-muted)]">
             Studio
           </span>

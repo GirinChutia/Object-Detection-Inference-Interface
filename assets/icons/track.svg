@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
   <title>Track objects across video frames</title>
-  <g fill="none" stroke="#78818c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#748a80" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 31c6 0 5-11 12-11s4 6 9 3" stroke-dasharray="3.2 3.2"/>
-    <circle cx="6" cy="31" r="2.2" fill="#78818c" stroke="none"/>
+    <circle cx="6" cy="31" r="2.2" fill="#748a80" stroke="none"/>
   </g>
   <g>
-    <rect x="22" y="8" width="12" height="11" fill="none" stroke="#e75623" stroke-width="1.6" stroke-linejoin="miter"/>
-    <rect x="21.2" y="5" width="6" height="3" fill="#e75623"/>
+    <rect x="22" y="8" width="12" height="11" fill="none" stroke="#2b9a68" stroke-width="1.6" stroke-linejoin="miter"/>
+    <rect x="21.2" y="5" width="6" height="3" fill="#2b9a68"/>
   </g>
 </svg>

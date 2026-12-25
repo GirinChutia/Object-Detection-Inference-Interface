@@ -1,29 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="268" viewBox="0 0 900 268" role="img" aria-labelledby="cmp-t cmp-d">
   <title id="cmp-t">Comparing two changes to YOLOX-s</title>
   <desc id="cmp-d">A mirrored pass changed AP by +1.7, with a 95% interval from +1.5 to +1.9: a clear gain. 416-pixel tiles changed AP by -0.7, with an interval from -1.0 to -0.5: a clear loss.</desc>
-  <rect x="0.5" y="0.5" width="899" height="267" rx="10" fill="#0f1113" stroke="#2b2e32" stroke-width="1"/>
-  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#ebedef" letter-spacing="-0.015em">Did the change help YOLOX-s?</text>
-  <text x="36" y="65" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#9b9fa3">Change in AP with 95% confidence interval on 4,952 VOC2007 test images</text>
+  <rect x="0.5" y="0.5" width="899" height="267" rx="10" fill="#0f2a22" stroke="#2a5044" stroke-width="1"/>
+  <text x="36" y="42" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#ecf6f0" letter-spacing="-0.015em">Did the change help YOLOX-s?</text>
+  <text x="36" y="65" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#a2c0b2">Change in AP with 95% confidence interval on 4,952 VOC2007 test images</text>
 
-  <line x1="310.0" y1="92" x2="310.0" y2="218" stroke="#212428" stroke-width="1"/><text x="310.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9b9fa3" text-anchor="middle">-1</text><line x1="475.0" y1="92" x2="475.0" y2="218" stroke="#5f6469" stroke-width="1.5"/><text x="475.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9b9fa3" text-anchor="middle">0</text><line x1="640.0" y1="92" x2="640.0" y2="218" stroke="#212428" stroke-width="1"/><text x="640.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9b9fa3" text-anchor="middle">+1</text><line x1="805.0" y1="92" x2="805.0" y2="218" stroke="#212428" stroke-width="1"/><text x="805.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#9b9fa3" text-anchor="middle">+2</text>
+  <line x1="310.0" y1="92" x2="310.0" y2="218" stroke="#1f4337" stroke-width="1"/><text x="310.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#a2c0b2" text-anchor="middle">-1</text><line x1="475.0" y1="92" x2="475.0" y2="218" stroke="#5c8a7a" stroke-width="1.5"/><text x="475.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#a2c0b2" text-anchor="middle">0</text><line x1="640.0" y1="92" x2="640.0" y2="218" stroke="#1f4337" stroke-width="1"/><text x="640.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#a2c0b2" text-anchor="middle">+1</text><line x1="805.0" y1="92" x2="805.0" y2="218" stroke="#1f4337" stroke-width="1"/><text x="805.0" y="239" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#a2c0b2" text-anchor="middle">+2</text>
 
   <!-- Row 1: Mirrored pass (TTA) -->
-  <text x="36" y="130" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#ebedef">Mirrored pass (TTA)</text>
-  <text x="36" y="150" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9b9fa3">Clear gain  [+1.5, +1.9]</text>
-  <line x1="727.1" y1="130" x2="788.3" y2="130" stroke="#fa6d38" stroke-width="3" stroke-linecap="round"/>
-  <line x1="727.1" y1="126" x2="727.1" y2="134" stroke="#fa6d38" stroke-width="2" stroke-linecap="round"/>
-  <line x1="788.3" y1="126" x2="788.3" y2="134" stroke="#fa6d38" stroke-width="2" stroke-linecap="round"/>
-  <circle cx="759.8" cy="130" r="6.5" fill="#fa6d38" stroke="#0f1113" stroke-width="2"/>
-  <text x="759.8" y="114" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" fill="#ebedef" text-anchor="middle" stroke="#0f1113" stroke-width="5" paint-order="stroke">+1.7</text>
+  <text x="36" y="130" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#ecf6f0">Mirrored pass (TTA)</text>
+  <text x="36" y="150" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#a2c0b2">Clear gain  [+1.5, +1.9]</text>
+  <line x1="727.1" y1="130" x2="788.3" y2="130" stroke="#a5e6be" stroke-width="3" stroke-linecap="round"/>
+  <line x1="727.1" y1="126" x2="727.1" y2="134" stroke="#a5e6be" stroke-width="2" stroke-linecap="round"/>
+  <line x1="788.3" y1="126" x2="788.3" y2="134" stroke="#a5e6be" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="759.8" cy="130" r="6.5" fill="#a5e6be" stroke="#0f2a22" stroke-width="2"/>
+  <text x="759.8" y="114" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" fill="#ecf6f0" text-anchor="middle" stroke="#0f2a22" stroke-width="5" paint-order="stroke">+1.7</text>
 
   <!-- Row 2: 416-pixel tiles -->
-  <text x="36" y="186" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#ebedef">416-pixel tiles</text>
-  <text x="36" y="206" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#9b9fa3">Clear loss  [-1.0, -0.5]</text>
-  <line x1="310.2" y1="186" x2="396.6" y2="186" stroke="#8592a0" stroke-width="3" stroke-linecap="round"/>
-  <line x1="310.2" y1="182" x2="310.2" y2="190" stroke="#8592a0" stroke-width="2" stroke-linecap="round"/>
-  <line x1="396.6" y1="182" x2="396.6" y2="190" stroke="#8592a0" stroke-width="2" stroke-linecap="round"/>
-  <circle cx="353.8" cy="186" r="6.5" fill="#0f1113" stroke="#8592a0" stroke-width="2.5"/>
-  <text x="353.8" y="170" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" fill="#ebedef" text-anchor="middle" stroke="#0f1113" stroke-width="5" paint-order="stroke">-0.7</text>
+  <text x="36" y="186" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#ecf6f0">416-pixel tiles</text>
+  <text x="36" y="206" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#a2c0b2">Clear loss  [-1.0, -0.5]</text>
+  <line x1="310.2" y1="186" x2="396.6" y2="186" stroke="#8aa599" stroke-width="3" stroke-linecap="round"/>
+  <line x1="310.2" y1="182" x2="310.2" y2="190" stroke="#8aa599" stroke-width="2" stroke-linecap="round"/>
+  <line x1="396.6" y1="182" x2="396.6" y2="190" stroke="#8aa599" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="353.8" cy="186" r="6.5" fill="#0f2a22" stroke="#8aa599" stroke-width="2.5"/>
+  <text x="353.8" y="170" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" fill="#ecf6f0" text-anchor="middle" stroke="#0f2a22" stroke-width="5" paint-order="stroke">-0.7</text>
 
-  <text x="864" y="65" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#9b9fa3" text-anchor="end">Delta AP</text>
+  <text x="864" y="65" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#a2c0b2" text-anchor="end">Delta AP</text>
 </svg>

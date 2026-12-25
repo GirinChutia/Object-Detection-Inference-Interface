@@ -1,76 +1,76 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="396" viewBox="0 0 900 396" role="img" aria-labelledby="hiw-t hiw-d">
   <title id="hiw-t">How ODII works</title>
   <desc id="hiw-d">A photo, video, or stream passes through preprocess, model, and postprocess stages to return detections. Tiling, test-time augmentation, and ensembles wrap the three stages. One detector powers track, evaluate, diff, export, and shadow.</desc>
-  <rect x="0.5" y="0.5" width="899" height="395" rx="10" fill="#f9fafb" stroke="#d5d8db" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="899" height="395" rx="10" fill="#f6f9f7" stroke="#cbd9cf" stroke-width="1"/>
 
   <!-- Left Input node -->
-  <rect x="28" y="102" width="146" height="98" rx="6" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
-  <g transform="translate(44 120)" fill="none" stroke="#5f6469" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="28" y="102" width="146" height="98" rx="6" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
+  <g transform="translate(44 120)" fill="none" stroke="#587063" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <rect x="0" y="0" width="22" height="17" rx="2"/>
     <circle cx="7" cy="6" r="1.8"/>
     <path d="M2 14l5-4 4 3 4-4 5 5"/>
   </g>
-  <text x="44" y="160" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#15171b">Input</text>
-  <text x="44" y="180" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Photo, video, stream</text>
+  <text x="44" y="160" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#0f2a22">Input</text>
+  <text x="44" y="180" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Photo, video, stream</text>
 
   <!-- Optional wrappers dashed frame -->
   <rect x="206" y="38" width="488" height="206" rx="8" fill="rgba(0,112,166,0.045)" stroke="#0070a6" stroke-width="1.3" stroke-dasharray="5 4"/>
   <text x="222" y="61" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="500" fill="#0070a6">Optional wrappers</text>
-  <g font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#494d53">
-    <rect x="492" y="47" width="48" height="20" rx="3.5" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
+  <g font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="500" fill="#3b5549">
+    <rect x="492" y="47" width="48" height="20" rx="3.5" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
     <text x="516" y="60.5" text-anchor="middle">tiled</text>
-    <rect x="546" y="47" width="38" height="20" rx="3.5" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
+    <rect x="546" y="47" width="38" height="20" rx="3.5" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
     <text x="565" y="60.5" text-anchor="middle">tta</text>
-    <rect x="590" y="47" width="76" height="20" rx="3.5" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
+    <rect x="590" y="47" width="76" height="20" rx="3.5" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
     <text x="628" y="60.5" text-anchor="middle">ensemble</text>
   </g>
 
   <!-- Stage 1: Preprocess -->
-  <rect x="222" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
-  <g transform="translate(236 96)" fill="none" stroke="#c53a00" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="222" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
+  <g transform="translate(236 96)" fill="none" stroke="#12573f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 7V2h5M18 13v5h-5M2 2l5.5 5.5M18 18l-5.5-5.5"/>
   </g>
-  <text x="236" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#15171b">Preprocess</text>
-  <text x="236" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Resize and pad</text>
-  <text x="236" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Crop to ROI</text>
-  <text x="236" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Check quality</text>
+  <text x="236" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#0f2a22">Preprocess</text>
+  <text x="236" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Resize and pad</text>
+  <text x="236" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Crop to ROI</text>
+  <text x="236" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Check quality</text>
 
   <!-- Stage 2: Model -->
-  <rect x="379" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
-  <g transform="translate(393 96)" fill="none" stroke="#c53a00" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="379" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
+  <g transform="translate(393 96)" fill="none" stroke="#12573f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="3.5" cy="5.5" r="2"/>
     <circle cx="3.5" cy="14.5" r="2"/>
     <circle cx="16.5" cy="10" r="2"/>
     <path d="M5.5 6.2l9 3.1M5.5 13.8l9-3.1"/>
   </g>
-  <text x="393" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#15171b">Model</text>
-  <text x="393" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">PyTorch</text>
-  <text x="393" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">ONNX</text>
-  <text x="393" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Custom stage</text>
+  <text x="393" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#0f2a22">Model</text>
+  <text x="393" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">PyTorch</text>
+  <text x="393" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">ONNX</text>
+  <text x="393" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Custom stage</text>
 
   <!-- Stage 3: Postprocess -->
-  <rect x="536" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
-  <g transform="translate(550 96)" fill="none" stroke="#c53a00" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="536" y="82" width="142" height="142" rx="6" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
+  <g transform="translate(550 96)" fill="none" stroke="#12573f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 3h16l-6.2 7.2V16l-3.6 2v-7.8z"/>
   </g>
-  <text x="550" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#15171b">Postprocess</text>
-  <text x="550" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">NMS / merge</text>
-  <text x="550" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Filter by class</text>
-  <text x="550" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#494d53">Filter by zone</text>
+  <text x="550" y="138" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#0f2a22">Postprocess</text>
+  <text x="550" y="162" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">NMS / merge</text>
+  <text x="550" y="182" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Filter by class</text>
+  <text x="550" y="202" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#3b5549">Filter by zone</text>
 
   <!-- Right Output node with left Signal Orange stripe -->
-  <rect x="726" y="102" width="146" height="98" rx="6" fill="#ffffff" stroke="#d5d8db" stroke-width="1"/>
-  <rect x="726" y="108" width="2.5" height="86" fill="#c53a00"/>
+  <rect x="726" y="102" width="146" height="98" rx="6" fill="#ffffff" stroke="#cbd9cf" stroke-width="1"/>
+  <rect x="726" y="108" width="2.5" height="86" fill="#12573f"/>
   <g transform="translate(743 120)" fill="none" stroke-width="1.5">
-    <rect x="0" y="2" width="13" height="11" stroke="#c53a00"/>
-    <rect x="7" y="6" width="12" height="10" stroke="#5f6469"/>
-    <rect x="-0.5" y="0" width="5.5" height="2.4" fill="#c53a00" stroke="none"/>
+    <rect x="0" y="2" width="13" height="11" stroke="#12573f"/>
+    <rect x="7" y="6" width="12" height="10" stroke="#587063"/>
+    <rect x="-0.5" y="0" width="5.5" height="2.4" fill="#12573f" stroke="none"/>
   </g>
-  <text x="743" y="160" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#15171b">Detections</text>
-  <text x="743" y="180" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Boxes, labels, scores</text>
+  <text x="743" y="160" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="600" fill="#0f2a22">Detections</text>
+  <text x="743" y="180" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Boxes, labels, scores</text>
 
   <!-- Directional arrows -->
-  <g fill="none" stroke="#5f6469" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#587063" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M178 151h38m-5-4.5 5 4.5-5 4.5"/>
     <path d="M366 151h11m-4-4 4 4-4 4"/>
     <path d="M523 151h11m-4-4 4 4-4 4"/>
@@ -78,7 +78,7 @@
   </g>
 
   <!-- Bottom divider and capabilities -->
-  <line x1="28" y1="276" x2="872" y2="276" stroke="#d5d8db" stroke-width="1"/>
-  <text x="30" y="305" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#15171b">Built on one detector</text>
-  <g transform="translate(30 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19c4 0 3.5-7 8-7s3 4 6 2" stroke="#5f6469" stroke-dasharray="2.4 2.4"/><rect x="13" y="3" width="8" height="7" stroke="#c53a00"/><rect x="12.5" y="1.2" width="4" height="2" fill="#c53a00" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#15171b">track</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Follow objects</text></g><g transform="translate(202 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16h17M7 14h8" stroke="#5f6469"/><path d="M11 8.5h8" stroke="#c53a00"/><circle cx="15" cy="8.5" r="2" fill="#c53a00" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#15171b">evaluate</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Measure AP</text></g><g transform="translate(374 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="11" height="11" rx="1" stroke="#5f6469"/><rect x="10" y="8" width="11" height="11" rx="1" stroke="#c53a00"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#15171b">diff</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Compare models</text></g><g transform="translate(546 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.4v9.2L12 21l-8-4.4V7.4z" stroke="#5f6469"/><path d="M4 7.4l8 4.4 8-4.4M12 11.8V21" stroke="#5f6469"/><polygon points="12,5.6 16,7.9 12,10.2 8,7.9" fill="#c53a00" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#15171b">export</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Leave PyTorch out</text></g><g transform="translate(718 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.5a6.2 6.2 0 0 0 0 9M16.5 7.5a6.2 6.2 0 0 1 0 9M4.5 4.5a10.4 10.4 0 0 0 0 15M19.5 4.5a10.4 10.4 0 0 1 0 15" stroke="#5f6469"/><circle cx="12" cy="12" r="2.2" fill="#c53a00" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#15171b">shadow</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#5f6469">Test live traffic</text></g>
+  <line x1="28" y1="276" x2="872" y2="276" stroke="#cbd9cf" stroke-width="1"/>
+  <text x="30" y="305" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#0f2a22">Built on one detector</text>
+  <g transform="translate(30 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 19c4 0 3.5-7 8-7s3 4 6 2" stroke="#587063" stroke-dasharray="2.4 2.4"/><rect x="13" y="3" width="8" height="7" stroke="#12573f"/><rect x="12.5" y="1.2" width="4" height="2" fill="#12573f" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#0f2a22">track</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Follow objects</text></g><g transform="translate(202 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v16h17M7 14h8" stroke="#587063"/><path d="M11 8.5h8" stroke="#12573f"/><circle cx="15" cy="8.5" r="2" fill="#12573f" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#0f2a22">evaluate</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Measure AP</text></g><g transform="translate(374 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="11" height="11" rx="1" stroke="#587063"/><rect x="10" y="8" width="11" height="11" rx="1" stroke="#12573f"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#0f2a22">diff</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Compare models</text></g><g transform="translate(546 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.4v9.2L12 21l-8-4.4V7.4z" stroke="#587063"/><path d="M4 7.4l8 4.4 8-4.4M12 11.8V21" stroke="#587063"/><polygon points="12,5.6 16,7.9 12,10.2 8,7.9" fill="#12573f" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#0f2a22">export</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Leave PyTorch out</text></g><g transform="translate(718 326)"><g transform="translate(0 2)"><g fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.5a6.2 6.2 0 0 0 0 9M16.5 7.5a6.2 6.2 0 0 1 0 9M4.5 4.5a10.4 10.4 0 0 0 0 15M19.5 4.5a10.4 10.4 0 0 1 0 15" stroke="#587063"/><circle cx="12" cy="12" r="2.2" fill="#12573f" stroke="none"/></g></g><text x="32" y="13" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600" fill="#0f2a22">shadow</text><text x="32" y="31" font-family="-apple-system, BlinkMacSystemFont, 'IBM Plex Sans', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#587063">Test live traffic</text></g>
 </svg>

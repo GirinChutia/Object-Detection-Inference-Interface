@@ -1,4 +1,4 @@
-import { getContrastInk, hexToRgba } from './colors';
+import { BRAND_MINT, getContrastInk, hexToRgba } from './colors';
 
 export interface Viewport {
   scale: number;
@@ -184,7 +184,7 @@ export function drawZoneOverlay(
 
   for (let i = 0; i < polygon.length; i++) {
     const [sx, sy] = imageToScreen(polygon[i][0], polygon[i][1], vp);
-    ctx.fillStyle = i === 0 ? '#ff6b2b' : '#f0f3f7';
+    ctx.fillStyle = i === 0 ? BRAND_MINT : '#f0f3f7';
     ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7);
     ctx.strokeStyle = 'rgba(12, 15, 17, 0.85)';
     ctx.lineWidth = 1.25;

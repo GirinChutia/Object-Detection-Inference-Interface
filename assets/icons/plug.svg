@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
   <title>Plug in custom models</title>
-  <g fill="none" stroke="#78818c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#748a80" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M10.5 14h19v5a9.5 9.5 0 0 1-19 0z"/>
     <path d="M20 28.5V35"/>
   </g>
-  <g fill="none" stroke="#e75623" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#2b9a68" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M15 6v8M25 6v8"/>
-    <circle cx="20" cy="20" r="1.8" fill="#e75623" stroke="none"/>
+    <circle cx="20" cy="20" r="1.8" fill="#2b9a68" stroke="none"/>
   </g>
 </svg>

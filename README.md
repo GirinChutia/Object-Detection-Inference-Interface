@@ -1,17 +1,13 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/hero.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
-    <img src="assets/hero-light.svg" alt="ODII: Object Detection Inference Interface. Six optical inspection tiles with labeled detection boxes: apples on a branch, parcels on a conveyor, reef fish, microscopy cells, machined hex nuts with a cracked nut alert, and a car." width="100%">
-  </picture>
+  <img src="assets/hero.svg" alt="ODII: Object Detection Inference Interface. The emblem is a set of fine lines that turn from a circle at the center into a square at the edge." width="100%">
 </p>
 
 <h3 align="center">Run, track, evaluate, and deploy any object detector from one Python object.</h3>
 
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-32363b?style=flat-square&logo=python&logoColor=fa6d38&labelColor=171a1e" alt="Python 3.10+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-fa6d38?style=flat-square&labelColor=171a1e" alt="License Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-12573f?style=flat-square&logo=python&logoColor=a5e6be&labelColor=0f2a22" alt="Python 3.10+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-12573f?style=flat-square&labelColor=0f2a22" alt="License Apache-2.0"></a>
 </p>
 
 ```python

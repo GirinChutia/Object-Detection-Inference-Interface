@@ -291,14 +291,14 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
     const cssVar = (name: string, fallback: string) =>
       styles.getPropertyValue(name).trim() || fallback;
 
-    const bgStage = cssVar('--bg-stage', '#0d1014');
+    const bgStage = cssVar('--bg-stage', '#111111');
     const stageFrame = cssVar('--stage-frame', 'rgba(255, 255, 255, 0.12)');
     const stageMark = cssVar('--stage-mark', 'rgba(255, 255, 255, 0.22)');
     const stageShadow = cssVar('--stage-shadow', 'rgba(0, 0, 0, 0.45)');
-    const bgPopover = cssVar('--bg-popover', '#1c222b');
-    const borderStrong = cssVar('--border-strong', '#404b5a');
-    const ink = cssVar('--ink', '#f0f3f7');
-    const accent = cssVar('--accent', '#ff6b2b');
+    const bgPopover = cssVar('--bg-popover', '#272727');
+    const borderStrong = cssVar('--border-strong', '#4d4d4d');
+    const ink = cssVar('--ink', '#f1f1f1');
+    const accent = cssVar('--accent', '#a5e6be');
 
     ctx.save();
     ctx.scale(dpr, dpr);

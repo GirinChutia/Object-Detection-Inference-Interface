@@ -11,138 +11,135 @@
 [data-theme='darkroom'] {
   color-scheme: dark;
 
-  /* Deep Carbon Anodized Surfaces (OKLCH neutral cool-slate) */
-  --bg-stage: #0d1014;       /* deep carbon optical matte */
-  --bg-well: #11151b;        /* recessed inputs, chart wells, segmented tracks */
-  --bg-canvas: #13171d;      /* app shell background */
-  --bg-chrome: #13171d;      /* TopBar, footers, sticky table headers */
-  --bg-panel: #161b22;       /* side rails, workspace panels */
-  --bg-popover: #1c222b;     /* modals, popovers, dropdowns, tooltips */
-  --bg-elevated: #202731;    /* secondary buttons, active segmented pills */
-  --bg-hover: #27303c;       /* interactive hover state */
+  /* Neutral gray surfaces, so the interface does not tint how photos look. Mint is the only brand color. */
+  --bg-stage: #111111;
+  --bg-well: #141414;        /* recessed inputs, chart wells, segmented tracks */
+  --bg-canvas: #191919;      /* app shell background */
+  --bg-chrome: #191919;      /* TopBar, footers, sticky table headers */
+  --bg-panel: #1f1f1f;       /* side rails, workspace panels */
+  --bg-popover: #272727;     /* modals, popovers, dropdowns, tooltips */
+  --bg-elevated: #2d2d2d;    /* secondary buttons, active segmented pills */
+  --bg-hover: #363636;       /* interactive hover state */
 
-  /* Hairline Borders */
-  --border-subtle: #222933;  /* inner dividers, table row hairlines */
-  --border: #2c3440;         /* primary structural 1px panel/card rules */
-  --border-strong: #404b5a;  /* hover borders, HUD borders */
-  --border-control: #586577; /* checkboxes, slider tracks */
+  /* Borders */
+  --border-subtle: #292929;  /* inner dividers, table rows */
+  --border: #363636;         /* panel and card edges */
+  --border-strong: #4d4d4d;  /* hover borders, HUD borders */
+  --border-control: #7d7d7d; /* checkboxes, slider tracks */
 
-  /* Ink Hierarchy */
-  --ink: #f0f3f7;
-  --ink-secondary: #b8c0cc;
-  --ink-muted: #848f9f;
+  /* Text */
+  --ink: #f1f1f1;
+  --ink-secondary: #c8c8c8;
+  --ink-muted: #a1a1a1;
 
-  /* Primary Brand Accent: Signal Orange */
-  --accent: #ff6b2b;
-  --accent-hover: #ff7e47;
-  --accent-soft: rgba(255, 107, 43, 0.14);
-  --accent-ink: #0e1116;     /* Dark graphite text on Signal Orange CTA */
-  --accent-text: #ff8552;    /* Inline accent links & active labels on dark surfaces */
-  --coral: #ff8552;          /* Alias for --accent-text */
+  /* Brand accent: mint, for actions and selection */
+  --accent: #a5e6be;
+  --accent-hover: #bdf0d0;
+  --accent-soft: rgba(165, 230, 190, 0.14);
+  --accent-ink: #10201a;     /* text on an accent fill */
+  --accent-text: #a5e6be;    /* links and active labels */
 
-  /* Modal & Stage Tokens */
-  --backdrop: rgba(4, 7, 11, 0.62);
+  /* Modal and stage */
+  --backdrop: rgba(0, 0, 0, 0.62);
   --stage-grid: rgba(255, 255, 255, 0.035);
   --stage-frame: rgba(255, 255, 255, 0.12);
   --stage-mark: rgba(255, 255, 255, 0.22);
   --stage-shadow: rgba(0, 0, 0, 0.45);
-  --stage-chrome-bg: rgba(22, 26, 32, 0.90);
-  --stage-chrome-border: #303641;
+  --stage-chrome-bg: rgba(31, 31, 31, 0.92);
+  --stage-chrome-border: #3e3e3e;
   --stage-chrome-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
 
-  /* Secondary Technical Telemetry Accent: Optical Cyan */
-  --optic: #5bbeed;
-  --optic-soft: rgba(91, 190, 237, 0.14);
+  /* Secondary accent for measurements */
+  --optic: #7cc4ea;
+  --optic-soft: rgba(124, 196, 234, 0.14);
 
-  /* Neutral Comparison / CNN Bar Steel */
-  --peer: #697686;
-  --peer-soft: rgba(105, 118, 134, 0.20);
+  /* Neutral comparison bars */
+  --peer: #7d7d7d;
+  --peer-soft: rgba(125, 125, 125, 0.20);
 
-  /* Semantic States */
+  /* States. Success is close to the brand color, so always pair it with an icon or a label. */
   --warning: #f3b94c;
   --warning-soft: rgba(243, 185, 76, 0.15);
-  --success: #5ccb89;
-  --success-soft: rgba(92, 203, 137, 0.14);
-  --danger: #f75b6b;
-  --danger-soft: rgba(247, 91, 107, 0.15);
+  --success: #5fd38d;
+  --success-soft: rgba(95, 211, 141, 0.14);
+  --danger: #ff969d;
+  --danger-soft: rgba(255, 150, 157, 0.15);
 
-  /* Tactile Hardware Checkboxes */
-  --check-bg: #f0f3f7;
-  --check-ink: #0e1116;
+  /* Checkboxes */
+  --check-bg: #f1f1f1;
+  --check-ink: #10201a;
 
-  /* Crisp Low-Mud Elevation Shadows */
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.04);
-  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --scrollbar-thumb: #343c48;
-  --scrollbar-thumb-hover: #495466;
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb: #424242;
+  --scrollbar-thumb-hover: #5c5c5c;
 }
 
 [data-theme='paper'] {
   color-scheme: light;
 
-  /* Cool-Stone Studio Light Surfaces (FiftyOne Light / Figma Light) */
-  --bg-stage: #eceff3;       /* calm, neutral cool-stone studio matte */
-  --bg-canvas: #f5f7fa;
+  /* Mint-white surfaces */
+  --bg-stage: #e0e7e2;
+  --bg-canvas: #f3f7f4;
   --bg-chrome: #ffffff;
-  --bg-panel: #fbfcfd;
+  --bg-panel: #fafcfb;
   --bg-popover: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-hover: #eaeef4;
-  --bg-well: #f2f4f7;
+  --bg-hover: #e6eee9;
+  --bg-well: #eff4f1;
 
-  /* Hairline Borders */
-  --border-subtle: #eaedf2;
-  --border: #dce1e8;
-  --border-strong: #c4cbd6;
-  --border-control: #949eae;
+  /* Borders */
+  --border-subtle: #e4ece7;
+  --border: #d2ded6;
+  --border-strong: #b3c5ba;
+  --border-control: #7a9385;
 
-  /* Ink Hierarchy */
-  --ink: #111418;
-  --ink-secondary: #434b56;
-  --ink-muted: #667080;
+  /* Text */
+  --ink: #0f2a22;
+  --ink-secondary: #3b5549;
+  --ink-muted: #587063;
 
-  /* Primary Brand Accent: Signal Orange (deepened for light surface contrast) */
-  --accent: #e04f16;
-  --accent-hover: #c9410d;
-  --accent-soft: rgba(224, 79, 22, 0.10);
+  /* Brand accent: bank green, for actions and selection */
+  --accent: #12573f;
+  --accent-hover: #0d4532;
+  --accent-soft: rgba(18, 87, 63, 0.10);
   --accent-ink: #ffffff;
-  --accent-text: #c2410c;
-  --coral: #c2410c;
+  --accent-text: #12573f;
 
-  /* Modal & Stage Tokens */
-  --backdrop: rgba(15, 23, 42, 0.26);
-  --stage-grid: rgba(15, 23, 42, 0.055);
-  --stage-frame: rgba(15, 23, 42, 0.12);
-  --stage-mark: rgba(15, 23, 42, 0.22);
-  --stage-shadow: rgba(15, 23, 42, 0.14);
+  /* Modal and stage */
+  --backdrop: rgba(15, 42, 34, 0.28);
+  --stage-grid: rgba(15, 42, 34, 0.055);
+  --stage-frame: rgba(15, 42, 34, 0.12);
+  --stage-mark: rgba(15, 42, 34, 0.22);
+  --stage-shadow: rgba(15, 42, 34, 0.14);
   --stage-chrome-bg: rgba(255, 255, 255, 0.92);
-  --stage-chrome-border: #d5dbe4;
-  --stage-chrome-shadow: 0 4px 16px rgba(15, 23, 42, 0.10);
+  --stage-chrome-border: #cbd9cf;
+  --stage-chrome-shadow: 0 4px 16px rgba(15, 42, 34, 0.10);
 
-  /* Secondary Technical Telemetry Accent */
-  --optic: #0070a6;
+  /* Secondary accent for measurements */
+  --optic: #006c9f;
   --optic-soft: rgba(0, 112, 166, 0.10);
 
-  /* Neutral Comparison / CNN Bar Steel */
-  --peer: #768290;
-  --peer-soft: rgba(118, 130, 144, 0.14);
+  /* Neutral comparison bars */
+  --peer: #6b8478;
+  --peer-soft: rgba(107, 132, 120, 0.14);
 
-  /* Semantic States */
-  --warning: #975f03;
-  --warning-soft: rgba(151, 95, 3, 0.10);
-  --success: #187c49;
-  --success-soft: rgba(24, 124, 73, 0.10);
+  /* States */
+  --warning: #8f5a02;
+  --warning-soft: rgba(143, 90, 2, 0.10);
+  --success: #14703f;
+  --success-soft: rgba(20, 112, 63, 0.10);
   --danger: #c12535;
   --danger-soft: rgba(193, 37, 53, 0.10);
 
-  /* Tactile Hardware Checkboxes */
-  --check-bg: #111418;
+  /* Checkboxes */
+  --check-bg: #0f2a22;
   --check-ink: #ffffff;
 
-  --shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
-  --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
-  --scrollbar-thumb: #c4cbd6;
-  --scrollbar-thumb-hover: #949eae;
+  --shadow-popover: 0 10px 28px rgba(15, 42, 34, 0.12), 0 1px 3px rgba(15, 42, 34, 0.06);
+  --shadow-modal: 0 20px 50px rgba(15, 42, 34, 0.18), 0 2px 6px rgba(15, 42, 34, 0.06);
+  --scrollbar-thumb: #b3c5ba;
+  --scrollbar-thumb-hover: #7a9385;
 }
 
 @layer base {
@@ -392,7 +389,7 @@ input[type='checkbox'].odii-check:disabled {
 }
 
 [data-theme='paper'] .odii-btn-secondary {
-  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.04);
+  box-shadow: 0 1px 1px rgba(15, 42, 34, 0.04);
 }
 
 .odii-btn-secondary:hover:not(:disabled) {

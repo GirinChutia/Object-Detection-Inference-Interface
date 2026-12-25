@@ -49,7 +49,7 @@ import { CodePopover } from '../CodePopover';
 import { InfoTip } from '../InfoTip';
 import { OdiiMark } from '../OdiiMark';
 import { buildCliSnippet, buildPythonSnippet } from '../../lib/codeGen';
-import { getClassColor } from '../../lib/colors';
+import { BRAND_MINT, getClassColor } from '../../lib/colors';
 import { downloadBlob, formatBytes, formatDuration, formatMs, parseScalesPreset } from '../../lib/format';
 import { isSupportedMediaFile, MEDIA_ACCEPT } from '../../lib/media';
 import type { CanvasBox } from '../../lib/canvasUtils';
@@ -565,7 +565,7 @@ export function InspectWorkspace({
         const isSelected = selectedId === d.index;
         const isHovered = hoveredId === d.index;
         const color = isSelected
-          ? '#fa6d38'
+          ? BRAND_MINT
           : showUncertainOnly
             ? '#f3b94c'
             : getClassColor(d.classId, boxColorMode);
@@ -1668,16 +1668,16 @@ export function InspectWorkspace({
 
             <button
               type="button"
-              onClick={() => setBoxColorMode((m) => (m === 'class' ? 'vermilion' : 'class'))}
+              onClick={() => setBoxColorMode((m) => (m === 'class' ? 'single' : 'class'))}
               className="h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] shrink-0 border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)] transition-colors"
               title="Switch box color palette"
             >
               <span
                 className="w-2.5 h-2.5 rounded-[2px] inline-block shrink-0"
-                style={{ background: boxColorMode === 'vermilion' ? '#fa6d38' : '#5bbeed' }}
+                style={{ background: boxColorMode === 'single' ? BRAND_MINT : '#69c6fa' }}
               />
               <span className="hidden md:inline">
-                {boxColorMode === 'vermilion' ? 'By conf' : 'By class'}
+                {boxColorMode === 'single' ? 'One color' : 'By class'}
               </span>
             </button>
 
