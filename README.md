@@ -179,8 +179,38 @@ Half precision (`--half`) halves the file size and stays within 0.21 AP. It isn'
 ## Built-in models
 
 <p align="center">
-  <img src="assets/accuracy.svg" alt="AP on COCO: RF-DETR small 55.3, D-FINE small 50.5, RF-DETR nano 50.3, YOLOv9-s 48.4, D-FINE nano 45.1, YOLOX-s 42.5." width="100%">
+  <img src="assets/accuracy.svg" alt="AP on Pascal VOC 2007 test: RF-DETR large 76.8, RF-DETR medium 76.5, RF-DETR small 75.9, D-FINE xlarge 75.8, D-FINE large 74.5, RF-DETR nano 74.2, YOLOv9-c 73.0, D-FINE medium 72.7, YOLOv9-m 72.0, YOLOX-x 71.9, YOLOv7 70.7, YOLOX-l 70.5, D-FINE small 69.9, YOLOv9-s 69.1, YOLOX-m 67.9, D-FINE nano 66.7, YOLOv9-t 62.8, YOLOv4 62.6, YOLOX-s 60.7, YOLOv3 53.1." width="100%">
 </p>
+
+<details>
+<summary>AP, AP50, and AP after export for all 20 models</summary>
+
+| Model | AP | AP50 | AP after export |
+| :--- | ---: | ---: | ---: |
+| RF-DETR large | 76.8 | 93.2 | 76.8 |
+| RF-DETR medium | 76.5 | 93.1 | 76.5 |
+| RF-DETR small | 75.9 | 92.8 | 75.9 |
+| D-FINE xlarge | 75.8 | 92.6 | 75.8 |
+| D-FINE large | 74.5 | 91.8 | 74.5 |
+| RF-DETR nano | 74.2 | 91.9 | 74.2 |
+| YOLOv9-c | 73.0 | 90.4 | 73.0 |
+| D-FINE medium | 72.7 | 90.4 | 72.7 |
+| YOLOv9-m | 72.0 | 89.8 | 72.0 |
+| YOLOX-x | 71.9 | 90.3 | 71.9 |
+| YOLOv7 | 70.7 | 89.9 | 70.7 |
+| YOLOX-l | 70.5 | 89.3 | 70.6 |
+| D-FINE small | 69.9 | 88.3 | 69.9 |
+| YOLOv9-s | 69.1 | 87.2 | 69.1 |
+| YOLOX-m | 67.9 | 88.3 | 67.9 |
+| D-FINE nano | 66.7 | 86.4 | 66.7 |
+| YOLOv9-t | 62.8 | 82.3 | 62.8 |
+| YOLOv4 | 62.6 | 87.0 | 62.6 |
+| YOLOX-s | 60.7 | 84.4 | 60.7 |
+| YOLOv3 | 53.1 | 82.5 | 53.1 |
+
+</details>
+
+We ran PyTorch on the GPU of an Apple M5, and the exported FP32 models with CoreML on the same Mac. AP is the COCO average over IoU 0.50 to 0.95. The models were trained on COCO and tested on the 20 VOC classes without retraining, so don't compare these scores with published COCO or VOC results. The [models guide](docs/models.md#accuracy) has the device details and scores by object size.
 
 | Model | Names | Weights | Weights license |
 | :--- | :--- | :--- | :--- |

@@ -16,6 +16,49 @@ ODII returns `float32` boxes. Every model defaults to `conf=0.5` and `iou=0.45`,
 
 We've tested all seven model families on the CPU and on Apple silicon (MPS). Results on the two can differ by about 1 pixel and 0.001 in score. We haven't tested CUDA.
 
+## Accuracy
+
+We measured every built-in model on all 4,952 images of the Pascal VOC 2007 test set, with the default settings of `odii eval`:
+
+| Model | AP | AP50 | Small objects | Medium objects | Large objects | AP after export |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rfdetr-l` | 76.8 | 93.2 | 40.0 | 64.5 | 84.2 | 76.8 |
+| `rfdetr-m` | 76.5 | 93.1 | 36.7 | 62.9 | 83.9 | 76.5 |
+| `rfdetr-s` | 75.9 | 92.8 | 39.4 | 61.9 | 83.4 | 75.9 |
+| `dfine-x` | 75.8 | 92.6 | 36.3 | 62.4 | 82.6 | 75.8 |
+| `dfine-l` | 74.5 | 91.8 | 38.3 | 59.5 | 81.4 | 74.5 |
+| `rfdetr-n` | 74.2 | 91.9 | 36.9 | 58.8 | 82.0 | 74.2 |
+| `yolov9-c` | 73.0 | 90.4 | 39.5 | 59.8 | 78.8 | 73.0 |
+| `dfine-m` | 72.7 | 90.4 | 34.7 | 57.5 | 79.6 | 72.7 |
+| `yolov9-m` | 72.0 | 89.8 | 39.3 | 58.1 | 77.8 | 72.0 |
+| `yolox-x` | 71.9 | 90.3 | 37.5 | 58.9 | 77.5 | 71.9 |
+| `yolov7` | 70.7 | 89.9 | 40.1 | 58.3 | 77.2 | 70.7 |
+| `yolox-l` | 70.5 | 89.3 | 31.2 | 57.5 | 76.1 | 70.6 |
+| `dfine-s` | 69.9 | 88.3 | 33.5 | 54.1 | 76.9 | 69.9 |
+| `yolov9-s` | 69.1 | 87.2 | 32.8 | 53.8 | 74.9 | 69.1 |
+| `yolox-m` | 67.9 | 88.3 | 32.8 | 55.1 | 73.0 | 67.9 |
+| `dfine-n` | 66.7 | 86.4 | 30.5 | 48.4 | 73.9 | 66.7 |
+| `yolov9-t` | 62.8 | 82.3 | 32.2 | 45.9 | 68.5 | 62.8 |
+| `yolov4` | 62.6 | 87.0 | 38.4 | 55.0 | 67.9 | 62.6 |
+| `yolox-s` | 60.7 | 84.4 | 29.2 | 49.6 | 65.1 | 60.7 |
+| `yolov3` | 53.1 | 82.5 | 23.1 | 39.2 | 58.5 | 53.1 |
+
+"AP after export" is the FP32 ONNX model running on CoreML. The largest difference from PyTorch was 0.08 AP.
+
+AP is the COCO average over IoU 0.50 to 0.95. The models were trained on COCO, and we tested them on the 20 VOC classes without retraining, so don't compare these scores with published COCO or VOC results. We haven't checked whether any of the test photos are also in the COCO training set.
+
+We ran the tests on December 25, 2026, on this setup:
+
+| | |
+| :--- | :--- |
+| Computer | Apple M5 with 10 CPU cores, 10 GPU cores, and 24 GB of memory |
+| System | macOS 26.6, Python 3.10.22 |
+| PyTorch models | PyTorch 2.14.1 on MPS, transformers 5.20.2 |
+| Exported models | ONNX Runtime 1.23.2 with CoreML |
+| Image processing | OpenCV 4.9.0 |
+
+To run the same test, use `odii compare voc2007` with the [models you choose](evaluation.md#compare-several-models).
+
 ## RF-DETR and D-FINE
 
 RF-DETR and D-FINE need the `detr` extra, which installs Hugging Face `transformers` and PyTorch 2.6 or later. From a clone, run `pip install -e ".[detr]"`.
@@ -26,24 +69,7 @@ det = odii.load("dfine-n", weights="ustc-community/dfine-nano-coco")
 det = odii.load("dfine-n", weights="dfine_n_coco.pth")                 # the authors' own file
 ```
 
-We measured accuracy on 500 random COCO val2017 images, with the default settings of `odii eval`:
-
-| Model | AP | Small objects | Large objects |
-| :--- | ---: | ---: | ---: |
-| `yolox-s` | 42.5 | 24.1 | 61.5 |
-| `yolov7` | 52.8 | 34.5 | 73.4 |
-| `yolov9-t` | 40.9 | 20.1 | 64.4 |
-| `yolov9-s` | 48.4 | 27.8 | 70.3 |
-| `yolov9-m` | 53.0 | 35.1 | 72.0 |
-| `yolov9-c` | 53.3 | 35.1 | 72.2 |
-| `dfine-n` | 45.1 | 26.2 | 68.9 |
-| `dfine-s` | 50.5 | 31.3 | 71.1 |
-| `rfdetr-n` | 50.3 | 27.7 | 78.3 |
-| `rfdetr-s` | 55.3 | 34.0 | 78.8 |
-
-The table leaves out YOLOv3 and YOLOv4. Their Darknet weights score far above the published figures here (52.3 for YOLOv4), which suggests that their training data included some of these images.
-
-The other sizes load and find sensible boxes, but we haven't measured their accuracy. In rough timings on an Apple M5, the nano and small models took 1.4 to 2 times as long as `yolox-s` on MPS. Run `odii bench` on your own machine before you choose.
+In rough timings on an Apple M5, the nano and small models took 1.4 to 2 times as long as `yolox-s` on MPS. Run `odii bench` on your own machine before you choose.
 
 These models don't use NMS, so `iou` has no effect on the model itself. Tiling, TTA, and ensembles still use it to merge boxes.
 

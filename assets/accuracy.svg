@@ -1,31 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="340" viewBox="0 0 900 340" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">
-  <title id="t">Accuracy of six built-in models</title>
-  <desc id="d">RF-DETR small 55.3 AP; D-FINE small 50.5 AP; RF-DETR nano 50.3 AP; YOLOv9-s 48.4 AP; D-FINE nano 45.1 AP; YOLOX-s 42.5 AP.</desc>
-  <rect width="900" height="340" rx="13" fill="#17211f"/>
-  <text x="36" y="46" font-size="20" fill="#f1e7d6" font-weight="700" text-anchor="start">Accuracy on COCO</text>
-  <text x="36" y="70" font-size="14" fill="#a9b0a6" font-weight="400" text-anchor="start">AP on 500 random val2017 images, measured with odii eval. Higher is better.</text>
-  <text x="36" y="115" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR small</text>
-  <text x="272" y="115" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-s</text>
-  <path d="M290 98H800.3q4 0 4 4V116q0 4 -4 4H290z" fill="#e4572e"/>
-  <text x="816.3" y="115" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">55.3</text>
-  <text x="36" y="153" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE small</text>
-  <text x="272" y="153" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-s</text>
-  <path d="M290 136H755.7q4 0 4 4V154q0 4 -4 4H290z" fill="#5b7f7a"/>
-  <text x="771.7" y="153" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">50.5</text>
-  <text x="36" y="191" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR nano</text>
-  <text x="272" y="191" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-n</text>
-  <path d="M290 174H753.8q4 0 4 4V192q0 4 -4 4H290z" fill="#5b7f7a"/>
-  <text x="769.8" y="191" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">50.3</text>
-  <text x="36" y="229" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv9-s</text>
-  <text x="272" y="229" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov9-s</text>
-  <path d="M290 212H736.1q4 0 4 4V230q0 4 -4 4H290z" fill="#5b7f7a"/>
-  <text x="752.1" y="229" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">48.4</text>
-  <text x="36" y="267" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE nano</text>
-  <text x="272" y="267" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-n</text>
-  <path d="M290 250H705.4q4 0 4 4V268q0 4 -4 4H290z" fill="#5b7f7a"/>
-  <text x="721.4" y="267" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">45.1</text>
-  <text x="36" y="305" font-size="16" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOX-s</text>
-  <text x="272" y="305" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolox-s</text>
-  <path d="M290 288H681.2q4 0 4 4V306q0 4 -4 4H290z" fill="#5b7f7a"/>
-  <text x="697.2" y="305" font-size="16" fill="#f1e7d6" font-weight="700" text-anchor="start">42.5</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="682" viewBox="0 0 900 682" role="img" aria-labelledby="t d" font-family="'Helvetica Neue',Helvetica,Arial,sans-serif">
+  <title id="t">Accuracy of all 20 built-in models</title>
+  <desc id="d">AP on Pascal VOC 2007 test: RF-DETR large 76.8; RF-DETR medium 76.5; RF-DETR small 75.9; D-FINE xlarge 75.8; D-FINE large 74.5; RF-DETR nano 74.2; YOLOv9-c 73.0; D-FINE medium 72.7; YOLOv9-m 72.0; YOLOX-x 71.9; YOLOv7 70.7; YOLOX-l 70.5; D-FINE small 69.9; YOLOv9-s 69.1; YOLOX-m 67.9; D-FINE nano 66.7; YOLOv9-t 62.8; YOLOv4 62.6; YOLOX-s 60.7; YOLOv3 53.1.</desc>
+  <rect width="900" height="682" rx="13" fill="#17211f"/>
+  <text x="36" y="46" font-size="20" fill="#f1e7d6" font-weight="700" text-anchor="start">Accuracy on Pascal VOC</text>
+  <text x="36" y="70" font-size="14" fill="#a9b0a6" font-weight="400" text-anchor="start">AP on all 4,952 VOC2007 test images, measured with odii eval. Higher is better.</text>
+  <text x="36" y="111" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR large</text>
+  <text x="272" y="111" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-l</text>
+  <path d="M290 96H800.9q4 0 4 4V112q0 4 -4 4H290z" fill="#e4572e"/>
+  <text x="816.9" y="111" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">76.8</text>
+  <text x="36" y="139" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR medium</text>
+  <text x="272" y="139" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-m</text>
+  <path d="M290 124H798.6q4 0 4 4V140q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="814.6" y="139" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">76.5</text>
+  <text x="36" y="167" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR small</text>
+  <text x="272" y="167" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-s</text>
+  <path d="M290 152H794.3q4 0 4 4V168q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="810.3" y="167" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">75.9</text>
+  <text x="36" y="195" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE xlarge</text>
+  <text x="272" y="195" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-x</text>
+  <path d="M290 180H793.5q4 0 4 4V196q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="809.5" y="195" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">75.8</text>
+  <text x="36" y="223" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE large</text>
+  <text x="272" y="223" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-l</text>
+  <path d="M290 208H784.9q4 0 4 4V224q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="800.9" y="223" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">74.5</text>
+  <text x="36" y="251" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">RF-DETR nano</text>
+  <text x="272" y="251" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">rfdetr-n</text>
+  <path d="M290 236H782.8q4 0 4 4V252q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="798.8" y="251" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">74.2</text>
+  <text x="36" y="279" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv9-c</text>
+  <text x="272" y="279" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov9-c</text>
+  <path d="M290 264H774.8q4 0 4 4V280q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="790.8" y="279" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">73.0</text>
+  <text x="36" y="307" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE medium</text>
+  <text x="272" y="307" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-m</text>
+  <path d="M290 292H773.3q4 0 4 4V308q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="789.3" y="307" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">72.7</text>
+  <text x="36" y="335" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv9-m</text>
+  <text x="272" y="335" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov9-m</text>
+  <path d="M290 320H768.2q4 0 4 4V336q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="784.2" y="335" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">72.0</text>
+  <text x="36" y="363" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOX-x</text>
+  <text x="272" y="363" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolox-x</text>
+  <path d="M290 348H767.7q4 0 4 4V364q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="783.7" y="363" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">71.9</text>
+  <text x="36" y="391" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv7</text>
+  <text x="272" y="391" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov7</text>
+  <path d="M290 376H759.4q4 0 4 4V392q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="775.4" y="391" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">70.7</text>
+  <text x="36" y="419" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOX-l</text>
+  <text x="272" y="419" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolox-l</text>
+  <path d="M290 404H758.7q4 0 4 4V420q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="774.7" y="419" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">70.5</text>
+  <text x="36" y="447" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE small</text>
+  <text x="272" y="447" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-s</text>
+  <path d="M290 432H754.3q4 0 4 4V448q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="770.3" y="447" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">69.9</text>
+  <text x="36" y="475" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv9-s</text>
+  <text x="272" y="475" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov9-s</text>
+  <path d="M290 460H749.0q4 0 4 4V476q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="765.0" y="475" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">69.1</text>
+  <text x="36" y="503" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOX-m</text>
+  <text x="272" y="503" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolox-m</text>
+  <path d="M290 488H740.7q4 0 4 4V504q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="756.7" y="503" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">67.9</text>
+  <text x="36" y="531" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">D-FINE nano</text>
+  <text x="272" y="531" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">dfine-n</text>
+  <path d="M290 516H733.0q4 0 4 4V532q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="749.0" y="531" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">66.7</text>
+  <text x="36" y="559" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv9-t</text>
+  <text x="272" y="559" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov9-t</text>
+  <path d="M290 544H706.8q4 0 4 4V560q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="722.8" y="559" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">62.8</text>
+  <text x="36" y="587" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv4</text>
+  <text x="272" y="587" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov4</text>
+  <path d="M290 572H705.2q4 0 4 4V588q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="721.2" y="587" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">62.6</text>
+  <text x="36" y="615" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOX-s</text>
+  <text x="272" y="615" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolox-s</text>
+  <path d="M290 600H692.8q4 0 4 4V616q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="708.8" y="615" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">60.7</text>
+  <text x="36" y="643" font-size="15" fill="#f1e7d6" font-weight="400" text-anchor="start">YOLOv3</text>
+  <text x="272" y="643" font-size="13" fill="#a9b0a6" font-weight="400" text-anchor="end" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">yolov3</text>
+  <path d="M290 628H642.0q4 0 4 4V644q0 4 -4 4H290z" fill="#5b7f7a"/>
+  <text x="658.0" y="643" font-size="15" fill="#f1e7d6" font-weight="700" text-anchor="start">53.1</text>
 </svg>
