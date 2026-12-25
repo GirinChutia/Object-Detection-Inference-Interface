@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<h3 align="center">Run, track, test, and deploy any object detector from one Python object.</h3>
+<h3 align="center">Run, track, evaluate, and deploy any object detector from one Python object.</h3>
 
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
@@ -23,32 +23,20 @@ det("photo.jpg")                    # find objects
 odii.tiled(det)("aerial.jpg")       # find small objects in a large image
 odii.track(det, "sleigh.mp4")       # follow each object through a video
 odii.evaluate(det, "data.yaml")     # measure accuracy on your own images
-odii.export(det, "bundle/")         # run it without PyTorch
+odii.export(det, "bundle/")         # run without PyTorch
 ```
 
-The built-in models know 80 everyday objects, such as people, animals, vehicles, and food. For other subjects, such as cells or machined parts, load weights you trained or [bring your own model](#use-your-own-model).
-
-<table>
-  <tr>
-    <td align="center" valign="top" width="20%"><a href="#find-small-objects"><img src="assets/icons/tiles.svg" width="36" alt=""><br><b>Find</b></a><br><sub>small objects in large images</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#track-anything"><img src="assets/icons/track.svg" width="36" alt=""><br><b>Track</b></a><br><sub>anything through a video</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#know-whether-a-change-helped"><img src="assets/icons/measure.svg" width="36" alt=""><br><b>Measure</b></a><br><sub>whether a change helped</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#deploy-without-pytorch"><img src="assets/icons/deploy.svg" width="36" alt=""><br><b>Deploy</b></a><br><sub>without PyTorch</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#use-your-own-model"><img src="assets/icons/plug.svg" width="36" alt=""><br><b>Plug in</b></a><br><sub>your own model</sub></td>
-  </tr>
-</table>
-
-<p align="center"><sub>Also includes <a href="#odii-studio">ODII Studio</a>, a local browser workbench for inspecting, diffing, tracking, and exporting models.</sub></p>
+Built-in models detect 80 COCO classes. For custom domains, load your own weights or [wrap your own model](#use-your-own-model).
 
 ## Quickstart
 
-You need Python 3.10 or later.
+Requires Python 3.10 or later.
 
 ```bash
 pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 ```
 
-Run it on one of your photos. The first run downloads the weights (129 MB).
+The first run downloads the RF-DETR small weights (129 MB):
 
 ```python
 import cv2
@@ -59,38 +47,33 @@ image = cv2.imread("photo.jpg")
 dets = det(image)
 
 print(dets.labels())            # for example ['person', 'car', 'dog', 'suitcase']
-print(dets.xyxy)                # boxes, in pixels of your photo
-dets.save(image, "out.jpg")     # your photo with the boxes drawn
+print(dets.xyxy)                # boxes in pixels of the input image
+dets.save(image, "out.jpg")     # image with boxes drawn
 ```
 
-ODII runs on CUDA if it's available, then Apple silicon (MPS), then the CPU. We haven't tested CUDA yet.
+ODII selects CUDA (untested), Apple Silicon (MPS), or CPU in that order.
 
 <details>
-<summary>Other ways to install</summary>
+<summary>Other install extras</summary>
 
-<br>
+To use a specific CUDA or CPU build of PyTorch, install it from [pytorch.org](https://pytorch.org/get-started/locally/) before installing ODII. For local development, run `pip install -e ".[detr]"` from a clone of the repository.
 
-To pick a specific CUDA or CPU build of PyTorch, install it from [pytorch.org](https://pytorch.org/get-started/locally/) first.
+Replace or combine extras as needed, for example `odii[detr,export]`:
 
-To work from a clone, run `pip install -e ".[detr]"` in the repository folder.
-
-Replace `detr` with another extra, or combine them, as in `odii[detr,export]`:
-
-| Extra | Use it to |
+| Extra | Purpose |
 | :--- | :--- |
-| `detr` | Run RF-DETR and D-FINE (includes `torch`, needs PyTorch 2.6 or later) |
-| `torch` | Run YOLO and your own PyTorch models |
+| `detr` | Run RF-DETR and D-FINE (includes `torch`; requires PyTorch 2.6 or later) |
+| `torch` | Run YOLO models and custom PyTorch networks |
 | `onnx` | Run ONNX models without PyTorch |
 | `export` | Export models with `odii export` |
 | `eval` | Measure accuracy with `odii.evaluate` or `odii eval` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
-| `plot` | Call the deprecated `plot_results` |
 
 </details>
 
 ## Find small objects
 
-A detector shrinks a large photo to its input size, and small objects disappear. Tiling runs the detector on overlapping pieces at closer to full size, then merges the results.
+A detector resizes large photos to its input dimensions, which can drop small objects. Tiling runs the detector on overlapping crops closer to full resolution and merges the detections.
 
 ```python
 dets = odii.tiled(det, tile_size=416)(image)
@@ -98,14 +81,14 @@ dets = odii.tiled(det, tile_size=416)(image)
 
 <p align="center">
   <img src="assets/small-objects.webp" alt="The same view of Shibuya Crossing twice. One pass gives 2 detections. Tiling gives 91, with boxes around people and vehicles." width="100%">
-  <br><sub>RF-DETR small, <code>conf=0.25</code>. Yellow boxes are people, blue are vehicles, white is anything else. Photo: David Kernan, <a href="examples/images/SOURCES.md">CC BY 4.0</a></sub>
+  <br><sub>RF-DETR small, <code>conf=0.25</code>. Yellow boxes mark people, blue mark vehicles, and white mark other classes. Photo: David Kernan, <a href="examples/images/SOURCES.md">CC BY 4.0</a></sub>
 </p>
 
 [Tiling options](docs/features.md#tiling-test-time-augmentation-and-ensembles) &nbsp;&middot;&nbsp; [Notebook 3](examples/03_small_and_hard_objects.ipynb)
 
-## Track anything
+## Track objects in video
 
-Each object gets a number that follows it from frame to frame. Tracking works on any class your model detects.
+Tracking assigns an integer ID to each object across frames and works with any detected class.
 
 ```python
 for frame in odii.track(det, "sleigh.mp4"):
@@ -114,22 +97,22 @@ for frame in odii.track(det, "sleigh.mp4"):
 
 <p align="center">
   <img src="assets/sleigh-tracking.webp" alt="Clip of a horse-drawn sleigh passing a herd of elk in the snow. The horses keep the number 8 as they cross the picture, and the driver, passengers, and elk have their own boxes." width="100%">
-  <br><sub>The horses stay number 8 as they pass behind the elk. Video: <a href="https://commons.wikimedia.org/wiki/File:Sleigh_Rides_on_the_National_Elk_Refuge.webm">USFWS Mountain-Prairie</a> (public domain)</sub>
+  <br><sub>The horses keep ID 8 as they pass behind the elk. Video: <a href="https://commons.wikimedia.org/wiki/File:Sleigh_Rides_on_the_National_Elk_Refuge.webm">USFWS Mountain-Prairie</a> (public domain)</sub>
 </p>
 
-The model has no elk label, so it calls an elk a cow in one frame and a horse in the next. For this clip, we used `class_groups` to let those labels share a number:
+Because COCO has no elk class, the detector alternates between labels like cow and horse on the elk. Passing `class_groups` lets related labels share an ID:
 
 ```python
 odii.track(det, "sleigh.mp4", class_groups=[["horse", "cow", "sheep", "dog", "bear", "elephant"]])
 ```
 
-If the camera moves, add `tracker="botsort"`. Trackers compare positions and ignore appearance, so numbers can swap when objects cross.
+Pass `tracker="botsort"` when the camera moves. Both trackers match by position rather than appearance, so IDs can swap when objects cross.
 
-[Tracking guide](docs/features.md#tracking) &nbsp;&middot;&nbsp; [Beginner's notebook](examples/08_object_tracking.ipynb)
+[Tracking guide](docs/features.md#tracking) &nbsp;&middot;&nbsp; [Notebook 8](examples/08_object_tracking.ipynb)
 
-## Know whether a change helped
+## Evaluate and compare
 
-Score two detectors on your labeled images. ODII puts a 95% interval on the difference, so you can tell a real gain from noise.
+Score two detectors on labeled data with a 95% confidence interval on the AP difference:
 
 ```python
 old = odii.evaluate(det, "data.yaml")
@@ -145,21 +128,19 @@ print(new.compare(old).to_markdown())
   </picture>
 </p>
 
-VOC photos are small and mostly show large objects. Tiling is meant for large images with small objects, so test it on your own data.
-
-To measure several models at once, with speed and your device details in one table, use the command line. `voc2007` downloads a public test set, or you can pass your own images:
+VOC photos are small and show large objects, so test tiling on your own high-resolution data. To benchmark multiple models in one table on the public `voc2007` split (or your own dataset), run:
 
 ```bash
 odii compare voc2007 yolox-s=yolox_s.pth rfdetr-s --export
 ```
 
-Without labels, `odii.diff` shows where two models disagree, and `odii.shadow` tries a new model on live traffic while the old one keeps answering. Evaluation needs the `eval` extra.
+Without labels, `odii.diff` reports where two models disagree, and `odii.shadow` runs a candidate model alongside production traffic. Evaluation requires the `eval` extra.
 
 [Evaluation guide](docs/evaluation.md) &nbsp;&middot;&nbsp; [Notebook 7](examples/07_compare_and_monitor.ipynb)
 
 ## Deploy without PyTorch
 
-Export to ONNX and start an HTTP server. ODII compares the exported model with the original and doesn't write the bundle if the results differ.
+Export a detector to an ONNX bundle and serve it over HTTP. ODII verifies the exported model against PyTorch and skips writing the bundle if outputs diverge.
 
 ```bash
 odii export rfdetr-s --weights Roboflow/rf-detr-small --out bundle/ --verify-image photo.jpg
@@ -167,44 +148,30 @@ odii serve bundle/ --port 8080
 curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 ```
 
-Exporting needs the `export` extra. The machine that serves the model needs only `onnx`.
-
-### What export changes
-
-Export writes ONNX and works for all 20 built-in models. On the full VOC2007 test set, the exported FP32 models stayed within 0.1 AP of PyTorch.
-
-Speed depends on your hardware, so we don't publish times. To time models on your own machine, before and after export, run:
-
-```bash
-odii compare voc2007 yolox-s=yolox_s.pth rfdetr-s --export --limit 100
-```
-
-Close other apps first, and keep a laptop plugged in. `--half` halves the file size, but the model can run slower. D-FINE and RF-DETR large don't support it.
+Export requires the `export` extra; serving requires only `onnx`. All 20 built-in models export to ONNX FP32 within 0.1 AP of PyTorch on the full VOC2007 test set. Passing `--half` halves the file size (unsupported on D-FINE and RF-DETR large), and latency varies by hardware.
 
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
 ## ODII Studio
 
 <p align="center">
-  <img src="assets/studio-inspect.png" alt="ODII Studio Inspect workspace showing live object detections, confidence histogram, and detection table" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-inspect.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/studio-inspect-light.webp">
+    <img src="assets/studio-inspect-light.webp" alt="ODII Studio Inspect workspace showing live object detections, confidence histogram, and detection table" width="100%">
+  </picture>
   <br><sub>Inspect, compare, track, benchmark, and export detectors locally with <code>odii ui</code>.</sub>
 </p>
 
-Start the local browser workbench to inspect detections, compare two runs, track video, profile latency, and export ONNX bundles:
+Start the browser workbench to inspect detections, diff two runs with a split curtain, stream video tracking, run `odii bench`, export ONNX bundles, and copy matching Python or CLI commands:
 
 ```bash
 odii ui
-```
-
-Pass a model name, ONNX file, or exported bundle to load it on startup:
-
-```bash
 odii ui rfdetr-s
-odii ui yolox-s --weights weights/yolox_s.pth
 odii ui bundle/ --port 7860 --no-open
 ```
 
-The server binds to `127.0.0.1:7860` by default and needs no extra Python packages beyond the runtime for the model you load. Inside the browser you can scrub confidence thresholds on cached detections, draw ROI crops and zone polygons, turn on tiling or TTA, compare two configurations with a split curtain, stream video or webcam tracking, run `odii bench`, export ONNX bundles, and copy matching Python or CLI commands.
+The server binds to `127.0.0.1:7860` by default and needs no extra Python packages beyond the runtime for the loaded model.
 
 ## Built-in models
 
@@ -244,7 +211,7 @@ The server binds to `127.0.0.1:7860` by default and needs no extra Python packag
 
 </details>
 
-We ran PyTorch on the GPU of an Apple M5, and the exported FP32 models with CoreML on the same Mac. AP is the COCO average over IoU 0.50 to 0.95. The models were trained on COCO and tested on the 20 VOC classes without retraining, so don't compare these scores with published COCO or VOC results. The [models guide](docs/models.md#accuracy) has the device details and scores by object size.
+PyTorch scores ran on an Apple M5 GPU, and exported FP32 scores ran with CoreML on the same Mac. AP is COCO average precision (IoU 0.50 to 0.95) for COCO-trained models evaluated zero-shot on the 20 VOC classes, so these numbers are not comparable to published COCO or VOC benchmarks; see the [models guide](docs/models.md#accuracy) for breakdowns by object size.
 
 | Model | Names | Weights | Weights license |
 | :--- | :--- | :--- | :--- |
@@ -256,13 +223,13 @@ We ran PyTorch on the GPU of an Apple M5, and the exported FP32 models with Core
 | YOLOv4 | `yolov4` | [`.weights`](https://github.com/AlexeyAB/darknet#pre-trained-models) | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
 | YOLOv3 | `yolov3` | [`.weights`](https://pjreddie.com/media/files/yolov3.weights) | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
-ODII downloads weights only from Hugging Face. For the YOLO models, download the file and pass its path as `weights`. The [models guide](docs/models.md) also covers weights you trained yourself.
+Only Hugging Face weights download automatically; for YOLO models, download the checkpoint and pass its local path as `weights`. Checkpoints load in PyTorch safe mode, refusing pickled code unless you pass `trust=True` (or `--trust`).
 
-ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to run code unless you pass `trust=True` (or `--trust` on the command line), so do that only for files from a source you trust. Keep PyTorch up to date, because safe mode has had security fixes.
+Model weights keep their upstream licenses, separate from ODII's Apache-2.0 license (see the repository links in the table; note that `v7.pt` and YOLOv9 weights come from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO) but mostly correspond to WongKinYiu releases). ODII warns when an `.onnx` file declares GPL or AGPL, such as exports from Ultralytics, and some public training datasets restrict commercial use.
 
 ## Use your own model
 
-Every detector has three stages, and you can replace any of them.
+Every detector runs through three replaceable stages:
 
 <p align="center">
   <picture>
@@ -272,20 +239,18 @@ Every detector has three stages, and you can replace any of them.
   </picture>
 </p>
 
-### Load a YOLO ONNX file
+### YOLO-style ONNX files
 
-If you have a YOLO-style detector as an `.onnx` file, load it directly. It needs only the `onnx` extra, not PyTorch or Ultralytics.
+Load a square-input detection `.onnx` file directly using only the `onnx` extra (tested with YOLOv5, YOLOv8, YOLOv10, YOLO11, and YOLO26 exports; see the [models guide](docs/models.md#yolo-style-onnx-files)):
 
 ```python
 det = odii.load("best.onnx")        # class names come from the file
 det("photo.jpg")
 ```
 
-We've tested exports from YOLOv5, YOLOv8, YOLOv10, YOLO11, and YOLO26. The file must be a detection model with a square input. Tiling, tracking, and evaluation work as they do for built-in models. The [models guide](docs/models.md#yolo-style-onnx-files) lists what's supported.
+### Custom PyTorch or ONNX networks
 
-### Wrap any other network
-
-Write a small class that turns the network's output into `Detections`:
+Pass any PyTorch module, or an ONNX file wrapped with `OnnxStage("model.onnx")`, into `Pipeline`:
 
 ```python
 from odii import Pipeline
@@ -294,31 +259,19 @@ from odii.pre import Letterbox
 det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", "dog"])
 ```
 
-`my_model` can be any PyTorch module, or an ONNX file through `OnnxStage("model.onnx")`. The [custom models guide](docs/custom-models.md) shows how to write `MyPostprocessor`.
+The [custom models guide](docs/custom-models.md) shows how to implement `MyPostprocessor`.
 
-## Model licenses
-
-A model file has its own license, separate from ODII's, and loading the file through ODII doesn't change the terms.
-
-- For a built-in model, check the project's repository linked in the [models table](#built-in-models).
-- The `v7.pt` and YOLOv9 files download from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), whose code is MIT. Most of the weights match the WongKinYiu releases, so check the license there.
-- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) declare AGPL-3.0 inside the `.onnx` file, even where the download page names another license. ODII warns you when it loads a file that declares GPL or AGPL.
-- You can use GPL and AGPL models with ODII, and their terms apply to what you build.
-- Training data can have limits too: some public datasets allow only non-commercial use.
-
-Check the terms for your own case. This isn't legal advice.
-
-## Guides and notebooks
+## Documentation
 
 | Guide | Covers |
 | :--- | :--- |
 | [Features](docs/features.md) | Results, filters, zones, tiling, ensembles, video, and tracking |
-| [Built-in models](docs/models.md) | Input sizes, accuracy, and your own trained weights |
+| [Built-in models](docs/models.md) | Input sizes, accuracy, and custom trained weights |
 | [Custom models](docs/custom-models.md) | Connecting your own network |
 | [Evaluation](docs/evaluation.md) | Measuring accuracy and comparing two models |
-| [Deployment](docs/deployment.md) | ONNX, the HTTP server, speed tests, and the command line |
+| [Deployment](docs/deployment.md) | ONNX, the HTTP server, benchmarks, and the CLI |
 
-The nine [example notebooks](examples/README.md) include their outputs, so you can read them on GitHub without running anything. Start with the [quickstart notebook](examples/01_quickstart.ipynb).
+Nine [example notebooks](examples/README.md) include saved outputs on GitHub, starting with the [quickstart notebook](examples/01_quickstart.ipynb).
 
 ## Development
 
@@ -326,29 +279,11 @@ The nine [example notebooks](examples/README.md) include their outputs, so you c
 pip install -e ".[dev]"
 pytest                                    # fast tests, no weights needed
 ODII_WEIGHTS_DIR=~/weights pytest         # adds parity tests
-python scripts/run_notebooks.py           # runs the example notebooks (needs weights)
+cd frontend && npm install && npm run build   # rebuilds src/odii/ui/static/
 ```
 
-The [test notes](tests/README.md) explain the parity baselines.
-
-The web interface source lives in `frontend/` (React, TypeScript, and Vite) and compiles into `src/odii/ui/static/`. To rebuild the bundle after frontend edits:
-
-```bash
-cd frontend && npm install && npm run build
-```
+See the [test notes](tests/README.md) for parity baselines, and run `python scripts/run_notebooks.py` to execute the notebooks (requires weights).
 
 ## License
 
-ODII is licensed under [Apache-2.0](LICENSE). Earlier versions, published under GPL-3.0, keep that license. ODII includes code from other projects, each with its license file alongside.
-
-<details>
-<summary>Included projects</summary>
-
-<br>
-
-| Project | Vendored path | License |
-| :--- | :--- | :--- |
-| [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) | `src/odii/_vendor/yolox` | Apache-2.0 |
-| [LibreYOLO](https://github.com/LibreYOLO/libreyolo) (Darknet layers) | `src/odii/_vendor/darknet` | MIT |
-
-</details>
+ODII is licensed under [Apache-2.0](LICENSE); earlier versions published under GPL-3.0 keep that license. Vendored code keeps its original license alongside the source: [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) in `src/odii/_vendor/yolox` and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) in `src/odii/_vendor/darknet`.
