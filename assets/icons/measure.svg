@@ -1,3 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-  <g transform="translate(2 2) scale(1.500)" fill="none" stroke="#e4572e" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h17M8 14h8M13 8.500h7"/><circle cx="12" cy="14" r="1.700" fill="#e4572e"/><circle cx="16.500" cy="8.500" r="1.700" fill="#e4572e"/></g>
+  <title>Measure accuracy with confidence intervals</title>
+  <g fill="none" stroke="#78818c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 6v27h27"/>
+    <path d="M12 24h14M12 21.8v4.4M26 21.8v4.4"/>
+    <circle cx="19" cy="24" r="2.3"/>
+  </g>
+  <g fill="none" stroke="#e75623" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M19 13h13M19 10.8v4.4M32 10.8v4.4"/>
+    <circle cx="25.5" cy="13" r="2.6" fill="#e75623"/>
+  </g>
 </svg>

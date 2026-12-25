@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Crosshair,
   Download,
   Film,
-  Loader2,
   Play,
   Square,
   Upload,
@@ -21,6 +21,7 @@ import { InfoTip } from '../InfoTip';
 import type { CanvasBox, TrailSeries } from '../../lib/canvasUtils';
 import { getTrackColor } from '../../lib/colors';
 import { formatDuration, formatMs, parseClassGroupsInput } from '../../lib/format';
+import { isVideoFile, VIDEO_ACCEPT } from '../../lib/media';
 
 interface TrackRosterEntry {
   trackId: number;
@@ -38,6 +39,7 @@ interface TrackWorkspaceProps {
   samples: MediaItem[];
   uploads: MediaItem[];
   onUploadFiles: (files: File[]) => Promise<MediaItem[]>;
+  preselectVideo: { key: string; nonce: number } | null;
   onToast: (kind: 'info' | 'success' | 'error', message: string) => void;
 }
 
@@ -48,6 +50,7 @@ export function TrackWorkspace({
   samples,
   uploads,
   onUploadFiles,
+  preselectVideo,
   onToast,
 }: TrackWorkspaceProps) {
   const videoSamples = useMemo(() => samples.filter((s) => s.kind === 'video'), [samples]);
@@ -56,6 +59,7 @@ export function TrackWorkspace({
 
   const [sourceMode, setSourceMode] = useState<'video' | 'webcam'>('video');
   const [selectedVideoKey, setSelectedVideoKey] = useState('');
+  const [videoDragOver, setVideoDragOver] = useState(false);
   const activeVideo = useMemo(() => {
     if (selectedVideoKey) {
       const f = allVideos.find((v) => `${v.source_kind}:${v.id}` === selectedVideoKey);
@@ -108,6 +112,12 @@ export function TrackWorkspace({
       setModelId((activeModel || loadedModels[0])?.id ?? '');
     }
   }, [activeModel, loadedModels, modelId]);
+
+  useEffect(() => {
+    if (!preselectVideo) return;
+    setSourceMode('video');
+    setSelectedVideoKey(preselectVideo.key);
+  }, [preselectVideo]);
 
   const stopAll = useCallback(async () => {
     webcamActiveRef.current = false;
@@ -422,9 +432,9 @@ export function TrackWorkspace({
   }
 
   async function handleUploadVideo(files: File[]) {
-    const valid = files.filter((f) => f.type.startsWith('video/') || /\.(mp4|ogv|mov|webm)$/i.test(f.name));
+    const valid = files.filter(isVideoFile);
     if (valid.length === 0) {
-      onToast('error', 'Select a video file (.mp4, .ogv, .mov, .webm).');
+      onToast('error', 'Select a video file (.mp4, .avi, .mov, .mkv, .webm, .m4v, .ogv).');
       return;
     }
     try {
@@ -441,7 +451,19 @@ export function TrackWorkspace({
   const progressPct =
     totalFrames && totalFrames > 0
       ? Math.min(100, Math.round((frameIdx / totalFrames) * 100))
-      : null;
+      : 0;
+
+  const uniqueClassesCount = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of roster) set.add(r.dominantClass);
+    return set.size;
+  }, [roster]);
+
+  const activeVideoSpec = activeVideo
+    ? `${activeVideo.name} · ${activeVideo.width}×${activeVideo.height}${
+        activeVideo.duration_s ? ` · ${formatDuration(activeVideo.duration_s)}` : ''
+      }`
+    : 'No video selected';
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
@@ -449,287 +471,297 @@ export function TrackWorkspace({
       <video ref={videoElRef} className="hidden" muted playsInline />
 
       {/* Left Config Rail */}
-      <aside className="w-[276px] shrink-0 h-full overflow-y-auto bg-[var(--bg-panel)] border-r border-[var(--border)] p-3 space-y-3.5">
-        {/* Source mode toggle */}
-        <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => setSourceMode('video')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-[3px] text-[12px] font-medium transition-colors ${
-              sourceMode === 'video'
-                ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-            }`}
-          >
-            <Film size={13} strokeWidth={1.7} />
-            Video file
-          </button>
-          <button
-            type="button"
-            disabled={running}
-            onClick={() => setSourceMode('webcam')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 rounded-[3px] text-[12px] font-medium transition-colors ${
-              sourceMode === 'webcam'
-                ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-            }`}
-          >
-            <Camera size={13} strokeWidth={1.7} />
-            Webcam
-          </button>
-        </div>
-
-        {/* Model selector */}
-        <div className="space-y-1">
-          <span className="inline-flex items-center gap-1.5">
-            <label className="text-[12px] font-semibold text-[var(--ink-secondary)]">Model</label>
-            <InfoTip
-              label="About tracking model"
-              text="Detector invoked on each video frame or webcam capture. Smaller models keep live frame rates responsive."
-            />
-          </span>
-          <select
-            value={modelId}
-            disabled={running}
-            onChange={(e) => setModelId(e.target.value)}
-            className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
-          >
-            {loadedModels.length === 0 && <option value="">No model loaded</option>}
-            {loadedModels.map((m) => (
-              <option key={m.id} value={m.id}>{m.label} ({m.device})</option>
-            ))}
-          </select>
-        </div>
-
-        {/* Video picker */}
-        {sourceMode === 'video' ? (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5">
-                <label className="text-[12px] font-semibold text-[var(--ink-secondary)]">Source video</label>
-                <InfoTip
-                  label="About source video"
-                  text="Select a bundled video sample or upload an .mp4, .ogv, .mov, or .webm file. Tracking streams frames over Server-Sent Events."
-                />
-              </span>
+      <aside className="w-[296px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+          {/* Source Toggle */}
+          <div className="p-3">
+            <div className="grid grid-cols-2 gap-0.5 p-0.5 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border)]">
               <button
                 type="button"
                 disabled={running}
-                onClick={() => fileInputRef.current?.click()}
-                className="text-[11.5px] text-[var(--coral)] hover:underline flex items-center gap-1"
+                onClick={() => setSourceMode('video')}
+                className={`flex items-center justify-center gap-1.5 h-7 rounded-[4px] text-[12px] font-medium transition-colors ${
+                  sourceMode === 'video'
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border-strong)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
+                }`}
               >
-                <Upload size={11} strokeWidth={1.8} />
-                Upload
+                <Film size={13} strokeWidth={1.7} />
+                Video file
               </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="video/*,.ogv"
-                className="hidden"
-                onChange={(e) => {
-                  const files = Array.from(e.target.files || []);
-                  if (files.length) void handleUploadVideo(files);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-            <select
-              value={activeVideo ? `${activeVideo.source_kind}:${activeVideo.id}` : ''}
-              disabled={running}
-              onChange={(e) => setSelectedVideoKey(e.target.value)}
-              className="odii-input w-full px-2.5 py-1.5 text-[12px]"
-            >
-              {allVideos.length === 0 && <option value="">No sample videos found</option>}
-              {allVideos.map((v) => (
-                <option key={`${v.source_kind}:${v.id}`} value={`${v.source_kind}:${v.id}`}>
-                  {v.name} ({v.width}x{v.height}{v.duration_s ? `, ${formatDuration(v.duration_s)}` : ''})
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <div className="flex items-center justify-between px-2.5 py-2 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11.5px] text-[var(--ink-secondary)]">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <span>Live webcam input</span>
-              <InfoTip
-                label="About live webcam tracking"
-                text="Captures frames from your browser camera and sends JPEGs to /api/track/frame. Video stays on your local machine."
-              />
-            </span>
-          </div>
-        )}
-
-        {/* Tracker mode */}
-        <div className="space-y-1">
-          <span className="inline-flex items-center gap-1.5">
-            <label className="text-[12px] font-semibold text-[var(--ink-secondary)]">Tracker</label>
-            <InfoTip
-              label="About tracker algorithms"
-              text="ByteTrack matches boxes cleanly on fixed cameras. C-BIoU buffers fast motion. BoT-SORT adds camera-motion compensation for panning shots."
-            />
-          </span>
-          <select
-            value={tracker}
-            disabled={running}
-            onChange={(e) => setTracker(e.target.value as TrackerMode)}
-            className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
-          >
-            <option value="bytetrack">bytetrack (default)</option>
-            <option value="cbiou">cbiou</option>
-            <option value="botsort">botsort (camera motion)</option>
-          </select>
-          {tracker === 'botsort' && (
-            <p className="text-[11px] text-[var(--ink-muted)] leading-snug">
-              Includes camera-motion compensation for panning or handheld clips.
-            </p>
-          )}
-        </div>
-
-        {/* Sliders */}
-        <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
-          <div>
-            <div className="flex justify-between text-[11.5px] mb-0.5">
-              <span className="text-[var(--ink-secondary)]">Confidence</span>
-              <span className="font-mono tabular-nums">{conf.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              disabled={running}
-              value={conf}
-              onChange={(e) => setConf(Number(e.target.value))}
-              className="odii-slider"
-            />
-          </div>
-          <div>
-            <div className="flex justify-between text-[11.5px] mb-0.5">
-              <span className="text-[var(--ink-secondary)]">IoU threshold</span>
-              <span className="font-mono tabular-nums">{iou.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              disabled={running}
-              value={iou}
-              onChange={(e) => setIou(Number(e.target.value))}
-              className="odii-slider"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-[var(--ink-muted)] mb-1">Lost seconds</label>
-              <input
-                type="number"
-                min={0.2}
-                max={10}
-                step={0.2}
+              <button
+                type="button"
                 disabled={running}
-                value={lostSeconds}
-                onChange={(e) => setLostSeconds(Number(e.target.value))}
-                className="odii-input w-full px-2 py-1 text-[12px] font-mono tabular-nums"
+                onClick={() => setSourceMode('webcam')}
+                className={`flex items-center justify-center gap-1.5 h-7 rounded-[4px] text-[12px] font-medium transition-colors ${
+                  sourceMode === 'webcam'
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border-strong)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
+                }`}
+              >
+                <Camera size={13} strokeWidth={1.7} />
+                Webcam
+              </button>
+            </div>
+          </div>
+
+          {/* Group 1: Source & model */}
+          <div className="p-3 space-y-2.5">
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+              Source &amp; model
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[12px] text-[var(--ink-secondary)]">Model</label>
+              <select
+                value={modelId}
+                disabled={running}
+                onChange={(e) => setModelId(e.target.value)}
+                className="odii-select h-8 w-full px-2.5 text-[12px] font-mono"
+              >
+                {loadedModels.length === 0 && <option value="">No model loaded</option>}
+                {loadedModels.map((m) => (
+                  <option key={m.id} value={m.id}>{m.label} ({m.device})</option>
+                ))}
+              </select>
+            </div>
+
+            {sourceMode === 'video' ? (
+              <div className="space-y-1.5">
+                <label className="block text-[12px] text-[var(--ink-secondary)]">Source video</label>
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!running) setVideoDragOver(true);
+                  }}
+                  onDragLeave={() => setVideoDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setVideoDragOver(false);
+                    if (!running) void handleUploadVideo(Array.from(e.dataTransfer.files));
+                  }}
+                  onClick={() => {
+                    if (!running) fileInputRef.current?.click();
+                  }}
+                  className={`cursor-pointer min-h-[44px] px-3 py-2 rounded-[6px] border border-dashed flex items-center justify-center gap-2 text-[11.5px] transition-colors ${
+                    running ? 'opacity-50 cursor-not-allowed' : ''
+                  } ${
+                    videoDragOver
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]'
+                      : 'border-[var(--border-strong)] bg-[var(--bg-well)]/70 text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/40'
+                  }`}
+                  role="button"
+                  tabIndex={running ? -1 : 0}
+                  onKeyDown={(e) => {
+                    if (!running && (e.key === 'Enter' || e.key === ' ')) fileInputRef.current?.click();
+                  }}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={VIDEO_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || []);
+                      if (files.length) void handleUploadVideo(files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Upload size={13} strokeWidth={1.7} />
+                  <span>Drop video or click to upload</span>
+                </div>
+                <select
+                  value={activeVideo ? `${activeVideo.source_kind}:${activeVideo.id}` : ''}
+                  disabled={running}
+                  onChange={(e) => setSelectedVideoKey(e.target.value)}
+                  className="odii-select h-8 w-full px-2.5 text-[12px]"
+                >
+                  {allVideos.length === 0 && <option value="">No sample videos found</option>}
+                  {allVideos.map((v) => (
+                    <option key={`${v.source_kind}:${v.id}`} value={`${v.source_kind}:${v.id}`}>
+                      {v.name} ({v.width}×{v.height}{v.duration_s ? `, ${formatDuration(v.duration_s)}` : ''})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="px-2.5 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11.5px] text-[var(--ink-secondary)]">
+                Browser webcam input. Video frames stay local.
+              </div>
+            )}
+          </div>
+
+          {/* Group 2: Tracking parameters */}
+          <div className="p-3 space-y-2.5">
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+              Tracking parameters
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-[12px] text-[var(--ink-secondary)]">Tracker</label>
+              <select
+                value={tracker}
+                disabled={running}
+                onChange={(e) => setTracker(e.target.value as TrackerMode)}
+                className="odii-select h-8 w-full px-2.5 text-[12px] font-mono"
+              >
+                <option value="bytetrack">bytetrack (default)</option>
+                <option value="cbiou">cbiou</option>
+                <option value="botsort">botsort (camera motion)</option>
+              </select>
+              {tracker === 'botsort' && (
+                <p className="text-[11px] text-[var(--ink-muted)] leading-snug">
+                  Includes camera-motion compensation for panning or handheld clips.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11.5px] mb-1">
+                <span className="text-[var(--ink-secondary)]">Confidence</span>
+                <span className="font-mono tabular-nums text-[var(--ink)]">{conf.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={0.95}
+                step={0.05}
+                disabled={running}
+                value={conf}
+                onChange={(e) => setConf(Number(e.target.value))}
+                className="odii-slider"
               />
             </div>
-            {sourceMode === 'video' && (
+
+            <div>
+              <div className="flex justify-between text-[11.5px] mb-1">
+                <span className="text-[var(--ink-secondary)]">IoU threshold</span>
+                <span className="font-mono tabular-nums text-[var(--ink)]">{iou.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.1}
+                max={0.95}
+                step={0.05}
+                disabled={running}
+                value={iou}
+                onChange={(e) => setIou(Number(e.target.value))}
+                className="odii-slider"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[11px] text-[var(--ink-muted)] mb-1">Max frames</label>
+                <label className="block text-[11px] text-[var(--ink-muted)] mb-1">Lost (s)</label>
                 <input
                   type="number"
-                  min={10}
-                  max={5000}
-                  step={10}
+                  min={0.2}
+                  max={10}
+                  step={0.2}
                   disabled={running}
-                  value={maxFrames}
-                  onChange={(e) => setMaxFrames(Number(e.target.value))}
-                  className="odii-input w-full px-2 py-1 text-[12px] font-mono tabular-nums"
+                  value={lostSeconds}
+                  onChange={(e) => setLostSeconds(Number(e.target.value))}
+                  className="odii-input h-8 w-full px-2 text-[12px] font-mono tabular-nums"
+                />
+              </div>
+              {sourceMode === 'video' && (
+                <div>
+                  <label className="block text-[11px] text-[var(--ink-muted)] mb-1">Max frames</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={5000}
+                    step={10}
+                    disabled={running}
+                    value={maxFrames}
+                    onChange={(e) => setMaxFrames(Number(e.target.value))}
+                    className="odii-input h-8 w-full px-2 text-[12px] font-mono tabular-nums"
+                  />
+                </div>
+              )}
+            </div>
+
+            {sourceMode === 'video' && (
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5">
+                  <label className="text-[11.5px] text-[var(--ink-secondary)]">
+                    Class groups
+                  </label>
+                  <InfoTip
+                    label="About class groups"
+                    text="Lets objects keep the same track ID when predictions flicker between similar labels, one comma-separated group per line (or type all)."
+                  />
+                </span>
+                <textarea
+                  rows={2}
+                  disabled={running}
+                  value={classGroupsRaw}
+                  onChange={(e) => setClassGroupsRaw(e.target.value)}
+                  placeholder={'car,truck,bus\nor "all"'}
+                  className="odii-input w-full px-2.5 py-1.5 text-[11.5px] font-mono resize-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Group 3: Recording & trails */}
+          <div className="p-3 space-y-2.5">
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
+              Recording &amp; trails
+            </div>
+
+            {sourceMode === 'video' && (
+              <label className="flex items-center gap-2 text-[12px] text-[var(--ink-secondary)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="odii-check"
+                  disabled={running}
+                  checked={saveVideo}
+                  onChange={(e) => setSaveVideo(e.target.checked)}
+                />
+                <span>Save annotated MP4</span>
+              </label>
+            )}
+
+            <label className="flex items-center gap-2 text-[12px] text-[var(--ink-secondary)] cursor-pointer">
+              <input
+                type="checkbox"
+                className="odii-check"
+                checked={showTrails}
+                onChange={(e) => setShowTrails(e.target.checked)}
+              />
+              <span>Motion trails</span>
+            </label>
+
+            {showTrails && (
+              <div>
+                <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-1">
+                  <span>Trail length</span>
+                  <span className="font-mono tabular-nums">{trailLength} f</span>
+                </div>
+                <input
+                  type="range"
+                  min={6}
+                  max={60}
+                  step={2}
+                  value={trailLength}
+                  onChange={(e) => setTrailLength(Number(e.target.value))}
+                  className="odii-slider"
                 />
               </div>
             )}
           </div>
         </div>
 
-        {/* Class groups & save options */}
-        {sourceMode === 'video' && (
-          <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-            <span className="inline-flex items-center gap-1.5">
-              <label className="block text-[11.5px] font-medium text-[var(--ink-secondary)]">
-                Class groups (optional)
-              </label>
-              <InfoTip
-                label="About class groups"
-                text="Lets objects keep the same track ID when predictions flicker between similar labels, one comma-separated group per line (or type all)."
-              />
-            </span>
-            <textarea
-              rows={2}
-              disabled={running}
-              value={classGroupsRaw}
-              onChange={(e) => setClassGroupsRaw(e.target.value)}
-              placeholder={'car,truck,bus\nor "all"'}
-              className="odii-input w-full px-2 py-1.5 text-[11.5px] font-mono resize-none"
-            />
-            <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-              <input
-                type="checkbox"
-                className="odii-check"
-                disabled={running}
-                checked={saveVideo}
-                onChange={(e) => setSaveVideo(e.target.checked)}
-              />
-              <span>Save annotated MP4</span>
-            </label>
-          </div>
-        )}
-
-        {/* Motion trails */}
-        <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
-          <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-            <input
-              type="checkbox"
-              className="odii-check"
-              checked={showTrails}
-              onChange={(e) => setShowTrails(e.target.checked)}
-            />
-            <span className="inline-flex items-center gap-1.5">
-              <span>Motion trails</span>
-              <InfoTip
-                label="About motion trails"
-                text="Draws fading centroid paths for active track IDs in the browser canvas without changing saved MP4 or JSONL outputs."
-              />
-            </span>
-          </label>
-          {showTrails && (
-            <div>
-              <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
-                <span>Trail length</span>
-                <span className="font-mono tabular-nums">{trailLength} f</span>
-              </div>
-              <input
-                type="range"
-                min={6}
-                max={60}
-                step={2}
-                value={trailLength}
-                onChange={(e) => setTrailLength(Number(e.target.value))}
-                className="odii-slider"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Start / Stop action */}
-        <div className="pt-2">
+        {/* Sticky Footer */}
+        <div className="shrink-0 p-3 border-t border-[var(--border)] bg-[var(--bg-chrome)] space-y-2">
           {running ? (
             <button
               type="button"
               onClick={() => void stopAll()}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-[4px] bg-[var(--danger)] hover:opacity-90 text-white text-[12.5px] font-medium transition-opacity"
+              className="w-full h-[34px] flex items-center justify-center gap-1.5 px-3 rounded-[6px] bg-[var(--danger)] hover:opacity-90 text-white text-[12.5px] font-medium transition-opacity"
             >
-              <Square size={13} fill="currentColor" />
+              <Square size={12} fill="currentColor" />
               Stop tracking
             </button>
           ) : (
@@ -740,48 +772,47 @@ export function TrackWorkspace({
                 if (sourceMode === 'video') void handleStartVideoTrack();
                 else void handleStartWebcam();
               }}
-              className="odii-btn-primary w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px]"
+              className="odii-btn-primary w-full h-[34px] rounded-[6px] flex items-center justify-center gap-1.5 px-3 text-[12.5px] font-medium"
             >
               <Play size={13} strokeWidth={1.8} />
-              {sourceMode === 'video' ? 'Start video tracking' : 'Start webcam'}
+              {sourceMode === 'video' ? 'Start tracking' : 'Start webcam'}
             </button>
           )}
-        </div>
 
-        {/* Download outputs when finished */}
-        {doneInfo && jobId && !running && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
-            <div className="text-[11.5px] font-semibold text-[var(--success)]">
-              {doneInfo.cancelled ? 'Run stopped' : 'Run complete'} ({doneInfo.tracks ?? rosterMapRef.current.size} tracks)
-            </div>
-            {(doneInfo.has_mp4 || doneInfo.has_jsonl !== false) && (
-              <div className="flex items-center gap-1.5">
-                {doneInfo.has_mp4 && (
-                  <a
-                    href={`/api/track/${encodeURIComponent(jobId)}/download?format=mp4`}
-                    className="odii-btn-secondary flex-1 flex items-center justify-center gap-1 px-2 py-1.5 text-[11.5px]"
-                  >
-                    <Download size={12} strokeWidth={1.7} />
-                    MP4
-                  </a>
-                )}
-                {doneInfo.has_jsonl !== false && (
-                  <a
-                    href={`/api/track/${encodeURIComponent(jobId)}/download?format=jsonl`}
-                    className="odii-btn-secondary flex-1 flex items-center justify-center gap-1 px-2 py-1.5 text-[11.5px]"
-                  >
-                    <Download size={12} strokeWidth={1.7} />
-                    JSONL
-                  </a>
-                )}
+          {doneInfo && jobId && !running && (
+            <div className="space-y-1.5 pt-1">
+              <div className="text-[11px] font-medium text-[var(--success)] font-mono tabular-nums">
+                {doneInfo.cancelled ? 'Stopped' : 'Complete'} · {doneInfo.tracks ?? rosterMapRef.current.size} tracks
               </div>
-            )}
-          </div>
-        )}
+              {(doneInfo.has_mp4 || doneInfo.has_jsonl !== false) && (
+                <div className="flex items-center gap-1.5">
+                  {doneInfo.has_mp4 && (
+                    <a
+                      href={`/api/track/${encodeURIComponent(jobId)}/download?format=mp4`}
+                      className="odii-btn-secondary flex-1 h-7 flex items-center justify-center gap-1 px-2 text-[11.5px]"
+                    >
+                      <Download size={12} strokeWidth={1.7} />
+                      MP4
+                    </a>
+                  )}
+                  {doneInfo.has_jsonl !== false && (
+                    <a
+                      href={`/api/track/${encodeURIComponent(jobId)}/download?format=jsonl`}
+                      className="odii-btn-secondary flex-1 h-7 flex items-center justify-center gap-1 px-2 text-[11.5px]"
+                    >
+                      <Download size={12} strokeWidth={1.7} />
+                      JSONL
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </aside>
 
       {/* Center Stage */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[#0f1614] relative" role="region" aria-label="Tracking stage">
+      <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Tracking stage">
         <div className="flex-1 min-h-0 relative">
           <OpticalCanvas
             image={frameImage}
@@ -791,25 +822,66 @@ export function TrackWorkspace({
             trails={showTrails ? trails : undefined}
             emptySlot={
               !frameImage ? (
-                <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-[#c9c3b4]">
-                  <div className="max-w-md space-y-2.5">
-                    <div className="text-[15px] font-semibold text-[#f1e7d6]">
-                      {loadedModels.length === 0
-                        ? 'Load a model to start multi-object tracking'
-                        : sourceMode === 'video'
-                          ? 'Ready to stream video tracking'
-                          : 'Start webcam for live frame tracking'}
+                <div className="absolute inset-0 flex items-center justify-center p-6 overflow-hidden">
+                  {/* Calibrated optical viewfinder reticle */}
+                  <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-[var(--border)]/70" />
+                    <div className="absolute top-1/2 left-0 right-0 h-px bg-[var(--border)]/70" />
+                    <div className="absolute top-6 left-6 w-7 h-7 border-t border-l border-[var(--stage-mark)]" />
+                    <div className="absolute top-6 right-6 w-7 h-7 border-t border-r border-[var(--stage-mark)]" />
+                    <div className="absolute bottom-6 left-6 w-7 h-7 border-b border-l border-[var(--stage-mark)]" />
+                    <div className="absolute bottom-6 right-6 w-7 h-7 border-b border-r border-[var(--stage-mark)]" />
+                  </div>
+
+                  {/* Viewfinder Empty State Card */}
+                  <div className="relative z-10 max-w-md w-full stage-chrome rounded-[10px] p-5 text-left space-y-3 shadow-[var(--shadow-modal)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-[10.5px] font-medium px-2 py-0.5 rounded-[4px] text-[var(--optic)] bg-[var(--optic-soft)]">
+                        {sourceMode === 'webcam' ? 'LIVE STREAM' : 'VIDEO SOURCE'}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums truncate max-w-[240px]">
+                        {sourceMode === 'webcam' ? 'Browser camera' : activeVideoSpec}
+                      </span>
                     </div>
-                    <p className="text-[12.5px] text-[#9aa39a]">
+
+                    <h2 className="text-[15px] font-semibold text-[var(--ink)] leading-snug">
+                      {loadedModels.length === 0
+                        ? 'Load a detector to start tracking'
+                        : sourceMode === 'video'
+                          ? `Ready to track ${activeVideo?.name || 'video'}`
+                          : 'Ready for live webcam tracking'}
+                    </h2>
+
+                    <p className="text-[12.5px] text-[var(--ink-muted)] leading-relaxed">
                       {sourceMode === 'video'
-                        ? 'Tracks stream over SSE with persistent IDs, optional motion trails, and downloadable MP4/JSONL.'
-                        : 'Frames are sent directly from your browser camera to the local ODII server.'}
+                        ? 'Tracks stream frame by frame with persistent IDs, motion trails, and downloadable MP4 and JSONL outputs.'
+                        : 'Frames stay local and stream directly from your browser camera to the ODII server.'}
                     </p>
-                    {loadedModels.length === 0 && (
-                      <button type="button" onClick={onOpenModelManager} className="odii-btn-primary px-3 py-1.5 text-[12px]">
-                        Open Model Manager
-                      </button>
-                    )}
+
+                    <div className="pt-1">
+                      {loadedModels.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={onOpenModelManager}
+                          className="odii-btn-primary h-8 px-3.5 rounded-[6px] text-[12px]"
+                        >
+                          Open Model Manager
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={sourceMode === 'video' && !activeVideo}
+                          onClick={() => {
+                            if (sourceMode === 'video') void handleStartVideoTrack();
+                            else void handleStartWebcam();
+                          }}
+                          className="odii-btn-primary h-8 px-3.5 rounded-[6px] text-[12px] inline-flex items-center gap-1.5"
+                        >
+                          <Play size={12.5} strokeWidth={1.8} />
+                          {sourceMode === 'video' ? 'Start video tracking' : 'Start webcam'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               ) : null
@@ -817,50 +889,90 @@ export function TrackWorkspace({
           />
         </div>
 
-        {/* Bottom Progress & Telemetry */}
-        <footer className="shrink-0 h-10 flex flex-nowrap items-center justify-between gap-4 px-3 bg-[var(--bg-chrome)] border-t border-[var(--border)] text-[var(--ink)] text-[11.5px] font-mono tabular-nums overflow-x-auto no-scrollbar">
+        {/* Always-Visible Structured Bottom Transport & Timeline Bar */}
+        <footer className="shrink-0 h-10 flex items-center justify-between gap-4 px-3.5 bg-[var(--bg-chrome)] border-t border-[var(--border)] text-[var(--ink)] text-[11.5px] font-mono tabular-nums">
           <div className="flex items-center gap-3 shrink-0">
-            <span className="flex items-center gap-1.5 text-[var(--ink)]">
-              {running && <Loader2 size={12} className="animate-spin text-[var(--accent)]" />}
-              Frame {frameIdx}
-              {totalFrames ? ` / ${totalFrames}` : ''}
+            <span className="inline-flex items-center gap-2 text-[var(--ink)]">
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ background: running ? 'var(--accent)' : 'var(--border-control)' }}
+              />
+              <span>
+                Frame {frameIdx} / {totalFrames ?? '--'}
+              </span>
             </span>
-            {liveFps !== null && <span className="text-[var(--coral)]">{liveFps.toFixed(1)} fps</span>}
-            {lastLatency !== null && <span className="text-[var(--ink-muted)]">{formatMs(lastLatency)}</span>}
+            <span className="text-[var(--ink-muted)]">
+              {liveFps !== null ? `${liveFps.toFixed(1)} fps` : '-- fps'}
+            </span>
+            <span className="text-[var(--ink-muted)]">
+              {lastLatency !== null ? formatMs(lastLatency) : '-- ms'}
+            </span>
           </div>
 
-          {progressPct !== null && (
-            <div className="flex items-center gap-2 w-48 shrink-0">
-              <div className="flex-1 h-1.5 rounded-[2px] bg-[var(--bg-elevated)] overflow-hidden">
-                <div
-                  className="h-full bg-[var(--accent)] transition-[width] duration-150"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-              <span className="text-[11px] text-[var(--ink-muted)] w-9 text-right">{progressPct}%</span>
+          <div className="flex-1 max-w-md mx-4 flex items-center gap-2.5 min-w-[120px]">
+            <div className="flex-1 h-1.5 rounded-full bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--accent)] transition-[width] duration-150"
+                style={{ width: `${progressPct}%` }}
+              />
             </div>
-          )}
+            <span className="text-[11px] text-[var(--ink-muted)] w-9 text-right">
+              {totalFrames ? `${progressPct}%` : '0%'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-[var(--ink-secondary)]">
+              {rosterMapRef.current.size} tracks
+            </span>
+            {doneInfo && jobId && !running && doneInfo.has_mp4 && (
+              <a
+                href={`/api/track/${encodeURIComponent(jobId)}/download?format=mp4`}
+                className="odii-btn-secondary h-7 px-2 text-[11px] inline-flex items-center gap-1"
+              >
+                <Download size={11} />
+                MP4
+              </a>
+            )}
+            {doneInfo && jobId && !running && doneInfo.has_jsonl !== false && (
+              <a
+                href={`/api/track/${encodeURIComponent(jobId)}/download?format=jsonl`}
+                className="odii-btn-secondary h-7 px-2 text-[11px] inline-flex items-center gap-1"
+              >
+                <Download size={11} />
+                JSONL
+              </a>
+            )}
+          </div>
         </footer>
       </div>
 
-      {/* Right Track Roster */}
-      <aside className="w-[260px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-l border-[var(--border)] flex flex-col">
-        <div className="px-3 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-          <h2 className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold">
-            <span>Track roster</span>
-            <InfoTip
-              label="About track roster"
-              text="Active and recently seen persistent track IDs sorted by most recent frame, showing dominant class, frame count, and latest score."
-            />
-          </h2>
-          <span className="font-mono text-[11px] text-[var(--ink-muted)] tabular-nums">
-            {rosterMapRef.current.size} total
-          </span>
+      {/* Right Track Roster Rail */}
+      <aside className="w-[304px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-l border-[var(--border)] flex flex-col">
+        <div className="p-3 border-b border-[var(--border-subtle)] shrink-0">
+          <div className="grid grid-cols-2 divide-x divide-[var(--border-subtle)] rounded-[6px] bg-[var(--bg-well)] border border-[var(--border)] overflow-hidden">
+            <div className="px-2.5 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">Active IDs</div>
+              <div className="font-mono text-[16px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                {rosterMapRef.current.size}
+              </div>
+            </div>
+            <div className="px-2.5 py-2">
+              <div className="text-[10.5px] text-[var(--ink-muted)]">Classes</div>
+              <div className="font-mono text-[16px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                {uniqueClassesCount}
+              </div>
+            </div>
+          </div>
         </div>
+
         <div className="flex-1 min-h-0 overflow-y-auto">
           {roster.length === 0 ? (
-            <div className="p-4 text-[12px] text-[var(--ink-muted)] text-center">
-              Persistent track IDs appear here as frames arrive.
+            <div className="p-6 text-center flex flex-col items-center gap-2 text-[var(--ink-muted)]">
+              <Crosshair size={18} strokeWidth={1.6} />
+              <p className="text-[12px] leading-relaxed">
+                Track IDs and frame lifetimes populate here as video streams.
+              </p>
             </div>
           ) : (
             <table className="w-full text-[11.5px] border-collapse">
@@ -874,21 +986,23 @@ export function TrackWorkspace({
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {roster.map((entry) => (
-                  <tr key={entry.trackId}>
-                    <td className="px-2.5 py-1.5 font-mono tabular-nums font-semibold">
+                  <tr key={entry.trackId} className="hover:bg-[var(--bg-hover)]/60 transition-colors">
+                    <td className="px-2.5 py-1.5 font-mono tabular-nums font-semibold text-[var(--ink)]">
                       <span className="flex items-center gap-1.5">
                         <span
-                          className="w-2 h-2 shrink-0"
+                          className="w-2 h-2 rounded-[1px] shrink-0"
                           style={{ background: getTrackColor(entry.trackId) }}
                         />
                         #{entry.trackId}
                       </span>
                     </td>
-                    <td className="px-1.5 py-1.5 truncate max-w-[96px]">{entry.dominantClass}</td>
+                    <td className="px-1.5 py-1.5 truncate max-w-[96px] text-[var(--ink-secondary)]">
+                      {entry.dominantClass}
+                    </td>
                     <td className="px-1.5 py-1.5 text-right font-mono tabular-nums text-[var(--ink-muted)]">
                       {entry.frames}
                     </td>
-                    <td className="px-2.5 py-1.5 text-right font-mono tabular-nums">
+                    <td className="px-2.5 py-1.5 text-right font-mono tabular-nums text-[var(--ink)]">
                       {entry.lastScore.toFixed(2)}
                     </td>
                   </tr>

@@ -95,6 +95,7 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
   const [draftRoi, setDraftRoi] = useState<[number, number, number, number] | null>(null);
   const [draftZone, setDraftZone] = useState<Array<[number, number]>>([]);
   const [tooltip, setTooltip] = useState<{ x: number; y: number; text: string; sub?: string } | null>(null);
+  const [themeTick, setThemeTick] = useState(0);
   const fittedKeyRef = useRef<string>('');
   const fittedImgRef = useRef<HTMLImageElement | HTMLCanvasElement | null>(null);
   const userTransformedRef = useRef<boolean>(false);
@@ -119,6 +120,18 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
     },
     [onZoomChange, onViewportChange],
   );
+
+  // Re-render canvas immediately when theme (data-theme) toggles
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      setThemeTick((t) => t + 1);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   // Measure container via ResizeObserver
   useEffect(() => {
@@ -274,14 +287,42 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const styles = getComputedStyle(containerRef.current ?? document.documentElement);
+    const cssVar = (name: string, fallback: string) =>
+      styles.getPropertyValue(name).trim() || fallback;
+
+    const bgStage = cssVar('--bg-stage', '#0d1014');
+    const stageFrame = cssVar('--stage-frame', 'rgba(255, 255, 255, 0.12)');
+    const stageMark = cssVar('--stage-mark', 'rgba(255, 255, 255, 0.22)');
+    const stageShadow = cssVar('--stage-shadow', 'rgba(0, 0, 0, 0.45)');
+    const bgPopover = cssVar('--bg-popover', '#1c222b');
+    const borderStrong = cssVar('--border-strong', '#404b5a');
+    const ink = cssVar('--ink', '#f0f3f7');
+    const accent = cssVar('--accent', '#ff6b2b');
+
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // Neutral optical stage matte (always #0f1614 / #17211f for razor-sharp contrast)
-    ctx.fillStyle = '#0f1614';
+    // Theme-aware optical studio matte
+    ctx.fillStyle = bgStage;
     ctx.fillRect(0, 0, size.width, size.height);
 
     if (image && imageWidth > 0 && imageHeight > 0) {
+      const ix = Math.round(viewport.offsetX);
+      const iy = Math.round(viewport.offsetY);
+      const iw = Math.round(imageWidth * viewport.scale);
+      const ih = Math.round(imageHeight * viewport.scale);
+
+      // Subtle elevation drop shadow behind the image frame
+      ctx.save();
+      ctx.shadowColor = stageShadow;
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 4;
+      ctx.fillStyle = bgStage;
+      ctx.fillRect(ix, iy, iw, ih);
+      ctx.restore();
+
       ctx.save();
       ctx.imageSmoothingEnabled = viewport.scale < 2.2;
       ctx.drawImage(
@@ -293,15 +334,36 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
       );
       ctx.restore();
 
-      // Subtle frame around image so dark edges read cleanly against darkroom matte
-      ctx.strokeStyle = 'rgba(241, 231, 214, 0.14)';
+      // Subtle 1px perimeter hairline around the image frame
+      ctx.strokeStyle = stageFrame;
       ctx.lineWidth = 1;
-      ctx.strokeRect(
-        Math.round(viewport.offsetX) + 0.5,
-        Math.round(viewport.offsetY) + 0.5,
-        Math.round(imageWidth * viewport.scale),
-        Math.round(imageHeight * viewport.scale),
-      );
+      ctx.strokeRect(ix + 0.5, iy + 0.5, iw, ih);
+
+      // Subtle 8px L-shaped corner registration marks 6px outside the image frame
+      const mGap = 6;
+      const mLen = 8;
+      ctx.save();
+      ctx.strokeStyle = stageMark;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(ix - mGap + 0.5, iy - mGap + mLen + 0.5);
+      ctx.lineTo(ix - mGap + 0.5, iy - mGap + 0.5);
+      ctx.lineTo(ix - mGap + mLen + 0.5, iy - mGap + 0.5);
+      // Top-right
+      ctx.moveTo(ix + iw + mGap - mLen + 0.5, iy - mGap + 0.5);
+      ctx.lineTo(ix + iw + mGap + 0.5, iy - mGap + 0.5);
+      ctx.lineTo(ix + iw + mGap + 0.5, iy - mGap + mLen + 0.5);
+      // Bottom-left
+      ctx.moveTo(ix - mGap + 0.5, iy + ih + mGap - mLen + 0.5);
+      ctx.lineTo(ix - mGap + 0.5, iy + ih + mGap + 0.5);
+      ctx.lineTo(ix - mGap + mLen + 0.5, iy + ih + mGap + 0.5);
+      // Bottom-right
+      ctx.moveTo(ix + iw + mGap - mLen + 0.5, iy + ih + mGap + 0.5);
+      ctx.lineTo(ix + iw + mGap + 0.5, iy + ih + mGap + 0.5);
+      ctx.lineTo(ix + iw + mGap + 0.5, iy + ih + mGap - mLen + 0.5);
+      ctx.stroke();
+      ctx.restore();
 
       if (showTileGrid && tileGrid && tileGrid.length > 0) {
         drawTileGrid(ctx, tileGrid, viewport);
@@ -342,9 +404,9 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
           drawDetectionBoxes(ctx, secondaryBoxes, viewport, showLabels, size.width, size.height);
           ctx.restore();
 
-          // Curtain divider line & handle
+          // Machined split curtain divider line & pill grabber
           ctx.save();
-          ctx.strokeStyle = '#f1e7d6';
+          ctx.strokeStyle = ink;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(splitX + 0.5, 0);
@@ -352,33 +414,23 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
           ctx.stroke();
 
           const handleY = size.height / 2;
-          ctx.fillStyle = '#17211f';
-          ctx.strokeStyle = '#f1e7d6';
-          ctx.lineWidth = 1.5;
-          ctx.fillRect(splitX - 11, handleY - 18, 22, 36);
-          ctx.strokeRect(splitX - 11, handleY - 18, 22, 36);
-          ctx.strokeStyle = '#e4572e';
+          ctx.fillStyle = bgPopover;
+          ctx.strokeStyle = borderStrong;
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(splitX - 3, handleY - 6);
-          ctx.lineTo(splitX - 3, handleY + 6);
-          ctx.moveTo(splitX + 3, handleY - 6);
-          ctx.lineTo(splitX + 3, handleY + 6);
+          ctx.roundRect(splitX - 11, handleY - 19, 22, 38, 5);
+          ctx.fill();
           ctx.stroke();
 
-          // Crisp corner side badges
-          ctx.font = '600 11px "IBM Plex Sans", sans-serif';
-          ctx.textBaseline = 'top';
-          const leftW = ctx.measureText(curtainLeftLabel).width + 14;
-          const rightW = ctx.measureText(curtainRightLabel).width + 14;
-          ctx.fillStyle = 'rgba(23, 33, 31, 0.88)';
-          ctx.fillRect(10, 10, leftW, 22);
-          ctx.fillStyle = '#e9a83b';
-          ctx.fillText(curtainLeftLabel, 17, 15);
-
-          ctx.fillStyle = 'rgba(23, 33, 31, 0.88)';
-          ctx.fillRect(size.width - rightW - 10, 10, rightW, 22);
-          ctx.fillStyle = '#ff8a65';
-          ctx.fillText(curtainRightLabel, size.width - rightW - 3, 15);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 1.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(splitX - 2.5, handleY - 7);
+          ctx.lineTo(splitX - 2.5, handleY + 7);
+          ctx.moveTo(splitX + 2.5, handleY - 7);
+          ctx.lineTo(splitX + 2.5, handleY + 7);
+          ctx.stroke();
           ctx.restore();
         } else {
           drawDetectionBoxes(ctx, boxes, viewport, showLabels, size.width, size.height);
@@ -407,6 +459,7 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
     zone,
     draftZone,
     trails,
+    themeTick,
   ]);
 
   // Native non-passive wheel listener for smooth zoom toward cursor
@@ -633,7 +686,7 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
   return (
     <div
       ref={containerRef}
-      className={`relative w-full h-full overflow-hidden bg-[#0f1614] select-none ${className}`}
+      className={`relative w-full h-full overflow-hidden bg-[var(--bg-stage)] select-none ${className}`}
     >
       <canvas
         ref={canvasRef}
@@ -650,18 +703,31 @@ export const OpticalCanvas = forwardRef<OpticalCanvasHandle, OpticalCanvasProps>
         onDoubleClick={handleDoubleClick}
       />
 
+      {curtainRatio !== null && secondaryBoxes && showBoxes && image && (
+        <>
+          <div className="pointer-events-none absolute top-3 left-3 z-10 flex items-center gap-1.5 px-2.5 h-6 rounded-[5px] stage-chrome font-mono text-[11px] font-medium text-[var(--ink)]">
+            <span className="w-[6px] h-[6px] rounded-full bg-[var(--warning)] shrink-0" />
+            <span>{curtainLeftLabel}</span>
+          </div>
+          <div className="pointer-events-none absolute top-3 right-3 z-10 flex items-center gap-1.5 px-2.5 h-6 rounded-[5px] stage-chrome font-mono text-[11px] font-medium text-[var(--ink)]">
+            <span className="w-[6px] h-[6px] rounded-full bg-[var(--accent)] shrink-0" />
+            <span>{curtainRightLabel}</span>
+          </div>
+        </>
+      )}
+
       {tooltip && (
         <div
-          className="pointer-events-none absolute z-10 px-2 py-1 rounded-[4px] bg-[#17211f]/95 border border-[#465752] text-[#f1e7d6] text-[11px] font-mono tabular-nums whitespace-nowrap"
+          className="pointer-events-none absolute z-10 px-2.5 py-1.5 rounded-[6px] stage-chrome text-[var(--ink)] text-[11px] font-mono tabular-nums whitespace-nowrap"
           style={{ left: tooltip.x, top: tooltip.y }}
         >
           <div className="font-semibold">{tooltip.text}</div>
-          {tooltip.sub && <div className="text-[#c9c3b4] text-[10px]">{tooltip.sub}</div>}
+          {tooltip.sub && <div className="text-[var(--ink-muted)] text-[10px] mt-0.5">{tooltip.sub}</div>}
         </div>
       )}
 
       {effectiveTool === 'zone' && draftZone.length > 0 && (
-        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-1 rounded-[4px] stage-chrome text-[11.5px]">
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 px-2.5 py-1 rounded-[5px] stage-chrome text-[11.5px]">
           {draftZone.length < 3
             ? `Click to add zone vertices (${draftZone.length}/3 min)`
             : 'Click first vertex or double-click to close zone (Esc to cancel)'}

@@ -10,72 +10,139 @@
 :root,
 [data-theme='darkroom'] {
   color-scheme: dark;
-  --bg-canvas: #141d1b;
-  --bg-chrome: #17211f;
-  --bg-panel: #1f2c29;
-  --bg-elevated: #273632;
-  --bg-hover: #2d3e3a;
-  --bg-well: #0f1614;
-  --bg-stage: #0f1614;
-  --bg-popover: #1b2724;
-  --border: #34423e;
-  --border-subtle: #2a3834;
-  --border-strong: #465752;
-  --ink: #f1e7d6;
-  --ink-secondary: #c9c3b4;
-  --ink-muted: #9aa39a;
-  --accent: #e4572e;
-  --accent-hover: #ee683f;
-  --accent-soft: rgba(228, 87, 46, 0.16);
-  --accent-ink: #ffffff;
-  --coral: #ff8a65;
-  --peer: #5b7f7a;
-  --peer-soft: rgba(91, 127, 122, 0.18);
-  --warning: #e9a83b;
-  --warning-soft: rgba(233, 168, 59, 0.16);
-  --success: #5ca377;
-  --success-soft: rgba(92, 163, 119, 0.16);
-  --danger: #e05a47;
-  --danger-soft: rgba(224, 90, 71, 0.16);
-  --shadow-popover: 0 14px 34px rgba(5, 10, 9, 0.56);
-  --shadow-modal: 0 22px 54px rgba(3, 7, 6, 0.68);
-  --scrollbar-thumb: #3a4a45;
-  --scrollbar-thumb-hover: #4d615b;
+
+  /* Deep Carbon Anodized Surfaces (OKLCH neutral cool-slate) */
+  --bg-stage: #0d1014;       /* deep carbon optical matte */
+  --bg-well: #11151b;        /* recessed inputs, chart wells, segmented tracks */
+  --bg-canvas: #13171d;      /* app shell background */
+  --bg-chrome: #13171d;      /* TopBar, footers, sticky table headers */
+  --bg-panel: #161b22;       /* side rails, workspace panels */
+  --bg-popover: #1c222b;     /* modals, popovers, dropdowns, tooltips */
+  --bg-elevated: #202731;    /* secondary buttons, active segmented pills */
+  --bg-hover: #27303c;       /* interactive hover state */
+
+  /* Hairline Borders */
+  --border-subtle: #222933;  /* inner dividers, table row hairlines */
+  --border: #2c3440;         /* primary structural 1px panel/card rules */
+  --border-strong: #404b5a;  /* hover borders, HUD borders */
+  --border-control: #586577; /* checkboxes, slider tracks */
+
+  /* Ink Hierarchy */
+  --ink: #f0f3f7;
+  --ink-secondary: #b8c0cc;
+  --ink-muted: #848f9f;
+
+  /* Primary Brand Accent: Signal Orange */
+  --accent: #ff6b2b;
+  --accent-hover: #ff7e47;
+  --accent-soft: rgba(255, 107, 43, 0.14);
+  --accent-ink: #0e1116;     /* Dark graphite text on Signal Orange CTA */
+  --accent-text: #ff8552;    /* Inline accent links & active labels on dark surfaces */
+  --coral: #ff8552;          /* Alias for --accent-text */
+
+  /* Modal & Stage Tokens */
+  --backdrop: rgba(4, 7, 11, 0.62);
+  --stage-grid: rgba(255, 255, 255, 0.035);
+  --stage-frame: rgba(255, 255, 255, 0.12);
+  --stage-mark: rgba(255, 255, 255, 0.22);
+  --stage-shadow: rgba(0, 0, 0, 0.45);
+  --stage-chrome-bg: rgba(22, 26, 32, 0.90);
+  --stage-chrome-border: #303641;
+  --stage-chrome-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+
+  /* Secondary Technical Telemetry Accent: Optical Cyan */
+  --optic: #5bbeed;
+  --optic-soft: rgba(91, 190, 237, 0.14);
+
+  /* Neutral Comparison / CNN Bar Steel */
+  --peer: #697686;
+  --peer-soft: rgba(105, 118, 134, 0.20);
+
+  /* Semantic States */
+  --warning: #f3b94c;
+  --warning-soft: rgba(243, 185, 76, 0.15);
+  --success: #5ccb89;
+  --success-soft: rgba(92, 203, 137, 0.14);
+  --danger: #f75b6b;
+  --danger-soft: rgba(247, 91, 107, 0.15);
+
+  /* Tactile Hardware Checkboxes */
+  --check-bg: #f0f3f7;
+  --check-ink: #0e1116;
+
+  /* Crisp Low-Mud Elevation Shadows */
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb: #343c48;
+  --scrollbar-thumb-hover: #495466;
 }
 
 [data-theme='paper'] {
   color-scheme: light;
-  --bg-canvas: #f4efe6;
-  --bg-chrome: #efe9dc;
-  --bg-panel: #fbf8f2;
-  --bg-elevated: #f2ece0;
-  --bg-hover: #e7dfd0;
-  --bg-well: #ebe4d6;
-  --bg-stage: #17211f;
-  --bg-popover: #fbf8f2;
-  --border: #d8cfbe;
-  --border-subtle: #e4dccd;
-  --border-strong: #bfb39e;
-  --ink: #17211f;
-  --ink-secondary: #485450;
-  --ink-muted: #6c7671;
-  --accent: #d44820;
-  --accent-hover: #be3e19;
-  --accent-soft: rgba(212, 72, 32, 0.12);
+
+  /* Cool-Stone Studio Light Surfaces (FiftyOne Light / Figma Light) */
+  --bg-stage: #eceff3;       /* calm, neutral cool-stone studio matte */
+  --bg-canvas: #f5f7fa;
+  --bg-chrome: #ffffff;
+  --bg-panel: #fbfcfd;
+  --bg-popover: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #eaeef4;
+  --bg-well: #f2f4f7;
+
+  /* Hairline Borders */
+  --border-subtle: #eaedf2;
+  --border: #dce1e8;
+  --border-strong: #c4cbd6;
+  --border-control: #949eae;
+
+  /* Ink Hierarchy */
+  --ink: #111418;
+  --ink-secondary: #434b56;
+  --ink-muted: #667080;
+
+  /* Primary Brand Accent: Signal Orange (deepened for light surface contrast) */
+  --accent: #e04f16;
+  --accent-hover: #c9410d;
+  --accent-soft: rgba(224, 79, 22, 0.10);
   --accent-ink: #ffffff;
-  --coral: #c23e18;
-  --peer: #2f6f73;
-  --peer-soft: rgba(47, 111, 115, 0.13);
-  --warning: #a86c08;
-  --warning-soft: rgba(168, 108, 8, 0.12);
-  --success: #2a7849;
-  --success-soft: rgba(42, 120, 73, 0.12);
-  --danger: #b83728;
-  --danger-soft: rgba(184, 55, 40, 0.11);
-  --shadow-popover: 0 12px 28px rgba(23, 33, 31, 0.16);
-  --shadow-modal: 0 22px 48px rgba(23, 33, 31, 0.24);
-  --scrollbar-thumb: #c6bba6;
-  --scrollbar-thumb-hover: #aa9e87;
+  --accent-text: #c2410c;
+  --coral: #c2410c;
+
+  /* Modal & Stage Tokens */
+  --backdrop: rgba(15, 23, 42, 0.26);
+  --stage-grid: rgba(15, 23, 42, 0.055);
+  --stage-frame: rgba(15, 23, 42, 0.12);
+  --stage-mark: rgba(15, 23, 42, 0.22);
+  --stage-shadow: rgba(15, 23, 42, 0.14);
+  --stage-chrome-bg: rgba(255, 255, 255, 0.92);
+  --stage-chrome-border: #d5dbe4;
+  --stage-chrome-shadow: 0 4px 16px rgba(15, 23, 42, 0.10);
+
+  /* Secondary Technical Telemetry Accent */
+  --optic: #0070a6;
+  --optic-soft: rgba(0, 112, 166, 0.10);
+
+  /* Neutral Comparison / CNN Bar Steel */
+  --peer: #768290;
+  --peer-soft: rgba(118, 130, 144, 0.14);
+
+  /* Semantic States */
+  --warning: #975f03;
+  --warning-soft: rgba(151, 95, 3, 0.10);
+  --success: #187c49;
+  --success-soft: rgba(24, 124, 73, 0.10);
+  --danger: #c12535;
+  --danger-soft: rgba(193, 37, 53, 0.10);
+
+  /* Tactile Hardware Checkboxes */
+  --check-bg: #111418;
+  --check-ink: #ffffff;
+
+  --shadow-popover: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --scrollbar-thumb: #c4cbd6;
+  --scrollbar-thumb-hover: #949eae;
 }
 
 @layer base {
@@ -156,6 +223,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.odii-thin-scroll {
+  scrollbar-width: thin;
+}
+
+.odii-thin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.odii-thin-scroll::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }
@@ -164,7 +243,7 @@
   display: none;
 }
 
-/* Custom hairline range sliders aligned with ODII palette */
+/* Precision calibrated vernier range slider */
 input[type='range'].odii-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -179,21 +258,22 @@ input[type='range'].odii-slider:focus-visible {
 }
 
 input[type='range'].odii-slider::-webkit-slider-runnable-track {
-  height: 3px;
+  height: 2px;
   background: var(--border-strong);
-  border-radius: 2px;
+  border-radius: 1px;
 }
 
 input[type='range'].odii-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
-  margin-top: -4.5px;
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
   background: var(--accent);
-  border: 2px solid var(--bg-panel);
-  border-radius: 2px;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  border: 1px solid var(--bg-panel);
+  border-radius: 3px;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    width 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 input[type='range'].odii-slider:hover::-webkit-slider-thumb {
@@ -206,38 +286,39 @@ input[type='range'].odii-slider:focus-visible::-webkit-slider-thumb {
 }
 
 input[type='range'].odii-slider::-moz-range-track {
-  height: 3px;
+  height: 2px;
   background: var(--border-strong);
-  border-radius: 2px;
+  border-radius: 1px;
 }
 
 input[type='range'].odii-slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 14px;
   background: var(--accent);
-  border: 2px solid var(--bg-panel);
-  border-radius: 2px;
+  border: 1px solid var(--bg-panel);
+  border-radius: 3px;
 }
 
 input[type='range'].odii-slider:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
-/* Clean custom checkboxes */
+/* Tactile monochrome hardware checkbox */
 input[type='checkbox'].odii-check {
   appearance: none;
   -webkit-appearance: none;
   width: 14px;
   height: 14px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
   border-radius: 3px;
   background: var(--bg-well);
   display: inline-grid;
   place-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 input[type='checkbox'].odii-check::before {
@@ -245,14 +326,14 @@ input[type='checkbox'].odii-check::before {
   width: 8px;
   height: 8px;
   transform: scale(0);
-  transition: transform 120ms ease;
-  background-color: var(--accent-ink);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  background-color: var(--check-ink);
   clip-path: polygon(14% 48%, 0 62%, 40% 96%, 100% 24%, 86% 10%, 38% 68%);
 }
 
 input[type='checkbox'].odii-check:checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--check-bg);
+  border-color: var(--check-bg);
 }
 
 input[type='checkbox'].odii-check:checked::before {
@@ -260,25 +341,42 @@ input[type='checkbox'].odii-check:checked::before {
 }
 
 input[type='checkbox'].odii-check:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
+/* Instrument buttons */
 .odii-btn-primary {
   background: var(--accent);
   color: var(--accent-ink);
   border: 1px solid transparent;
-  border-radius: 4px;
-  font-weight: 500;
-  transition: background-color 150ms ease, opacity 150ms ease;
+  border-radius: 6px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 100ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme='paper'] .odii-btn-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
 
 .odii-btn-primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 
+.odii-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
 .odii-btn-primary:disabled {
-  opacity: 0.48;
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+  border-color: var(--border);
+  box-shadow: none;
+  opacity: 0.75;
   cursor: not-allowed;
 }
 
@@ -286,9 +384,15 @@ input[type='checkbox'].odii-check:disabled {
   background: var(--bg-elevated);
   color: var(--ink);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: 6px;
   font-weight: 500;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme='paper'] .odii-btn-secondary {
+  box-shadow: 0 1px 1px rgba(15, 23, 42, 0.04);
 }
 
 .odii-btn-secondary:hover:not(:disabled) {
@@ -297,7 +401,7 @@ input[type='checkbox'].odii-check:disabled {
 }
 
 .odii-btn-secondary:disabled {
-  opacity: 0.48;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -305,8 +409,9 @@ input[type='checkbox'].odii-check:disabled {
   background: transparent;
   color: var(--ink-secondary);
   border: 1px solid transparent;
-  border-radius: 4px;
-  transition: background-color 150ms ease, color 150ms ease;
+  border-radius: 6px;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .odii-btn-ghost:hover:not(:disabled) {
@@ -314,47 +419,102 @@ input[type='checkbox'].odii-check:disabled {
   color: var(--ink);
 }
 
-.odii-input {
+/* Custom form inputs & selects */
+.odii-input,
+.odii-select {
   background: var(--bg-well);
   color: var(--ink);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  transition: border-color 150ms ease;
+  border-radius: 6px;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.odii-input:hover:not(:disabled) {
+.odii-input:hover:not(:disabled),
+.odii-select:hover:not(:disabled) {
   border-color: var(--border-strong);
 }
 
-.odii-input:focus {
+.odii-input:focus,
+.odii-select:focus {
   border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
   outline: none;
 }
 
-.odii-input:disabled {
-  opacity: 0.5;
+.odii-input:disabled,
+.odii-select:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* Stage controls always stay legible over dark optical matte even in paper theme */
+.odii-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23848f9f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+[data-theme='paper'] .odii-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23667080' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* Theme-aware floating stage controls */
 .stage-chrome {
-  background: rgba(23, 33, 31, 0.9);
-  color: #f1e7d6;
-  border: 1px solid #34423e;
+  background: var(--stage-chrome-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+  border: 1px solid var(--stage-chrome-border);
+  box-shadow: var(--stage-chrome-shadow);
 }
 
 .stage-btn {
-  color: #c9c3b4;
-  border-radius: 4px;
-  transition: background-color 150ms ease, color 150ms ease;
+  color: var(--ink-secondary);
+  border-radius: 5px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .stage-btn:hover:not(:disabled) {
-  background: #273632;
-  color: #f1e7d6;
+  background: var(--bg-hover);
+  color: var(--ink);
 }
 
 .stage-btn-active {
-  background: rgba(228, 87, 46, 0.22);
-  color: #ff8a65;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+/* Subtle purposeful entrance motion */
+@keyframes odii-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.odii-fade-up {
+  animation: odii-fade-up 150ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odii-fade-up {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

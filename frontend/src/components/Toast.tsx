@@ -27,20 +27,21 @@ export function ToastStack({
           ) : t.kind === 'success' ? (
             <CheckCircle2 size={15} strokeWidth={1.7} className="text-[var(--success)] shrink-0" />
           ) : (
-            <Info size={15} strokeWidth={1.7} className="text-[var(--coral)] shrink-0" />
+            <Info size={15} strokeWidth={1.7} className="text-[var(--optic)] shrink-0" />
           );
-        const borderClass =
+        const accentBar =
           t.kind === 'error'
-            ? 'border-[var(--danger)]'
+            ? 'bg-[var(--danger)]'
             : t.kind === 'success'
-              ? 'border-[var(--success)]'
-              : 'border-[var(--border-strong)]';
+              ? 'bg-[var(--success)]'
+              : 'bg-[var(--optic)]';
         return (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start gap-2.5 px-3 py-2.5 rounded-[6px] border ${borderClass} bg-[var(--bg-popover)] text-[var(--ink)] text-[12.5px]`}
+            className="odii-fade-up pointer-events-auto relative overflow-hidden flex items-start gap-2.5 pl-3.5 pr-3 py-2.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-popover)] text-[var(--ink)] text-[12.5px]"
             style={{ boxShadow: 'var(--shadow-popover)' }}
           >
+            <span className={`absolute left-0 top-0 bottom-0 w-[3px] ${accentBar}`} aria-hidden="true" />
             <div className="mt-0.5">{icon}</div>
             <div className="flex-1 min-w-0 break-words">{t.message}</div>
             <button

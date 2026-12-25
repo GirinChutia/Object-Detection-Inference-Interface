@@ -1,3 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
-  <g transform="translate(2 2) scale(1.500)" fill="none" stroke="#e4572e" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></g>
+  <title>Export and deploy ONNX bundles</title>
+  <g fill="none" stroke="#78818c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 5l13 7.2v15.6L20 35 7 27.8V12.2z"/>
+    <path d="M7 12.2l13 7.2 13-7.2M20 19.4V35"/>
+  </g>
+  <g>
+    <polygon points="20,9.5 26.8,13.3 20,17.1 13.2,13.3" fill="#e75623"/>
+  </g>
 </svg>

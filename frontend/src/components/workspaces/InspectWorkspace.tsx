@@ -9,6 +9,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   Grid,
   Hand,
   Loader2,
@@ -46,9 +47,11 @@ import { OpticalCanvas, type OpticalCanvasHandle } from '../OpticalCanvas';
 import { ConfHistogram } from '../ConfHistogram';
 import { CodePopover } from '../CodePopover';
 import { InfoTip } from '../InfoTip';
+import { OdiiMark } from '../OdiiMark';
 import { buildCliSnippet, buildPythonSnippet } from '../../lib/codeGen';
-import { getClassColor, hexToRgba } from '../../lib/colors';
-import { downloadBlob, formatBytes, formatMs, parseScalesPreset } from '../../lib/format';
+import { getClassColor } from '../../lib/colors';
+import { downloadBlob, formatBytes, formatDuration, formatMs, parseScalesPreset } from '../../lib/format';
+import { isSupportedMediaFile, MEDIA_ACCEPT } from '../../lib/media';
 import type { CanvasBox } from '../../lib/canvasUtils';
 
 interface InspectWorkspaceProps {
@@ -67,6 +70,7 @@ interface InspectWorkspaceProps {
   samples: MediaItem[];
   uploads: MediaItem[];
   onUploadFiles: (files: File[]) => Promise<MediaItem[]>;
+  onTrackVideo: (key: string) => void;
   onToast: (kind: 'info' | 'success' | 'error', message: string) => void;
   isActiveTab: boolean;
 }
@@ -84,12 +88,25 @@ export function InspectWorkspace({
   samples,
   uploads,
   onUploadFiles,
+  onTrackVideo,
   onToast,
   isActiveTab,
 }: InspectWorkspaceProps) {
   const imageSamples = useMemo(() => samples.filter((s) => s.kind === 'image'), [samples]);
   const imageUploads = useMemo(() => uploads.filter((u) => u.kind === 'image'), [uploads]);
   const allImages = useMemo(() => [...imageUploads, ...imageSamples], [imageUploads, imageSamples]);
+  const videoUploads = useMemo(() => uploads.filter((u) => u.kind === 'video'), [uploads]);
+  const videoSamples = useMemo(() => samples.filter((s) => s.kind === 'video'), [samples]);
+  const allVideos = useMemo(() => [...videoUploads, ...videoSamples], [videoUploads, videoSamples]);
+  const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
+  const allMedia = useMemo(() => [...uploads, ...samples], [uploads, samples]);
+  const visibleMedia = useMemo(
+    () =>
+      mediaFilter === 'all'
+        ? allMedia
+        : allMedia.filter((m) => (mediaFilter === 'image' ? m.kind === 'image' : m.kind === 'video')),
+    [allMedia, mediaFilter],
+  );
 
   const [selectedMediaKey, setSelectedMediaKey] = useState<string | null>(null);
   const activeMedia = useMemo(() => {
@@ -97,7 +114,6 @@ export function InspectWorkspace({
       const found = allImages.find((m) => `${m.source_kind}:${m.id}` === selectedMediaKey);
       if (found) return found;
     }
-    // Prefer crossing_shibuya.jpg if present, otherwise first image
     return (
       imageSamples.find((s) => s.name.includes('crossing_shibuya')) ||
       allImages[0] ||
@@ -418,7 +434,7 @@ export function InspectWorkspace({
       const items = Array.from(e.clipboardData?.items || []);
       const files: File[] = [];
       for (const item of items) {
-        if (item.kind === 'file' && item.type.startsWith('image/')) {
+        if (item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/'))) {
           const f = item.getAsFile();
           if (f) files.push(f);
         }
@@ -447,16 +463,31 @@ export function InspectWorkspace({
 
   const handleFiles = useCallback(
     async (files: File[]) => {
-      const valid = files.filter((f) => f.type.startsWith('image/'));
+      const valid = files.filter(isSupportedMediaFile);
       if (valid.length === 0) {
-        onToast('error', 'Drop or paste image files (JPG, PNG, WebP).');
+        onToast('error', 'Drop or paste images (JPG, PNG, WebP) or a video (MP4, MOV, MKV, WebM, AVI, M4V, OGV).');
         return;
       }
       try {
         const uploaded = await onUploadFiles(valid);
         if (uploaded.length > 0) {
-          setSelectedMediaKey(`upload:${uploaded[0].id}`);
-          onToast('success', `Uploaded ${uploaded.length} image${uploaded.length > 1 ? 's' : ''}`);
+          const firstImage = uploaded.find((m) => m.kind === 'image');
+          const videoCount = uploaded.filter((m) => m.kind === 'video').length;
+          const imageCount = uploaded.length - videoCount;
+          if (firstImage) {
+            setSelectedMediaKey(`upload:${firstImage.id}`);
+          }
+          if (videoCount > 0 && imageCount === 0) {
+            setMediaFilter('video');
+          }
+          const parts = [
+            imageCount > 0 ? `${imageCount} image${imageCount > 1 ? 's' : ''}` : '',
+            videoCount > 0 ? `${videoCount} video${videoCount > 1 ? 's' : ''}` : '',
+          ].filter(Boolean);
+          onToast(
+            'success',
+            `Uploaded ${parts.join(' and ')}${videoCount > 0 ? ' — click a video to track it' : ''}`,
+          );
         }
       } catch (err) {
         onToast('error', err instanceof Error ? err.message : 'Upload failed');
@@ -465,7 +496,7 @@ export function InspectWorkspace({
     [onUploadFiles, onToast],
   );
 
-  // Build normalized detections from raw cached predictions (60fps zero-round-trip filtering!)
+  // Build normalized detections from raw cached predictions
   const rawDetections: DetectionItem[] = useMemo(() => {
     if (!result) return [];
     return result.boxes.map((box, index) => {
@@ -534,9 +565,9 @@ export function InspectWorkspace({
         const isSelected = selectedId === d.index;
         const isHovered = hoveredId === d.index;
         const color = isSelected
-          ? '#e4572e'
+          ? '#fa6d38'
           : showUncertainOnly
-            ? '#e9a83b'
+            ? '#f3b94c'
             : getClassColor(d.classId, boxColorMode);
         const disStr =
           d.disagreement !== null && d.disagreement > 0.01
@@ -616,14 +647,53 @@ export function InspectWorkspace({
     }
   }
 
-  const readyCatalogModels = useMemo(
-    () => catalogModels.filter((m) => m.local_ready).slice(0, 8),
-    [catalogModels],
-  );
-  const readyLocalOnnx = useMemo(
-    () => localFiles.filter((f) => f.kind === 'onnx' || f.kind === 'bundle').slice(0, 4),
-    [localFiles],
-  );
+  // Curated max 4 quick-load chips: up to 2 local ONNX/bundle files first, filled to 4 with top cached built-in models
+  const quickLoadChips = useMemo(() => {
+    const chips: Array<{
+      key: string;
+      name: string;
+      meta: string;
+      payload: { model: string; weights?: string };
+    }> = [];
+
+    const onnxFiles = localFiles
+      .filter((f) => f.kind === 'onnx' || f.kind === 'bundle')
+      .slice(0, 2);
+    for (const f of onnxFiles) {
+      chips.push({
+        key: `qs-file:${f.path}`,
+        name: f.name,
+        meta: `${f.kind} ${formatBytes(f.size_bytes)}`,
+        payload: { model: f.path },
+      });
+    }
+
+    const preferredOrder = ['rfdetr-s', 'rfdetr-l', 'dfine-s', 'rfdetr-m', 'rfdetr-n', 'yolox-s'];
+    const readyCatalog = catalogModels
+      .filter((m) => m.local_ready)
+      .sort((a, b) => {
+        const ia = preferredOrder.indexOf(a.name);
+        const ib = preferredOrder.indexOf(b.name);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return (b.voc_ap ?? -1) - (a.voc_ap ?? -1);
+      });
+
+    for (const m of readyCatalog) {
+      if (chips.length >= 4) break;
+      chips.push({
+        key: `qs-cat:${m.name}`,
+        name: m.name,
+        meta: m.voc_ap !== null ? `VOC AP ${m.voc_ap.toFixed(1)}` : m.family,
+        payload: {
+          model: m.name,
+          weights: m.default_weights || m.local_paths[0] || undefined,
+        },
+      });
+    }
+    return chips;
+  }, [localFiles, catalogModels]);
 
   const quality = result?.quality;
   const qualityOk =
@@ -659,590 +729,644 @@ export function InspectWorkspace({
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* LEFT RAIL */}
       {leftOpen && (
-        <aside className="w-[272px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col">
+        <aside className="w-[296px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col">
           <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
-          {/* Model selector */}
-          <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-secondary)]">
-                <span>Model</span>
-                <InfoTip
-                  label="About model selector"
-                  text="Active detector kept in memory. Open Model Manager to load built-in models, local ONNX files, or exported bundles."
-                />
-              </span>
-              <button
-                type="button"
-                onClick={onOpenModelManager}
-                className="text-[11.5px] font-medium text-[var(--coral)] hover:underline flex items-center gap-1"
-              >
-                <Plus size={12} strokeWidth={2} />
-                Load model
-              </button>
-            </div>
-            <select
-              value={activeModel?.id || ''}
-              onChange={(e) => {
-                if (e.target.value) onSelectModel(e.target.value);
-              }}
-              className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
-              aria-label="Active detection model"
-            >
-              {loadedModels.length === 0 && <option value="">No model loaded</option>}
-              {loadedModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.device})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Media Picker */}
-          <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-secondary)]">
-                <span>Media</span>
-                <InfoTip
-                  label="About media picker"
-                  text="Pick a bundled sample, drop multiple images for a batch filmstrip, or paste an image directly from the clipboard."
-                />
-              </span>
-              <span className="text-[11px] font-mono text-[var(--ink-muted)] tabular-nums">
-                {allImages.length}
-              </span>
-            </div>
-
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                void handleFiles(Array.from(e.dataTransfer.files));
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`cursor-pointer px-2.5 py-2.5 rounded-[4px] border border-dashed text-center transition-colors ${
-                dragOver
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-well)] hover:border-[var(--ink-muted)]'
-              }`}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
-              }}
-            >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
+            {/* Model selector */}
+            <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+                  Model
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenModelManager}
+                  className="text-[11.5px] font-medium text-[var(--accent-text)] hover:underline flex items-center gap-1"
+                >
+                  <Plus size={12} strokeWidth={2} />
+                  Manage
+                </button>
+              </div>
+              <select
+                value={activeModel?.id || ''}
                 onChange={(e) => {
-                  const files = Array.from(e.target.files || []);
-                  if (files.length > 0) void handleFiles(files);
-                  e.target.value = '';
+                  if (e.target.value) onSelectModel(e.target.value);
                 }}
-              />
-              <div className="flex items-center justify-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)]">
-                <Upload size={13} strokeWidth={1.7} />
-                <span>Drop images, browse, or paste</span>
-              </div>
+                className="odii-select h-8 w-full px-2.5 text-[12px] font-mono"
+                aria-label="Active detection model"
+              >
+                {loadedModels.length === 0 && <option value="">No model loaded</option>}
+                {loadedModels.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} ({m.device})
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {allImages.length > 0 && (
-              <div className="grid grid-cols-3 gap-1.5 max-h-[152px] overflow-y-auto pr-0.5">
-                {allImages.map((m) => {
-                  const key = `${m.source_kind}:${m.id}`;
-                  const selected =
-                    activeMedia?.source_kind === m.source_kind && activeMedia?.id === m.id;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedMediaKey(key)}
-                      className={`group relative aspect-[4/3] rounded-[3px] overflow-hidden border transition-colors ${
-                        selected
-                          ? 'border-[var(--accent)]'
-                          : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
-                      }`}
-                      title={m.hint ? `${m.name}: ${m.hint}` : m.name}
-                    >
-                      <img
-                        src={m.url}
-                        alt={m.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
-                      <span
-                        className="absolute inset-x-0 bottom-0 px-1 py-0.5 bg-[#0f1614]/82 text-[9.5px] font-mono text-[#f1e7d6] truncate text-left"
-                        style={{ color: '#f1e7d6' }}
-                      >
-                        {m.name}
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* Media Picker */}
+            <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+                  Media
+                </span>
+                <span className="text-[10.5px] font-mono text-[var(--ink-muted)] tabular-nums">
+                  {allImages.length} img · {allVideos.length} vid
+                </span>
               </div>
-            )}
-          </div>
 
-          {/* Thresholds */}
-          <div className="p-3 border-b border-[var(--border-subtle)] space-y-3">
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="inline-flex items-center gap-1.5">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOver(true);
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOver(false);
+                  void handleFiles(Array.from(e.dataTransfer.files));
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`cursor-pointer h-8 px-2.5 rounded-[6px] border border-dashed flex items-center justify-center transition-colors ${
+                  dragOver
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-strong)] bg-[var(--bg-well)]/70 hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]/40'
+                }`}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click();
+                }}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={MEDIA_ACCEPT}
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length > 0) void handleFiles(files);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="flex items-center justify-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)]">
+                  <Upload size={12} strokeWidth={1.7} />
+                  <span>Drop, browse, or paste media</span>
+                </div>
+              </div>
+
+              {allMedia.length > 0 && (
+                <>
+                  <div className="grid grid-cols-3 p-0.5 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                    {(
+                      [
+                        ['all', 'All', allMedia.length],
+                        ['image', 'Images', allImages.length],
+                        ['video', 'Videos', allVideos.length],
+                      ] as const
+                    ).map(([id, label, count]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setMediaFilter(id)}
+                        className={`h-[26px] px-1.5 rounded-[5px] text-[11px] flex items-center justify-center gap-1 transition-all ${
+                          mediaFilter === id
+                            ? 'bg-[var(--bg-panel)] text-[var(--ink)] font-medium shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        <span className="font-mono text-[10px] tabular-nums opacity-75">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 max-h-[244px] overflow-y-auto p-0.5 pr-1.5 odii-thin-scroll">
+                    {visibleMedia.map((m) => {
+                      const key = `${m.source_kind}:${m.id}`;
+                      const isVideo = m.kind === 'video';
+                      const selected =
+                        !isVideo &&
+                        activeMedia?.source_kind === m.source_kind &&
+                        activeMedia?.id === m.id;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => (isVideo ? onTrackVideo(key) : setSelectedMediaKey(key))}
+                          className={`group flex flex-col min-w-0 rounded-[6px] overflow-hidden text-left transition-all ${
+                            selected
+                              ? 'ring-2 ring-[var(--accent)] bg-[var(--bg-panel)]'
+                              : 'border border-[var(--border-subtle)] bg-[var(--bg-well)] hover:border-[var(--border-strong)]'
+                          }`}
+                          title={
+                            isVideo
+                              ? `${m.name} — open in Track workspace`
+                              : m.hint
+                                ? `${m.name}: ${m.hint}`
+                                : m.name
+                          }
+                        >
+                          <div className="relative w-full aspect-[16/10] overflow-hidden bg-[var(--bg-stage)]">
+                            {isVideo ? (
+                              <video
+                                src={`${m.url}#t=0.1`}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            ) : (
+                              <img
+                                src={m.url}
+                                alt={m.name}
+                                loading="lazy"
+                                className="absolute inset-0 w-full h-full object-cover"
+                              />
+                            )}
+                            {isVideo && (
+                              <span className="absolute top-1 left-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] bg-black/70 text-[9px] font-mono tracking-tight text-white">
+                                <Film size={9} strokeWidth={2} />
+                                VIDEO
+                              </span>
+                            )}
+                            {isVideo && m.duration_s != null && (
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-[4px] bg-black/70 text-[9px] font-mono text-white tabular-nums">
+                                {formatDuration(m.duration_s)}
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            className="flex items-center gap-1 px-1.5 py-1 border-t border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+                            title={m.name}
+                          >
+                            {isVideo && <Play size={9} strokeWidth={2} className="shrink-0 text-[var(--accent-text)]" />}
+                            <span className="flex-1 min-w-0 truncate text-[11px] font-mono text-[var(--ink-secondary)]">
+                              {m.name}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {visibleMedia.length === 0 && (
+                    <div className="py-2 text-center text-[10.5px] text-[var(--ink-muted)]">
+                      {mediaFilter === 'video' ? 'No videos yet — upload one above.' : 'No images yet.'}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Thresholds */}
+            <div className="p-3 border-b border-[var(--border-subtle)] space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
                   <label htmlFor="inspect-conf" className="text-[12px] font-medium text-[var(--ink-secondary)]">
                     Confidence
                   </label>
-                  <InfoTip
-                    label="About confidence threshold"
-                    text="Minimum score required to display a box. Filters cached raw predictions locally with no server request."
-                  />
-                </span>
-                <span className="font-mono text-[12px] tabular-nums text-[var(--ink)]">
-                  {conf.toFixed(2)}
-                  <span className="text-[var(--ink-muted)] ml-1.5 text-[11px]">
-                    ({thresholdDetections.length})
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--ink)]">
+                    {conf.toFixed(2)}
+                    <span className="text-[var(--ink-muted)] ml-1.5 text-[11px]">
+                      ({thresholdDetections.length})
+                    </span>
                   </span>
-                </span>
-              </div>
-              <input
-                id="inspect-conf"
-                type="range"
-                min={0.05}
-                max={0.95}
-                step={0.01}
-                value={conf}
-                onChange={(e) => setConf(Number(e.target.value))}
-                className="odii-slider"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="inline-flex items-center gap-1.5">
-                  <label htmlFor="inspect-iou" className="text-[12px] font-medium text-[var(--ink-secondary)]">
-                    IoU threshold
-                  </label>
-                  <InfoTip
-                    label="About IoU threshold"
-                    text="Overlap limit used by non-maximum suppression to merge duplicate boxes. Unused on NMS-free architectures like RF-DETR and D-FINE."
-                  />
-                </span>
-                <span className="font-mono text-[12px] tabular-nums text-[var(--ink)]">
-                  {activeModel?.nms === 'none' ? 'n/a' : iou.toFixed(2)}
-                </span>
-              </div>
-              <input
-                id="inspect-iou"
-                type="range"
-                min={0.1}
-                max={0.95}
-                step={0.01}
-                value={iou}
-                disabled={activeModel?.nms === 'none'}
-                onChange={(e) => setIou(Number(e.target.value))}
-                onPointerUp={() => setAppliedIou(iou)}
-                onKeyUp={() => setAppliedIou(iou)}
-                className="odii-slider"
-              />
-              {activeModel?.nms === 'none' && (
-                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  NMS-free architecture
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Tiling Accordion */}
-          <div className="border-b border-[var(--border-subtle)]">
-            <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
-              <button
-                type="button"
-                onClick={() => setTiledOpen((v) => !v)}
-                className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
-                aria-expanded={tiledOpen}
-              >
-                <span>Tiling</span>
-                {tiled.enabled && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--accent-soft)] text-[var(--coral)]">
-                    {tiled.tile_size}px
-                  </span>
-                )}
-              </button>
-              <InfoTip
-                label="About tiling"
-                text="Splits high-resolution images into overlapping tiles to catch small objects, then merges boxes with WBF or NMS."
-              />
-              <button
-                type="button"
-                onClick={() => setTiledOpen((v) => !v)}
-                className="ml-1.5 text-[var(--ink-secondary)]"
-                aria-label={tiledOpen ? 'Collapse tiling options' : 'Expand tiling options'}
-              >
-                <ChevronDown
-                  size={14}
-                  strokeWidth={1.7}
-                  className={`transition-transform ${tiledOpen ? 'rotate-180' : ''}`}
-                />
-              </button>
-            </div>
-            {tiledOpen && (
-              <div className="px-3 pb-3 space-y-2.5">
-                <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    checked={tiled.enabled}
-                    onChange={(e) => setTiled((t) => ({ ...t, enabled: e.target.checked }))}
-                  />
-                  <span>Enable tiled inference (odii.tiled)</span>
-                </label>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                      Tile size
-                    </label>
-                    <select
-                      value={tiled.tile_size}
-                      disabled={!tiled.enabled}
-                      onChange={(e) => setTiled((t) => ({ ...t, tile_size: Number(e.target.value) }))}
-                      className="odii-input w-full px-2 py-1 text-[11.5px] font-mono"
-                    >
-                      <option value={320}>320 px</option>
-                      <option value={416}>416 px</option>
-                      <option value={512}>512 px</option>
-                      <option value={640}>640 px</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                      Merge
-                    </label>
-                    <select
-                      value={tiled.merge}
-                      disabled={!tiled.enabled}
-                      onChange={(e) => setTiled((t) => ({ ...t, merge: e.target.value as MergeMethod }))}
-                      className="odii-input w-full px-2 py-1 text-[11.5px] font-mono"
-                    >
-                      <option value="wbf">wbf</option>
-                      <option value="nms">nms</option>
-                      <option value="soft_nms">soft_nms</option>
-                      <option value="diou_nms">diou_nms</option>
-                    </select>
-                  </div>
                 </div>
-
-                <div>
-                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
-                    <span>Overlap</span>
-                    <span className="font-mono tabular-nums">{tiled.overlap.toFixed(2)}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={0.4}
-                    step={0.05}
-                    disabled={!tiled.enabled}
-                    value={tiled.overlap}
-                    onChange={(e) => setTiled((t) => ({ ...t, overlap: Number(e.target.value) }))}
-                    className="odii-slider"
-                  />
-                </div>
-
-                <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    disabled={!tiled.enabled}
-                    checked={tiled.full_image}
-                    onChange={(e) => setTiled((t) => ({ ...t, full_image: e.target.checked }))}
-                  />
-                  <span>Include full image pass</span>
-                </label>
-                <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    disabled={!tiled.enabled}
-                    checked={tiled.drop_cut_boxes}
-                    onChange={(e) => setTiled((t) => ({ ...t, drop_cut_boxes: e.target.checked }))}
-                  />
-                  <span>Drop cut edge boxes</span>
-                </label>
-                <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    disabled={!tiled.enabled}
-                    checked={showTileGrid}
-                    onChange={(e) => setShowTileGrid(e.target.checked)}
-                  />
-                  <span>Show tile grid overlay</span>
-                </label>
-              </div>
-            )}
-          </div>
-
-          {/* TTA Accordion */}
-          <div className="border-b border-[var(--border-subtle)]">
-            <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
-              <button
-                type="button"
-                onClick={() => setTtaOpen((v) => !v)}
-                className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
-                aria-expanded={ttaOpen}
-              >
-                <span>Test-time augmentation</span>
-                {tta.enabled && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--accent-soft)] text-[var(--coral)]">
-                    TTA
-                  </span>
-                )}
-              </button>
-              <InfoTip
-                label="About test-time augmentation"
-                text="Runs the detector on flipped or rescaled copies of the image and fuses predictions. Higher recall and disagreement scores, slower runtime."
-              />
-              <button
-                type="button"
-                onClick={() => setTtaOpen((v) => !v)}
-                className="ml-1.5 text-[var(--ink-secondary)]"
-                aria-label={ttaOpen ? 'Collapse TTA options' : 'Expand TTA options'}
-              >
-                <ChevronDown
-                  size={14}
-                  strokeWidth={1.7}
-                  className={`transition-transform ${ttaOpen ? 'rotate-180' : ''}`}
+                <input
+                  id="inspect-conf"
+                  type="range"
+                  min={0.05}
+                  max={0.95}
+                  step={0.01}
+                  value={conf}
+                  onChange={(e) => setConf(Number(e.target.value))}
+                  className="odii-slider"
                 />
-              </button>
-            </div>
-            {ttaOpen && (
-              <div className="px-3 pb-3 space-y-2.5">
-                <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    checked={tta.enabled}
-                    onChange={(e) => setTta((t) => ({ ...t, enabled: e.target.checked }))}
-                  />
-                  <span>Enable TTA (odii.tta)</span>
-                </label>
+              </div>
 
-                <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="odii-check"
-                      disabled={!tta.enabled}
-                      checked={tta.flips.includes('h')}
-                      onChange={(e) =>
-                        setTta((t) => ({
-                          ...t,
-                          flips: e.target.checked
-                            ? Array.from(new Set([...t.flips, 'h']))
-                            : t.flips.filter((f) => f !== 'h'),
-                        }))
-                      }
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <label htmlFor="inspect-iou" className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                      IoU threshold
+                    </label>
+                    <InfoTip
+                      label="About IoU threshold"
+                      text="Overlap limit used by non-maximum suppression to merge duplicate boxes. Unused on NMS-free architectures like RF-DETR and D-FINE."
                     />
-                    <span>H flip</span>
-                  </label>
-                  <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="odii-check"
-                      disabled={!tta.enabled}
-                      checked={tta.flips.includes('v')}
-                      onChange={(e) =>
-                        setTta((t) => ({
-                          ...t,
-                          flips: e.target.checked
-                            ? Array.from(new Set([...t.flips, 'v']))
-                            : t.flips.filter((f) => f !== 'v'),
-                        }))
-                      }
-                    />
-                    <span>V flip</span>
-                  </label>
+                    {activeModel?.nms === 'none' && (
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-well)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
+                        NMS-free
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--ink)]">
+                    {activeModel?.nms === 'none' ? 'n/a' : iou.toFixed(2)}
+                  </span>
                 </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                      Scales
-                    </label>
-                    <select
-                      value={ttaScalesPreset}
-                      disabled={!tta.enabled}
-                      onChange={(e) => {
-                        setTtaScalesPreset(e.target.value);
-                        setTta((t) => ({ ...t, scales: parseScalesPreset(e.target.value) }));
-                      }}
-                      className="odii-input w-full px-2 py-1 text-[11.5px] font-mono"
-                    >
-                      <option value="1.0">1.0</option>
-                      <option value="0.83, 1.0, 1.2">0.83, 1.0, 1.2</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
-                      Merge
-                    </label>
-                    <select
-                      value={tta.merge}
-                      disabled={!tta.enabled}
-                      onChange={(e) => setTta((t) => ({ ...t, merge: e.target.value as MergeMethod }))}
-                      className="odii-input w-full px-2 py-1 text-[11.5px] font-mono"
-                    >
-                      <option value="wbf">wbf</option>
-                      <option value="nms">nms</option>
-                      <option value="soft_nms">soft_nms</option>
-                      <option value="diou_nms">diou_nms</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Pre / Post Tools */}
-          <div className="border-b border-[var(--border-subtle)]">
-            <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
-              <button
-                type="button"
-                onClick={() => setPrePostOpen((v) => !v)}
-                className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
-                aria-expanded={prePostOpen}
-              >
-                <span>ROI, zone &amp; filters</span>
-                {(roi || zone || qualityEnabled || minArea > 0) && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-                )}
-              </button>
-              <InfoTip
-                label="About ROI, zone, and filters"
-                text="Draw a crop region (ROI) before inference, filter detections by a polygon zone, flag blurry inputs, or drop tiny boxes by pixel area."
-              />
-              <button
-                type="button"
-                onClick={() => setPrePostOpen((v) => !v)}
-                className="ml-1.5 text-[var(--ink-secondary)]"
-                aria-label={prePostOpen ? 'Collapse filter options' : 'Expand filter options'}
-              >
-                <ChevronDown
-                  size={14}
-                  strokeWidth={1.7}
-                  className={`transition-transform ${prePostOpen ? 'rotate-180' : ''}`}
+                <input
+                  id="inspect-iou"
+                  type="range"
+                  min={0.1}
+                  max={0.95}
+                  step={0.01}
+                  value={iou}
+                  disabled={activeModel?.nms === 'none'}
+                  onChange={(e) => setIou(Number(e.target.value))}
+                  onPointerUp={() => setAppliedIou(iou)}
+                  onKeyUp={() => setAppliedIou(iou)}
+                  className="odii-slider"
                 />
-              </button>
+              </div>
             </div>
-            {prePostOpen && (
-              <div className="px-3 pb-3 space-y-2.5">
-                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-                  {(
-                    [
-                      { id: 'pan', label: 'Pan', icon: Hand },
-                      { id: 'roi', label: 'ROI', icon: Scan },
-                      { id: 'zone', label: 'Zone', icon: Pentagon },
-                    ] as const
-                  ).map((item) => {
-                    const Icon = item.icon;
-                    const active = tool === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setTool(item.id)}
-                        className={`flex items-center justify-center gap-1 py-1 rounded-[3px] text-[11.5px] font-medium transition-colors ${
-                          active
-                            ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-                        }`}
-                      >
-                        <Icon size={12} strokeWidth={1.7} />
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <select
-                    value={zoneMode}
-                    onChange={(e) => setZoneMode(e.target.value as ZoneMode)}
-                    className="odii-input flex-1 px-2 py-1 text-[11.5px]"
-                    aria-label="Zone inclusion mode"
-                  >
-                    <option value="center">Zone mode: center</option>
-                    <option value="any">Zone mode: any</option>
-                    <option value="all">Zone mode: all</option>
-                  </select>
-                  {(roi || zone) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRoi(null);
-                        setZone(null);
-                      }}
-                      className="odii-btn-secondary px-2 py-1 text-[11px] flex items-center gap-1"
-                    >
-                      <Trash2 size={11} strokeWidth={1.7} />
-                      Clear
-                    </button>
+            {/* Tiling Accordion */}
+            <div className="border-b border-[var(--border-subtle)]">
+              <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
+                <button
+                  type="button"
+                  onClick={() => setTiledOpen((v) => !v)}
+                  className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
+                  aria-expanded={tiledOpen}
+                >
+                  <span>Tiling</span>
+                  {tiled.enabled && (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--optic-soft)] text-[var(--optic)]">
+                      {tiled.tile_size}px
+                    </span>
                   )}
-                </div>
-
-                <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check"
-                    checked={qualityEnabled}
-                    onChange={(e) => setQualityEnabled(e.target.checked)}
+                </button>
+                <InfoTip
+                  label="About tiling"
+                  text="Splits high-resolution images into overlapping tiles to catch small objects, then merges boxes with WBF or NMS."
+                />
+                <button
+                  type="button"
+                  onClick={() => setTiledOpen((v) => !v)}
+                  className="ml-1.5 text-[var(--ink-secondary)]"
+                  aria-label={tiledOpen ? 'Collapse tiling options' : 'Expand tiling options'}
+                >
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={1.7}
+                    className={`transition-transform ${tiledOpen ? 'rotate-180' : ''}`}
                   />
-                  <span>Input quality gate (min blur)</span>
-                </label>
+                </button>
+              </div>
+              {tiledOpen && (
+                <div className="px-3 pb-3 space-y-2.5">
+                  <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      checked={tiled.enabled}
+                      onChange={(e) => setTiled((t) => ({ ...t, enabled: e.target.checked }))}
+                    />
+                    <span>Enable tiled inference (odii.tiled)</span>
+                  </label>
 
-                {qualityEnabled && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                        Tile size
+                      </label>
+                      <select
+                        value={tiled.tile_size}
+                        disabled={!tiled.enabled}
+                        onChange={(e) => setTiled((t) => ({ ...t, tile_size: Number(e.target.value) }))}
+                        className="odii-select h-8 w-full px-2 text-[11.5px] font-mono"
+                      >
+                        <option value={320}>320 px</option>
+                        <option value={416}>416 px</option>
+                        <option value={512}>512 px</option>
+                        <option value={640}>640 px</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                        Merge
+                      </label>
+                      <select
+                        value={tiled.merge}
+                        disabled={!tiled.enabled}
+                        onChange={(e) => setTiled((t) => ({ ...t, merge: e.target.value as MergeMethod }))}
+                        className="odii-select h-8 w-full px-2 text-[11.5px] font-mono"
+                      >
+                        <option value="wbf">wbf</option>
+                        <option value="nms">nms</option>
+                        <option value="soft_nms">soft_nms</option>
+                        <option value="diou_nms">diou_nms</option>
+                      </select>
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
-                      <span>Min blur score</span>
-                      <span className="font-mono tabular-nums">{minBlur}</span>
+                      <span>Overlap</span>
+                      <span className="font-mono tabular-nums">{tiled.overlap.toFixed(2)}</span>
                     </div>
                     <input
                       type="range"
-                      min={5}
-                      max={150}
-                      step={5}
-                      value={minBlur}
-                      onChange={(e) => setMinBlur(Number(e.target.value))}
+                      min={0}
+                      max={0.4}
+                      step={0.05}
+                      disabled={!tiled.enabled}
+                      value={tiled.overlap}
+                      onChange={(e) => setTiled((t) => ({ ...t, overlap: Number(e.target.value) }))}
                       className="odii-slider"
                     />
                   </div>
-                )}
 
-                <div>
-                  <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
-                    <span>Min box area (px²)</span>
-                    <span className="font-mono tabular-nums">{minArea}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={25000}
-                    step={250}
-                    value={minArea}
-                    onChange={(e) => setMinArea(Number(e.target.value))}
-                    className="odii-slider"
-                  />
+                  <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      disabled={!tiled.enabled}
+                      checked={tiled.full_image}
+                      onChange={(e) => setTiled((t) => ({ ...t, full_image: e.target.checked }))}
+                    />
+                    <span>Include full image pass</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      disabled={!tiled.enabled}
+                      checked={tiled.drop_cut_boxes}
+                      onChange={(e) => setTiled((t) => ({ ...t, drop_cut_boxes: e.target.checked }))}
+                    />
+                    <span>Drop cut edge boxes</span>
+                  </label>
+                  <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      disabled={!tiled.enabled}
+                      checked={showTileGrid}
+                      onChange={(e) => setShowTileGrid(e.target.checked)}
+                    />
+                    <span>Show tile grid overlay</span>
+                  </label>
                 </div>
+              )}
+            </div>
+
+            {/* TTA Accordion */}
+            <div className="border-b border-[var(--border-subtle)]">
+              <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
+                <button
+                  type="button"
+                  onClick={() => setTtaOpen((v) => !v)}
+                  className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
+                  aria-expanded={ttaOpen}
+                >
+                  <span>Test-time augmentation</span>
+                  {tta.enabled && (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--optic-soft)] text-[var(--optic)]">
+                      TTA
+                    </span>
+                  )}
+                </button>
+                <InfoTip
+                  label="About test-time augmentation"
+                  text="Runs the detector on flipped or rescaled copies of the image and fuses predictions. Higher recall and disagreement scores, slower runtime."
+                />
+                <button
+                  type="button"
+                  onClick={() => setTtaOpen((v) => !v)}
+                  className="ml-1.5 text-[var(--ink-secondary)]"
+                  aria-label={ttaOpen ? 'Collapse TTA options' : 'Expand TTA options'}
+                >
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={1.7}
+                    className={`transition-transform ${ttaOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
               </div>
-            )}
-          </div>
+              {ttaOpen && (
+                <div className="px-3 pb-3 space-y-2.5">
+                  <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      checked={tta.enabled}
+                      onChange={(e) => setTta((t) => ({ ...t, enabled: e.target.checked }))}
+                    />
+                    <span>Enable TTA (odii.tta)</span>
+                  </label>
+
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="odii-check"
+                        disabled={!tta.enabled}
+                        checked={tta.flips.includes('h')}
+                        onChange={(e) =>
+                          setTta((t) => ({
+                            ...t,
+                            flips: e.target.checked
+                              ? Array.from(new Set([...t.flips, 'h']))
+                              : t.flips.filter((f) => f !== 'h'),
+                          }))
+                        }
+                      />
+                      <span>H flip</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="odii-check"
+                        disabled={!tta.enabled}
+                        checked={tta.flips.includes('v')}
+                        onChange={(e) =>
+                          setTta((t) => ({
+                            ...t,
+                            flips: e.target.checked
+                              ? Array.from(new Set([...t.flips, 'v']))
+                              : t.flips.filter((f) => f !== 'v'),
+                          }))
+                        }
+                      />
+                      <span>V flip</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                        Scales
+                      </label>
+                      <select
+                        value={ttaScalesPreset}
+                        disabled={!tta.enabled}
+                        onChange={(e) => {
+                          setTtaScalesPreset(e.target.value);
+                          setTta((t) => ({ ...t, scales: parseScalesPreset(e.target.value) }));
+                        }}
+                        className="odii-select h-8 w-full px-2 text-[11.5px] font-mono"
+                      >
+                        <option value="1.0">1.0</option>
+                        <option value="0.83, 1.0, 1.2">0.83, 1.0, 1.2</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                        Merge
+                      </label>
+                      <select
+                        value={tta.merge}
+                        disabled={!tta.enabled}
+                        onChange={(e) => setTta((t) => ({ ...t, merge: e.target.value as MergeMethod }))}
+                        className="odii-select h-8 w-full px-2 text-[11.5px] font-mono"
+                      >
+                        <option value="wbf">wbf</option>
+                        <option value="nms">nms</option>
+                        <option value="soft_nms">soft_nms</option>
+                        <option value="diou_nms">diou_nms</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Pre / Post Tools */}
+            <div className="border-b border-[var(--border-subtle)]">
+              <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
+                <button
+                  type="button"
+                  onClick={() => setPrePostOpen((v) => !v)}
+                  className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
+                  aria-expanded={prePostOpen}
+                >
+                  <span>ROI, zone &amp; filters</span>
+                  {(roi || zone || qualityEnabled || minArea > 0) && (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--optic-soft)] text-[var(--optic)]">
+                      Active
+                    </span>
+                  )}
+                </button>
+                <InfoTip
+                  label="About ROI, zone, and filters"
+                  text="Draw a crop region (ROI) before inference, filter detections by a polygon zone, flag blurry inputs, or drop tiny boxes by pixel area."
+                />
+                <button
+                  type="button"
+                  onClick={() => setPrePostOpen((v) => !v)}
+                  className="ml-1.5 text-[var(--ink-secondary)]"
+                  aria-label={prePostOpen ? 'Collapse filter options' : 'Expand filter options'}
+                >
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={1.7}
+                    className={`transition-transform ${prePostOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
+              {prePostOpen && (
+                <div className="px-3 pb-3 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border)]">
+                    {(
+                      [
+                        { id: 'pan', label: 'Pan', icon: Hand },
+                        { id: 'roi', label: 'ROI', icon: Scan },
+                        { id: 'zone', label: 'Zone', icon: Pentagon },
+                      ] as const
+                    ).map((item) => {
+                      const Icon = item.icon;
+                      const active = tool === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setTool(item.id)}
+                          className={`flex items-center justify-center gap-1 py-1 rounded-[4px] text-[11.5px] font-medium transition-colors ${
+                            active
+                              ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border-strong)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
+                          }`}
+                        >
+                          <Icon size={12} strokeWidth={1.7} />
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={zoneMode}
+                      onChange={(e) => setZoneMode(e.target.value as ZoneMode)}
+                      className="odii-select h-8 flex-1 px-2 text-[11.5px]"
+                      aria-label="Zone inclusion mode"
+                    >
+                      <option value="center">Zone mode: center</option>
+                      <option value="any">Zone mode: any</option>
+                      <option value="all">Zone mode: all</option>
+                    </select>
+                    {(roi || zone) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRoi(null);
+                          setZone(null);
+                        }}
+                        className="odii-btn-secondary h-8 px-2 text-[11px] flex items-center gap-1"
+                      >
+                        <Trash2 size={11} strokeWidth={1.7} />
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      checked={qualityEnabled}
+                      onChange={(e) => setQualityEnabled(e.target.checked)}
+                    />
+                    <span>Input quality gate (min blur)</span>
+                  </label>
+
+                  {qualityEnabled && (
+                    <div>
+                      <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
+                        <span>Min blur score</span>
+                        <span className="font-mono tabular-nums">{minBlur}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={5}
+                        max={150}
+                        step={5}
+                        value={minBlur}
+                        onChange={(e) => setMinBlur(Number(e.target.value))}
+                        className="odii-slider"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
+                      <span>Min box area (px²)</span>
+                      <span className="font-mono tabular-nums">{minArea}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={25000}
+                      step={250}
+                      value={minArea}
+                      onChange={(e) => setMinArea(Number(e.target.value))}
+                      className="odii-slider"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Sticky Run Inference Footer */}
@@ -1260,33 +1384,35 @@ export function InspectWorkspace({
               <span
                 className={`font-mono text-[11px] tabular-nums truncate ${
                   !autoRun && hasPendingChanges
-                    ? 'text-[var(--accent)] font-medium'
+                    ? 'text-[var(--accent-text)] font-medium'
                     : 'text-[var(--ink-muted)]'
                 }`}
               >
-                {!autoRun && result && hasPendingChanges
-                  ? 'Changes pending'
-                  : result
-                    ? `Last run: ${formatMs(result.latency_ms)}`
-                    : 'Ready to run'}
+                {loading
+                  ? 'Running...'
+                  : !autoRun && result && hasPendingChanges
+                    ? 'Params changed'
+                    : result
+                      ? formatMs(result.latency_ms)
+                      : 'Ready'}
               </span>
             </div>
             <button
               type="button"
               disabled={!activeModel || !activeMedia}
               onClick={() => runInference()}
-              className="odii-btn-primary w-full flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px]"
+              className="odii-btn-primary w-full h-[34px] rounded-[6px] flex items-center justify-center gap-1.5 px-3 text-[12.5px] font-medium"
               title="Run inference (Cmd/Ctrl+Enter)"
             >
               {loading ? (
                 <>
                   <Loader2 size={13} className="animate-spin" />
-                  Running...
+                  <span>Running...</span>
                 </>
               ) : (
                 <>
                   <Play size={13} strokeWidth={1.8} />
-                  Run inference
+                  <span>Run inference</span>
                 </>
               )}
             </button>
@@ -1295,7 +1421,7 @@ export function InspectWorkspace({
       )}
 
       {/* CENTER OPTICAL STAGE */}
-      <div className="flex-1 min-w-0 h-full flex flex-col bg-[#0f1614] relative" role="region" aria-label="Optical inspection stage">
+      <div className="flex-1 min-w-0 h-full flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Optical inspection stage">
         <div className="flex-1 min-h-0 relative">
           <OpticalCanvas
             ref={canvasRef}
@@ -1326,118 +1452,61 @@ export function InspectWorkspace({
               if (id !== null && !rightOpen) setRightOpen(true);
             }}
             onZoomChange={setZoomScale}
-            emptySlot={
-              !activeModel ? (
-                <div className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-[#0f1614]/82">
-                  <div className="w-full max-w-xl rounded-[6px] border border-[#34423e] bg-[#17211f] text-[#f1e7d6] p-5 space-y-4">
-                    <div>
-                      <h1 className="text-[18px] font-semibold tracking-[-0.01em]">
-                        Load a detector to inspect {activeMedia?.name || 'media'}
-                      </h1>
-                      <p className="text-[13px] text-[#c9c3b4] mt-1">
-                        Choose a locally ready model or ONNX file for one-click inference.
-                      </p>
-                    </div>
-
-                    {readyLocalOnnx.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="text-[11.5px] font-medium text-[#9aa39a]">
-                          Torch-free ONNX &amp; bundles
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {readyLocalOnnx.map((f) => {
-                            const key = `qs-file:${f.path}`;
-                            return (
-                              <button
-                                key={f.path}
-                                type="button"
-                                disabled={quickLoadingKey !== null}
-                                onClick={() => handleQuickLoad(key, { model: f.path })}
-                                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-[4px] bg-[#273632] hover:bg-[#2d3e3a] border border-[#34423e] text-left transition-colors"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-mono text-[12px] font-semibold truncate text-[#f1e7d6]">
-                                    {f.name}
-                                  </div>
-                                  <div className="text-[11px] font-mono text-[#9aa39a] tabular-nums">
-                                    {f.kind} {formatBytes(f.size_bytes)}
-                                  </div>
-                                </div>
-                                <span className="shrink-0 text-[11.5px] font-medium text-[#ff8a65] flex items-center gap-1">
-                                  {quickLoadingKey === key ? (
-                                    <Loader2 size={13} className="animate-spin" />
-                                  ) : (
-                                    'Load & inspect'
-                                  )}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {readyCatalogModels.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="text-[11.5px] font-medium text-[#9aa39a]">
-                          Cached built-in models
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {readyCatalogModels.map((m) => {
-                            const key = `qs-cat:${m.name}`;
-                            return (
-                              <button
-                                key={m.name}
-                                type="button"
-                                disabled={quickLoadingKey !== null}
-                                onClick={() =>
-                                  handleQuickLoad(key, {
-                                    model: m.name,
-                                    weights: m.auto_download ? undefined : m.local_paths[0],
-                                  })
-                                }
-                                className="px-2.5 py-2 rounded-[4px] bg-[#1f2c29] hover:bg-[#273632] border border-[#34423e] text-left transition-colors"
-                              >
-                                <div className="font-mono text-[12px] font-semibold text-[#f1e7d6] flex items-center justify-between gap-1">
-                                  <span className="truncate">{m.name}</span>
-                                  {quickLoadingKey === key && (
-                                    <Loader2 size={11} className="animate-spin shrink-0 text-[#e4572e]" />
-                                  )}
-                                </div>
-                                <div className="text-[10.5px] text-[#9aa39a] tabular-nums mt-0.5">
-                                  {m.voc_ap !== null ? `VOC AP ${m.voc_ap.toFixed(1)}` : m.family}
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-between pt-2 border-t border-[#2a3834]">
-                      <span className="text-[11.5px] text-[#9aa39a]">
-                        Need a custom path or Hugging Face model?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={onOpenModelManager}
-                        className="odii-btn-primary px-3 py-1.5 text-[12px]"
-                      >
-                        Open Model Manager
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ) : null
-            }
           />
 
-          {/* Compact floating toggle pills for side rails */}
+          {/* Compact Bottom-Center Quick-Load Dock (unobstructed full-brightness image!) */}
+          {!activeModel && (
+            <div className="odii-fade-up absolute bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(640px,calc(100%-32px))] stage-chrome rounded-[10px] shadow-[var(--shadow-modal)] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <OdiiMark className="w-[15px] h-[15px] shrink-0 text-[var(--ink)]" />
+                  <h1 className="text-[13px] font-semibold text-[var(--ink)] truncate">
+                    Load a detector to inspect {activeMedia?.name || 'media'}
+                  </h1>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenModelManager}
+                  className="odii-btn-primary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0"
+                >
+                  All models...
+                </button>
+              </div>
+
+              {quickLoadChips.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {quickLoadChips.map((chip) => {
+                    const isBusy = quickLoadingKey === chip.key;
+                    return (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        disabled={quickLoadingKey !== null}
+                        onClick={() => void handleQuickLoad(chip.key, chip.payload)}
+                        className="px-2.5 py-2 rounded-[6px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--accent)] text-left transition-colors disabled:opacity-60"
+                      >
+                        <div className="font-mono text-[11.5px] font-semibold text-[var(--ink)] flex items-center justify-between gap-1">
+                          <span className="truncate">{chip.name}</span>
+                          {isBusy && (
+                            <Loader2 size={11} className="animate-spin shrink-0 text-[var(--accent)]" />
+                          )}
+                        </div>
+                        <div className="text-[10.5px] font-mono text-[var(--ink-muted)] tabular-nums truncate mt-0.5">
+                          {chip.meta}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Theme-aware floating rail collapse toggles */}
           <button
             type="button"
             onClick={() => setLeftOpen((v) => !v)}
-            className="absolute top-2.5 left-2.5 z-10 p-1.5 rounded-[4px] bg-[#1f2c29]/90 text-[#f1e7d6] border border-[#34423e] hover:bg-[#273632] transition-colors"
-            style={{ color: '#f1e7d6', backgroundColor: 'rgba(31, 44, 41, 0.92)' }}
+            className="absolute top-3 left-3 z-10 w-8 h-8 rounded-[6px] stage-chrome stage-btn flex items-center justify-center transition-colors"
             title={leftOpen ? 'Collapse left controls' : 'Expand left controls'}
             aria-label={leftOpen ? 'Collapse left controls' : 'Expand left controls'}
           >
@@ -1447,8 +1516,7 @@ export function InspectWorkspace({
           <button
             type="button"
             onClick={() => setRightOpen((v) => !v)}
-            className="absolute top-2.5 right-2.5 z-10 p-1.5 rounded-[4px] bg-[#1f2c29]/90 text-[#f1e7d6] border border-[#34423e] hover:bg-[#273632] transition-colors"
-            style={{ color: '#f1e7d6', backgroundColor: 'rgba(31, 44, 41, 0.92)' }}
+            className="absolute top-3 right-3 z-10 w-8 h-8 rounded-[6px] stage-chrome stage-btn flex items-center justify-center transition-colors"
             title={rightOpen ? 'Collapse right inspector' : 'Expand right inspector'}
             aria-label={rightOpen ? 'Collapse right inspector' : 'Expand right inspector'}
           >
@@ -1457,20 +1525,20 @@ export function InspectWorkspace({
 
           {/* Subtle top-center status chip during inference or error */}
           {loading && (
-            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-10 stage-chrome px-2.5 py-1 rounded-[4px] flex items-center gap-1.5 text-[11.5px]">
-              <Loader2 size={12} className="animate-spin text-[#e4572e]" />
+            <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 stage-chrome px-2.5 py-1 rounded-[6px] flex items-center gap-1.5 text-[11.5px] text-[var(--ink)]">
+              <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
               Running inference...
             </div>
           )}
 
           {error && !loading && (
-            <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-[4px] bg-[#2a1917] border border-[#e05a47] text-[#f1e7d6] text-[12px] max-w-[70%] truncate">
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-[6px] bg-[var(--bg-popover)] border border-[var(--danger)]/50 text-[var(--ink)] shadow-[var(--shadow-popover)] text-[12px] max-w-[70%] truncate">
               {error}
             </div>
           )}
 
           {hideBoxesKey && (
-            <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-10 stage-chrome px-2.5 py-1 rounded-[4px] text-[11.5px] font-mono">
+            <div className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-10 stage-chrome px-2.5 py-1 rounded-[6px] text-[11.5px] font-mono text-[var(--ink)]">
               Boxes hidden (release H to restore)
             </div>
           )}
@@ -1478,14 +1546,14 @@ export function InspectWorkspace({
 
         {/* Batch filmstrip when multiple uploaded images exist */}
         {imageUploads.length > 1 && (
-          <div className="shrink-0 h-14 flex items-center gap-2 px-3 bg-[#141d1b] border-t border-[#2a3834] overflow-x-auto">
+          <div className="shrink-0 h-14 flex items-center gap-2 px-3 bg-[var(--bg-chrome)] border-t border-[var(--border)] overflow-x-auto">
             <button
               type="button"
               onClick={() => {
                 const idx = imageUploads.findIndex((m) => m.id === activeMedia?.id);
                 if (idx > 0) setSelectedMediaKey(`upload:${imageUploads[idx - 1].id}`);
               }}
-              className="stage-btn p-1 shrink-0"
+              className="odii-btn-ghost w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0"
               aria-label="Previous uploaded image"
             >
               <ChevronLeft size={14} strokeWidth={1.7} />
@@ -1497,8 +1565,10 @@ export function InspectWorkspace({
                   key={m.id}
                   type="button"
                   onClick={() => setSelectedMediaKey(`upload:${m.id}`)}
-                  className={`relative h-10 w-14 rounded-[3px] overflow-hidden border shrink-0 transition-colors ${
-                    selected ? 'border-[#e4572e]' : 'border-[#34423e] opacity-75 hover:opacity-100'
+                  className={`relative h-10 w-14 rounded-[5px] overflow-hidden shrink-0 transition-all ${
+                    selected
+                      ? 'ring-2 ring-[var(--accent)]'
+                      : 'border border-[var(--border)] opacity-75 hover:opacity-100'
                   }`}
                   title={m.name}
                 >
@@ -1514,7 +1584,7 @@ export function InspectWorkspace({
                   setSelectedMediaKey(`upload:${imageUploads[idx + 1].id}`);
                 }
               }}
-              className="stage-btn p-1 shrink-0"
+              className="odii-btn-ghost w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0"
               aria-label="Next uploaded image"
             >
               <ChevronRight size={14} strokeWidth={1.7} />
@@ -1523,107 +1593,111 @@ export function InspectWorkspace({
         )}
 
         {/* Bottom Telemetry & Action Strip */}
-        <footer className="shrink-0 h-10 flex flex-nowrap items-center justify-between gap-2 px-3 bg-[var(--bg-chrome)] border-t border-[var(--border)] text-[var(--ink)] text-[11.5px] overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-3 min-w-0 font-mono tabular-nums">
-            <span className="text-[var(--ink)] truncate min-w-0 max-w-[180px]">
+        <footer className="shrink-0 h-10 flex flex-nowrap items-center justify-between gap-2 px-3 bg-[var(--bg-chrome)] border-t border-[var(--border)] text-[var(--ink)] text-[12px] overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-2.5 min-w-0 font-mono tabular-nums">
+            <span className="text-[12px] font-medium text-[var(--ink)] truncate min-w-0 max-w-[200px]">
               {activeMedia?.name || 'No media'}
             </span>
-            <span className="text-[var(--ink-muted)] shrink-0">
-              {result ? `${result.width} x ${result.height}` : activeMedia ? `${activeMedia.width} x ${activeMedia.height}` : '0 x 0'}
+            <span className="text-[11.5px] text-[var(--ink-muted)] shrink-0">
+              {result
+                ? `${result.width} × ${result.height}`
+                : activeMedia
+                  ? `${activeMedia.width} × ${activeMedia.height}`
+                  : '0 × 0'}
             </span>
             {result && (
-              <span className="text-[var(--coral)] shrink-0">
+              <span className="px-1.5 py-0.5 rounded-[4px] bg-[var(--optic-soft)] text-[var(--optic)] shrink-0 text-[11px]">
                 {formatMs(result.latency_ms)}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Zoom controls */}
-            <button
-              type="button"
-              onClick={() => canvasRef.current?.zoomOut()}
-              className="odii-btn-ghost p-1.5 shrink-0"
-              title="Zoom out"
-              aria-label="Zoom out"
-            >
-              <ZoomOut size={13} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              onClick={() => canvasRef.current?.zoom100()}
-              className="odii-btn-ghost px-1.5 py-1 font-mono tabular-nums text-[11px] min-w-[46px] shrink-0"
-              title="Zoom to 100% (=)"
-            >
-              {Math.round(zoomScale * 100)}%
-            </button>
-            <button
-              type="button"
-              onClick={() => canvasRef.current?.zoomIn()}
-              className="odii-btn-ghost p-1.5 shrink-0"
-              title="Zoom in"
-              aria-label="Zoom in"
-            >
-              <ZoomIn size={13} strokeWidth={1.7} />
-            </button>
-            <button
-              type="button"
-              onClick={() => canvasRef.current?.fit()}
-              className="odii-btn-ghost p-1.5 shrink-0"
-              title="Fit to viewport (0)"
-              aria-label="Fit to viewport"
-            >
-              <Maximize2 size={13} strokeWidth={1.7} />
-            </button>
-
-            <span className="w-px h-4 bg-[var(--border)] mx-1 shrink-0" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Grouped Zoom Controls */}
+            <div className="bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-[6px] p-0.5 flex items-center">
+              <button
+                type="button"
+                onClick={() => canvasRef.current?.zoomOut()}
+                className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                title="Zoom out"
+                aria-label="Zoom out"
+              >
+                <ZoomOut size={12.5} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                onClick={() => canvasRef.current?.zoom100()}
+                className="odii-btn-ghost h-6 px-1.5 rounded-[4px] font-mono tabular-nums text-[11px] min-w-[44px] flex items-center justify-center shrink-0"
+                title="Zoom to 100% (=)"
+              >
+                {Math.round(zoomScale * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => canvasRef.current?.zoomIn()}
+                className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                title="Zoom in"
+                aria-label="Zoom in"
+              >
+                <ZoomIn size={12.5} strokeWidth={1.7} />
+              </button>
+              <button
+                type="button"
+                onClick={() => canvasRef.current?.fit()}
+                className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                title="Fit to viewport (0)"
+                aria-label="Fit to viewport"
+              >
+                <Maximize2 size={12.5} strokeWidth={1.7} />
+              </button>
+            </div>
 
             <button
               type="button"
               onClick={() => setShowLabels((v) => !v)}
-              className={`px-2 py-1 rounded-[4px] flex items-center gap-1 text-[11px] shrink-0 transition-colors ${
+              className={`h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] shrink-0 border transition-colors ${
                 showLabels
-                  ? 'bg-[var(--accent-soft)] text-[var(--coral)] font-medium'
-                  : 'odii-btn-ghost'
+                  ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink)] font-medium'
+                  : 'border-[var(--border-subtle)] bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]'
               }`}
               title="Toggle box labels"
             >
-              {showLabels ? <Eye size={12} strokeWidth={1.7} /> : <EyeOff size={12} strokeWidth={1.7} />}
+              {showLabels ? <Eye size={12.5} strokeWidth={1.7} /> : <EyeOff size={12.5} strokeWidth={1.7} />}
               <span className="hidden sm:inline">Labels</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBoxColorMode((m) => (m === 'class' ? 'vermilion' : 'class'))}
+              className="h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] shrink-0 border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)] transition-colors"
+              title="Switch box color palette"
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-[2px] inline-block shrink-0"
+                style={{ background: boxColorMode === 'vermilion' ? '#fa6d38' : '#5bbeed' }}
+              />
+              <span className="hidden md:inline">
+                {boxColorMode === 'vermilion' ? 'By conf' : 'By class'}
+              </span>
             </button>
 
             {tiled.enabled && (
               <button
                 type="button"
                 onClick={() => setShowTileGrid((v) => !v)}
-                className={`px-2 py-1 rounded-[4px] flex items-center gap-1 text-[11px] shrink-0 transition-colors ${
+                className={`h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] shrink-0 border transition-colors ${
                   showTileGrid
-                    ? 'bg-[var(--accent-soft)] text-[var(--coral)] font-medium'
-                    : 'odii-btn-ghost'
+                    ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink)] font-medium'
+                    : 'border-[var(--border-subtle)] bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]'
                 }`}
                 title="Toggle tile grid overlay"
               >
-                <Grid size={12} strokeWidth={1.7} />
+                <Grid size={12.5} strokeWidth={1.7} />
                 <span className="hidden sm:inline">Grid</span>
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setBoxColorMode((m) => (m === 'class' ? 'vermilion' : 'class'))}
-              className="odii-btn-ghost px-2 py-1 flex items-center gap-1 text-[11px] shrink-0"
-              title="Switch box color palette"
-            >
-              <span
-                className="w-2.5 h-2.5 rounded-[1px] inline-block shrink-0"
-                style={{ background: boxColorMode === 'vermilion' ? '#e4572e' : '#5aa09a' }}
-              />
-              <span className="hidden md:inline">
-                {boxColorMode === 'vermilion' ? 'Vermilion' : 'By class'}
-              </span>
-            </button>
-
-            <span className="w-px h-4 bg-[var(--border)] mx-1 shrink-0" />
+            <span className="w-px h-4 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
 
             {/* Export dropdown */}
             <div ref={exportMenuRef} className="relative shrink-0">
@@ -1631,14 +1705,14 @@ export function InspectWorkspace({
                 type="button"
                 disabled={!result}
                 onClick={() => setExportOpen((v) => !v)}
-                className="odii-btn-ghost px-2 py-1 flex items-center gap-1 text-[11.5px] disabled:opacity-40 shrink-0"
+                className="h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)] disabled:opacity-40 shrink-0 transition-colors"
               >
                 <Download size={12.5} strokeWidth={1.7} />
                 Export
               </button>
               {exportOpen && (
                 <div
-                  className="absolute bottom-full right-0 mb-1.5 w-44 rounded-[5px] border border-[var(--border)] bg-[var(--bg-popover)] py-1 z-30"
+                  className="odii-fade-up absolute bottom-full right-0 mb-1.5 w-44 rounded-[6px] border border-[var(--border-strong)] bg-[var(--bg-popover)] py-1 z-30"
                   style={{ boxShadow: 'var(--shadow-popover)' }}
                 >
                   {(
@@ -1666,7 +1740,7 @@ export function InspectWorkspace({
             <button
               type="button"
               onClick={() => setCodeOpen(true)}
-              className="odii-btn-ghost px-2 py-1 flex items-center gap-1 text-[11.5px] shrink-0"
+              className="h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] border border-[var(--border-subtle)] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)] shrink-0 transition-colors"
               title="Copy reproducible Python and CLI snippet"
             >
               <Code2 size={12.5} strokeWidth={1.7} />
@@ -1678,36 +1752,37 @@ export function InspectWorkspace({
 
       {/* RIGHT INSPECTOR */}
       {rightOpen && (
-        <aside className="w-[300px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-l border-[var(--border)] flex flex-col">
+        <aside className="w-[308px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-l border-[var(--border)] flex flex-col">
           {/* Summary strip */}
           <div className="p-3 border-b border-[var(--border-subtle)] space-y-2.5 shrink-0">
-            <div className="grid grid-cols-3 gap-2">
-              <div className="px-2 py-1.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+            {/* Unified 3-Column KPI Bar */}
+            <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)] overflow-hidden">
+              <div className="px-2.5 py-2">
                 <div className="text-[10.5px] text-[var(--ink-muted)]">Shown</div>
-                <div className="font-mono text-[14px] font-semibold tabular-nums">
+                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
                   {visibleDetections.length}
                   <span className="text-[11px] font-normal text-[var(--ink-muted)]">
                     /{rawDetections.length}
                   </span>
                 </div>
               </div>
-              <div className="px-2 py-1.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div className="px-2.5 py-2">
                 <div className="text-[10.5px] text-[var(--ink-muted)]">Classes</div>
-                <div className="font-mono text-[14px] font-semibold tabular-nums">
+                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
                   {classCounts.length}
                 </div>
               </div>
-              <div className="px-2 py-1.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div className="px-2.5 py-2">
                 <div className="text-[10.5px] text-[var(--ink-muted)]">Latency</div>
-                <div className="font-mono text-[13px] font-semibold tabular-nums">
-                  {result ? `${Math.round(result.latency_ms)}ms` : 'n/a'}
+                <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                  {result ? `${Math.round(result.latency_ms)}ms` : '--'}
                 </div>
               </div>
             </div>
 
             {/* Quality metrics row */}
             {quality && (
-              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[11px] font-mono tabular-nums">
                 <span className="flex items-center gap-1.5">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
@@ -1734,28 +1809,28 @@ export function InspectWorkspace({
             />
 
             {/* Uncertain toggle */}
-            <label className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer pt-0.5">
-              <span>Show uncertain / near-miss</span>
+            <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer pt-0.5">
               <input
                 type="checkbox"
                 className="odii-check"
                 checked={showUncertainOnly}
                 onChange={(e) => setShowUncertainOnly(e.target.checked)}
               />
+              <span>Show uncertain / near-miss</span>
             </label>
           </div>
 
-          {/* Class filter chips */}
+          {/* Class filter chips (crisp rectangular instrument chips) */}
           {classCounts.length > 0 && (
             <div className="px-3 py-2 border-b border-[var(--border-subtle)] shrink-0">
               <div className="flex flex-wrap gap-1.5 max-h-[82px] overflow-y-auto">
                 <button
                   type="button"
                   onClick={() => setEnabledClasses(null)}
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                  className={`px-2 py-0.5 rounded-[4px] text-[11px] font-medium border transition-colors ${
                     enabledClasses === null
                       ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-ink)]'
-                      : 'bg-[var(--bg-elevated)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                      : 'bg-[var(--bg-well)] border-[var(--border)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
                   }`}
                 >
                   All
@@ -1768,14 +1843,14 @@ export function InspectWorkspace({
                       key={name}
                       type="button"
                       onClick={() => toggleClass(name)}
-                      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
+                      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] text-[11px] border transition-colors ${
                         active
                           ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink)]'
                           : 'bg-transparent border-[var(--border-subtle)] text-[var(--ink-muted)] opacity-60'
                       }`}
                     >
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
+                        className="w-[7px] h-[7px] rounded-[1px] shrink-0"
                         style={{ background: swatch }}
                       />
                       <span>{name}</span>
@@ -1791,12 +1866,8 @@ export function InspectWorkspace({
 
           {/* Detections table header */}
           <div className="px-3 py-2 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--ink-secondary)]">
-              <span>Detections</span>
-              <InfoTip
-                label="About detections table"
-                text="Sortable list of boxes matching the active confidence and class filters. Hover to highlight on canvas, or click to zoom and lock selection."
-              />
+            <span className="text-[12px] font-semibold text-[var(--ink-secondary)]">
+              Detections
             </span>
             <span className="font-mono text-[11px] tabular-nums text-[var(--ink-muted)]">
               {visibleDetections.length} shown
@@ -1806,20 +1877,38 @@ export function InspectWorkspace({
           {/* Sortable Detections Table */}
           <div className="flex-1 min-h-0 overflow-y-auto">
             {visibleDetections.length === 0 ? (
-              <div className="p-4 text-[12px] text-[var(--ink-muted)] text-center leading-relaxed">
-                {activeModel
-                  ? result === null
-                    ? activeMedia
-                      ? loading
-                        ? 'Running inference...'
-                        : 'Click Run inference (⌘/Ctrl+Enter) to run detection on this image.'
-                      : 'Select an image to run detection.'
-                    : showUncertainOnly
-                      ? 'No uncertain detections below threshold.'
-                      : rawDetections.length > 0
-                        ? `No detections above ${conf.toFixed(2)} (${rawDetections.length} below threshold). Lower Confidence or enable Tiling for small objects.`
-                        : 'No detections found on this image.'
-                  : 'Load a model to inspect detections.'}
+              <div className="p-6 flex flex-col items-center justify-center gap-2 text-center">
+                <Scan className="w-5 h-5 text-[var(--ink-muted)]/60" strokeWidth={1.6} />
+                <div className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                  {activeModel
+                    ? result === null
+                      ? activeMedia
+                        ? loading
+                          ? 'Running inference...'
+                          : 'No detections yet'
+                        : 'No image selected'
+                      : showUncertainOnly
+                        ? 'No uncertain detections'
+                        : rawDetections.length > 0
+                          ? `Nothing above ${conf.toFixed(2)}`
+                          : 'No detections found'
+                    : 'No model loaded'}
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed max-w-[210px]">
+                  {activeModel
+                    ? result === null
+                      ? activeMedia
+                        ? loading
+                          ? 'Analyzing image regions...'
+                          : 'Run inference (⌘↵) to inspect objects.'
+                        : 'Choose an image from the Media library.'
+                      : showUncertainOnly
+                        ? 'No near-miss boxes below the threshold.'
+                        : rawDetections.length > 0
+                          ? `${rawDetections.length} below threshold. Lower Confidence or enable Tiling.`
+                          : 'Try lowering Confidence or enabling Tiling.'
+                    : 'Load a model to inspect detections.'}
+                </p>
               </div>
             ) : (
               <table className="w-full text-[11.5px] border-collapse">
@@ -1859,6 +1948,12 @@ export function InspectWorkspace({
                     const isSelected = selectedId === d.index;
                     const isHovered = hoveredId === d.index;
                     const color = getClassColor(d.classId, boxColorMode);
+                    const scoreTintClass =
+                      d.score >= 0.7
+                        ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                        : d.score >= 0.4
+                          ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                          : 'bg-[var(--danger-soft)] text-[var(--danger)]';
                     return (
                       <tr
                         key={d.index}
@@ -1874,7 +1969,7 @@ export function InspectWorkspace({
                         }}
                         className={`cursor-pointer transition-colors ${
                           isSelected
-                            ? 'bg-[var(--accent-soft)]'
+                            ? 'bg-[var(--accent-soft)] shadow-[inset_2px_0_0_var(--accent)]'
                             : isHovered
                               ? 'bg-[var(--bg-hover)]'
                               : ''
@@ -1883,10 +1978,10 @@ export function InspectWorkspace({
                         <td className="px-2 py-1.5 font-mono tabular-nums text-[var(--ink-muted)]">
                           {d.index + 1}
                         </td>
-                        <td className="px-1.5 py-1.5 max-w-[110px]">
+                        <td className="px-1.5 py-1.5 max-w-[132px]">
                           <span className="flex items-center gap-1.5 min-w-0">
                             <span
-                              className="w-2 h-2 shrink-0"
+                              className="w-2 h-2 rounded-[1px] shrink-0"
                               style={{ background: color }}
                             />
                             <span className="truncate font-medium text-[var(--ink)]">
@@ -1895,20 +1990,12 @@ export function InspectWorkspace({
                           </span>
                         </td>
                         <td className="px-1.5 py-1.5 text-right font-mono tabular-nums">
-                          <span
-                            className="px-1.5 py-0.5 rounded-[3px]"
-                            style={{
-                              background: hexToRgba(
-                                d.score >= 0.7 ? '#5ca377' : d.score >= 0.4 ? '#e9a83b' : '#e4572e',
-                                0.16,
-                              ),
-                            }}
-                          >
+                          <span className={`px-1.5 py-0.5 rounded-[3px] font-medium ${scoreTintClass}`}>
                             {d.score.toFixed(2)}
                           </span>
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--ink-muted)]">
-                          {Math.round(d.width)}x{Math.round(d.height)}
+                          {Math.round(d.width)}×{Math.round(d.height)}
                         </td>
                         {hasDisagreement && (
                           <td className="px-2 py-1.5 text-right font-mono tabular-nums text-[var(--ink-secondary)]">

@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Layers, Loader2, Play, SplitSquareHorizontal } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Columns2,
+  Eye,
+  EyeOff,
+  Layers,
+  Loader2,
+  Maximize2,
+  Play,
+  SplitSquareHorizontal,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { runDiff } from '../../api';
 import type { DiffResponse, LoadedModel, MediaItem } from '../../types';
 import { OpticalCanvas, type OpticalCanvasHandle } from '../OpticalCanvas';
@@ -9,6 +21,10 @@ import { formatMs } from '../../lib/format';
 
 type ViewMode = 'curtain' | 'split' | 'overlay';
 type EnhancerPreset = 'none' | 'tiled' | 'tta';
+
+const COLOR_MATCHED = '#5bbeed';
+const COLOR_BASE_ONLY = '#f3b94c';
+const COLOR_CAND_ONLY = '#fa6d38';
 
 interface CompareWorkspaceProps {
   loadedModels: LoadedModel[];
@@ -82,6 +98,8 @@ export function CompareWorkspace({
   const [showMatched, setShowMatched] = useState(true);
   const [showBaseOnly, setShowBaseOnly] = useState(true);
   const [showCandOnly, setShowCandOnly] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
+  const [zoomScale, setZoomScale] = useState(1);
 
   const [loadedImg, setLoadedImg] = useState<HTMLImageElement | null>(null);
   const [diffResult, setDiffResult] = useState<DiffResponse | null>(null);
@@ -121,6 +139,17 @@ export function CompareWorkspace({
       cancelled = true;
     };
   }, [activeMedia?.url]);
+
+  function swapModels() {
+    setModelAId(modelBId);
+    setModelBId(modelAId);
+    setConfA(confB);
+    setConfB(confA);
+    setIouA(iouB);
+    setIouB(iouA);
+    setPresetA(presetB);
+    setPresetB(presetA);
+  }
 
   async function handleRunDiff() {
     if (!activeMedia || !modelAId || !modelBId) {
@@ -164,7 +193,7 @@ export function CompareWorkspace({
         id: i,
         box,
         label: `${cls} ${score.toFixed(2)}`,
-        color: baseOnlySet.has(i) ? '#e9a83b' : '#5b7f7a',
+        color: baseOnlySet.has(i) ? COLOR_BASE_ONLY : COLOR_MATCHED,
       };
     });
   }, [diffResult]);
@@ -179,7 +208,7 @@ export function CompareWorkspace({
         id: i,
         box,
         label: `${cls} ${score.toFixed(2)}`,
-        color: candOnlySet.has(i) ? '#e4572e' : '#5b7f7a',
+        color: candOnlySet.has(i) ? COLOR_CAND_ONLY : COLOR_MATCHED,
       };
     });
   }, [diffResult]);
@@ -199,7 +228,7 @@ export function CompareWorkspace({
           box,
           label: `${cls} ${score.toFixed(2)} (IoU ${m.iou.toFixed(2)})`,
           sublabel: `delta ${m.score_delta >= 0 ? '+' : ''}${m.score_delta.toFixed(2)}`,
-          color: '#5b7f7a',
+          color: COLOR_MATCHED,
         });
       });
     }
@@ -213,7 +242,7 @@ export function CompareWorkspace({
           id: 10000 + i,
           box,
           label: `A only: ${cls} ${score.toFixed(2)}`,
-          color: '#e9a83b',
+          color: COLOR_BASE_ONLY,
           dashed: true,
         });
       });
@@ -228,7 +257,7 @@ export function CompareWorkspace({
           id: 20000 + i,
           box,
           label: `B only: ${cls} ${score.toFixed(2)}`,
-          color: '#e4572e',
+          color: COLOR_CAND_ONLY,
         });
       });
     }
@@ -261,326 +290,403 @@ export function CompareWorkspace({
         ? diffResult.matches.reduce((s, m) => s + m.score_delta, 0) / diffResult.matches.length
         : null;
 
+  const imgWidth = diffResult?.width || activeMedia?.width || loadedImg?.naturalWidth || 0;
+  const imgHeight = diffResult?.height || activeMedia?.height || loadedImg?.naturalHeight || 0;
+
   return (
     <div className="flex flex-col h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
-      {/* Configuration Bar */}
-      <div className="shrink-0 flex flex-wrap items-end gap-3 px-4 py-2.5 bg-[var(--bg-panel)] border-b border-[var(--border)]">
-        {/* Baseline A */}
-        <div className="flex flex-col gap-1 min-w-[210px]">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--warning)]">
-            <span>Baseline (A)</span>
-            <InfoTip
-              label="About baseline A"
-              text="Reference detector, enhancer preset, and confidence threshold. Boxes found only on this side appear in amber."
-            />
+      {/* Grouped Top Control Deck */}
+      <div className="shrink-0 flex flex-nowrap items-center gap-2 px-3 py-2 bg-[var(--bg-panel)] border-b border-[var(--border)] overflow-x-auto no-scrollbar">
+        {/* Baseline A Deck */}
+        <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)] shrink-0">
+          <span className="inline-flex items-center gap-1 pl-0.5 pr-0.5 text-[11px] font-mono font-semibold text-[var(--warning)] shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#f3b94c]" />
+            A
           </span>
-          <div className="flex items-center gap-1.5">
-            <select
-              value={modelAId}
-              onChange={(e) => setModelAId(e.target.value)}
-              className="odii-input px-2 py-1 text-[11.5px] font-mono flex-1 min-w-0"
-              aria-label="Baseline model"
-            >
-              {loadedModels.length === 0 && <option value="">No model</option>}
-              {loadedModels.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
-            <select
-              value={presetA}
-              onChange={(e) => setPresetA(e.target.value as EnhancerPreset)}
-              className="odii-input px-1.5 py-1 text-[11.5px]"
-              aria-label="Baseline enhancer"
-            >
-              <option value="none">Single</option>
-              <option value="tiled">Tiled</option>
-              <option value="tta">TTA</option>
-            </select>
-            <input
-              type="number"
-              min={0.05}
-              max={0.95}
-              step={0.05}
-              value={confA}
-              onChange={(e) => setConfA(Number(e.target.value))}
-              className="odii-input w-[68px] min-w-[68px] px-2 py-1 text-[11.5px] font-mono tabular-nums"
-              title="Baseline confidence"
-            />
-          </div>
+          <select
+            value={modelAId}
+            onChange={(e) => setModelAId(e.target.value)}
+            className="odii-select h-8 rounded-[6px] px-2 text-[11.5px] font-mono max-w-[132px]"
+            aria-label="Baseline model"
+          >
+            {loadedModels.length === 0 && <option value="">No model</option>}
+            {loadedModels.map((m) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
+          <select
+            value={presetA}
+            onChange={(e) => setPresetA(e.target.value as EnhancerPreset)}
+            className="odii-select h-8 rounded-[6px] px-2 text-[11.5px]"
+            aria-label="Baseline enhancer"
+          >
+            <option value="none">Single</option>
+            <option value="tiled">Tiled</option>
+            <option value="tta">TTA</option>
+          </select>
+          <input
+            type="number"
+            min={0.05}
+            max={0.95}
+            step={0.05}
+            value={confA}
+            onChange={(e) => setConfA(Number(e.target.value))}
+            className="odii-input h-8 rounded-[6px] w-[54px] px-1.5 text-[11.5px] font-mono tabular-nums"
+            title="Baseline confidence"
+            aria-label="Baseline confidence"
+          />
         </div>
 
-        {/* Candidate B */}
-        <div className="flex flex-col gap-1 min-w-[210px]">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--coral)]">
-            <span>Candidate (B)</span>
-            <InfoTip
-              label="About candidate B"
-              text="New model or enhancer configuration to compare against Baseline (A). New detections found only here appear in vermilion."
-            />
+        <button
+          type="button"
+          onClick={swapModels}
+          className="odii-btn-ghost w-7 h-7 rounded-[6px] flex items-center justify-center shrink-0 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+          title="Swap A and B"
+          aria-label="Swap baseline and candidate models"
+        >
+          <ArrowLeftRight size={13} strokeWidth={1.7} />
+        </button>
+
+        {/* Candidate B Deck */}
+        <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)] shrink-0">
+          <span className="inline-flex items-center gap-1 pl-0.5 pr-0.5 text-[11px] font-mono font-semibold text-[var(--accent-text)] shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+            B
           </span>
-          <div className="flex items-center gap-1.5">
-            <select
-              value={modelBId}
-              onChange={(e) => setModelBId(e.target.value)}
-              className="odii-input px-2 py-1 text-[11.5px] font-mono flex-1 min-w-0"
-              aria-label="Candidate model"
-            >
-              {loadedModels.length === 0 && <option value="">No model</option>}
-              {loadedModels.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
-            <select
-              value={presetB}
-              onChange={(e) => setPresetB(e.target.value as EnhancerPreset)}
-              className="odii-input px-1.5 py-1 text-[11.5px]"
-              aria-label="Candidate enhancer"
-            >
-              <option value="none">Single</option>
-              <option value="tiled">Tiled</option>
-              <option value="tta">TTA</option>
-            </select>
-            <input
-              type="number"
-              min={0.05}
-              max={0.95}
-              step={0.05}
-              value={confB}
-              onChange={(e) => setConfB(Number(e.target.value))}
-              className="odii-input w-[68px] min-w-[68px] px-2 py-1 text-[11.5px] font-mono tabular-nums"
-              title="Candidate confidence"
-            />
-          </div>
+          <select
+            value={modelBId}
+            onChange={(e) => setModelBId(e.target.value)}
+            className="odii-select h-8 rounded-[6px] px-2 text-[11.5px] font-mono max-w-[132px]"
+            aria-label="Candidate model"
+          >
+            {loadedModels.length === 0 && <option value="">No model</option>}
+            {loadedModels.map((m) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
+          <select
+            value={presetB}
+            onChange={(e) => setPresetB(e.target.value as EnhancerPreset)}
+            className="odii-select h-8 rounded-[6px] px-2 text-[11.5px]"
+            aria-label="Candidate enhancer"
+          >
+            <option value="none">Single</option>
+            <option value="tiled">Tiled</option>
+            <option value="tta">TTA</option>
+          </select>
+          <input
+            type="number"
+            min={0.05}
+            max={0.95}
+            step={0.05}
+            value={confB}
+            onChange={(e) => setConfB(Number(e.target.value))}
+            className="odii-input h-8 rounded-[6px] w-[54px] px-1.5 text-[11.5px] font-mono tabular-nums"
+            title="Candidate confidence"
+            aria-label="Candidate confidence"
+          />
         </div>
 
-        {/* Image + IoU match */}
-        <div className="flex flex-col gap-1">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-            <span>Image &amp; match IoU</span>
+        {/* Scene & Match IoU */}
+        <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)] shrink-0">
+          <select
+            value={activeMedia ? `${activeMedia.source_kind}:${activeMedia.id}` : ''}
+            onChange={(e) => setMediaKey(e.target.value)}
+            className="odii-select h-8 rounded-[6px] px-2 text-[11.5px] max-w-[144px]"
+            aria-label="Comparison image"
+          >
+            {allImages.map((m) => (
+              <option key={`${m.source_kind}:${m.id}`} value={`${m.source_kind}:${m.id}`}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <span className="inline-flex items-center gap-1 pl-0.5 text-[11px] font-mono text-[var(--ink-muted)]">
+            <span>IoU</span>
             <InfoTip
               label="About image and match IoU"
               text="Shared input image and minimum box overlap (IoU) required to pair a Baseline detection with a Candidate detection."
             />
           </span>
-          <div className="flex items-center gap-1.5">
-            <select
-              value={activeMedia ? `${activeMedia.source_kind}:${activeMedia.id}` : ''}
-              onChange={(e) => setMediaKey(e.target.value)}
-              className="odii-input px-2 py-1 text-[11.5px] max-w-[190px]"
-              aria-label="Comparison image"
-            >
-              {allImages.map((m) => (
-                <option key={`${m.source_kind}:${m.id}`} value={`${m.source_kind}:${m.id}`}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              value={iouMatch}
-              onChange={(e) => setIouMatch(Number(e.target.value))}
-              className="odii-input w-[68px] min-w-[68px] px-2 py-1 text-[11.5px] font-mono tabular-nums"
-              title="Match IoU threshold"
-            />
-          </div>
+          <input
+            type="number"
+            min={0.1}
+            max={0.95}
+            step={0.05}
+            value={iouMatch}
+            onChange={(e) => setIouMatch(Number(e.target.value))}
+            className="odii-input h-8 rounded-[6px] w-[52px] px-1.5 text-[11.5px] font-mono tabular-nums"
+            title="Match IoU threshold"
+            aria-label="Match IoU threshold"
+          />
         </div>
 
-        {/* IoU hidden advanced pair kept minimal */}
-        <div className="hidden xl:flex flex-col gap-1">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)]">
-            <span>NMS IoU (A / B)</span>
-            <InfoTip
-              label="About NMS IoU for A and B"
-              text="Per-side overlap threshold for non-maximum suppression. Ignored on NMS-free architectures like RF-DETR and D-FINE."
-            />
-          </span>
-          <div className="flex items-center gap-1">
-            <input
-              type="number"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              value={iouA}
-              onChange={(e) => setIouA(Number(e.target.value))}
-              className="odii-input w-[68px] min-w-[68px] px-2 py-1 text-[11.5px] font-mono tabular-nums"
-              aria-label="Baseline NMS IoU"
-            />
-            <input
-              type="number"
-              min={0.1}
-              max={0.95}
-              step={0.05}
-              value={iouB}
-              onChange={(e) => setIouB(Number(e.target.value))}
-              className="odii-input w-[68px] min-w-[68px] px-2 py-1 text-[11.5px] font-mono tabular-nums"
-              aria-label="Candidate NMS IoU"
-            />
+        {/* Right Cluster: View Mode + Run diff */}
+        <div className="ml-auto flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-0.5 p-0.5 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+            {(
+              [
+                { id: 'curtain', label: 'Curtain', icon: SplitSquareHorizontal },
+                { id: 'split', label: 'Split', icon: Columns2 },
+                { id: 'overlay', label: 'Overlay', icon: Layers },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = viewMode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setViewMode(item.id)}
+                  className={`flex items-center gap-1.5 h-7 px-2.5 rounded-[5px] text-[12px] transition-all ${
+                    active
+                      ? 'bg-[var(--bg-panel)] text-[var(--ink)] font-medium shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  <Icon size={12.5} strokeWidth={1.7} />
+                  {item.label}
+                </button>
+              );
+            })}
           </div>
-        </div>
 
-        <button
-          type="button"
-          disabled={running || !activeMedia || loadedModels.length === 0}
-          onClick={() => void handleRunDiff()}
-          className="odii-btn-primary px-3.5 py-1.5 text-[12px] flex items-center gap-1.5 ml-auto"
-        >
-          {running ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} strokeWidth={1.8} />}
-          Run diff
-        </button>
-
-        {/* View Mode Switcher */}
-        <div className="flex items-center gap-0.5 p-0.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-          {(
-            [
-              { id: 'curtain', label: 'Curtain', icon: SplitSquareHorizontal },
-              { id: 'split', label: 'Split', icon: Columns2 },
-              { id: 'overlay', label: 'Diff overlay', icon: Layers },
-            ] as const
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = viewMode === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setViewMode(item.id)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] text-[11.5px] font-medium transition-colors ${
-                  active
-                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-                }`}
-              >
-                <Icon size={12.5} strokeWidth={1.7} />
-                {item.label}
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            disabled={running || !activeMedia || loadedModels.length === 0}
+            onClick={() => void handleRunDiff()}
+            className="odii-btn-primary h-8 px-3.5 rounded-[6px] text-[12px] font-medium inline-flex items-center gap-1.5 shrink-0"
+          >
+            {running ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} strokeWidth={1.8} />}
+            Run diff
+          </button>
         </div>
       </div>
 
-      {/* Main Split Stage + Breakdown */}
+      {/* Main Live Stage + Right Breakdown */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className="flex-1 min-w-0 relative bg-[#0f1614] flex">
-          {loadedModels.length === 0 ? (
-            <div className="m-auto text-center space-y-3 p-6 text-[#c9c3b4]">
-              <p className="text-[14px] font-medium text-[#f1e7d6]">
-                Load at least one model to run a side-by-side comparison.
-              </p>
-              <p className="text-[12.5px] max-w-md">
-                Compare two different models or compare the same model with single pass versus tiling or TTA.
-              </p>
-              <button type="button" onClick={onOpenModelManager} className="odii-btn-primary px-3.5 py-1.5 text-[12.5px]">
-                Open Model Manager
+        <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative">
+          <div className="flex-1 min-h-0 relative flex">
+            {viewMode === 'split' ? (
+              <div className="flex-1 grid grid-cols-2 divide-x divide-[var(--border)] min-w-0 min-h-0">
+                <div className="relative min-w-0 min-h-0">
+                  <OpticalCanvas
+                    ref={leftCanvasRef}
+                    image={loadedImg}
+                    imageWidth={imgWidth}
+                    imageHeight={imgHeight}
+                    boxes={baseBoxes}
+                    showLabels={showLabels}
+                    externalViewport={syncedVp}
+                    onZoomChange={setZoomScale}
+                    onViewportChange={(vp) => {
+                      if (syncingRef.current) return;
+                      syncingRef.current = true;
+                      setSyncedVp(vp);
+                      rightCanvasRef.current?.setViewport(vp);
+                      syncingRef.current = false;
+                    }}
+                  />
+                  <div className="pointer-events-none absolute top-2.5 left-2.5 stage-chrome px-2 py-0.5 rounded-[6px] text-[11px] font-mono text-[var(--ink)] inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#f3b94c]" />
+                    <span>A: {modelA?.label || 'Baseline'} ({presetA})</span>
+                  </div>
+                </div>
+                <div className="relative min-w-0 min-h-0">
+                  <OpticalCanvas
+                    ref={rightCanvasRef}
+                    image={loadedImg}
+                    imageWidth={imgWidth}
+                    imageHeight={imgHeight}
+                    boxes={candBoxes}
+                    showLabels={showLabels}
+                    externalViewport={syncedVp}
+                    onViewportChange={(vp) => {
+                      if (syncingRef.current) return;
+                      syncingRef.current = true;
+                      setSyncedVp(vp);
+                      leftCanvasRef.current?.setViewport(vp);
+                      syncingRef.current = false;
+                    }}
+                  />
+                  <div className="pointer-events-none absolute top-2.5 left-2.5 stage-chrome px-2 py-0.5 rounded-[6px] text-[11px] font-mono text-[var(--ink)] inline-flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+                    <span>B: {modelB?.label || 'Candidate'} ({presetB})</span>
+                  </div>
+                </div>
+              </div>
+            ) : viewMode === 'curtain' ? (
+              <OpticalCanvas
+                ref={leftCanvasRef}
+                image={loadedImg}
+                imageWidth={imgWidth}
+                imageHeight={imgHeight}
+                boxes={baseBoxes}
+                secondaryBoxes={candBoxes}
+                showLabels={showLabels}
+                onZoomChange={setZoomScale}
+                curtainRatio={diffResult ? curtainRatio : null}
+                onCurtainChange={setCurtainRatio}
+                curtainLeftLabel={`A: ${modelA?.label || 'Baseline'} (${presetA})`}
+                curtainRightLabel={`B: ${modelB?.label || 'Candidate'} (${presetB})`}
+              />
+            ) : (
+              <OpticalCanvas
+                ref={leftCanvasRef}
+                image={loadedImg}
+                imageWidth={imgWidth}
+                imageHeight={imgHeight}
+                boxes={overlayBoxes}
+                showLabels={showLabels}
+                onZoomChange={setZoomScale}
+              />
+            )}
+
+            {/* Compact Floating Prompt Dock when no model is loaded */}
+            {loadedModels.length === 0 && (
+              <div className="odii-fade-up absolute bottom-4 left-1/2 -translate-x-1/2 z-20 stage-chrome rounded-[10px] px-4 py-3 flex items-center justify-between gap-4 w-[min(520px,calc(100%-32px))] shadow-[var(--shadow-modal)]">
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-semibold text-[var(--ink)] truncate">
+                    Load a detector to compare configurations
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] truncate mt-0.5">
+                    Compare two models, or single pass versus tiling and TTA.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenModelManager}
+                  className="odii-btn-primary h-8 px-3 rounded-[6px] text-[12px] shrink-0"
+                >
+                  Open Model Manager
+                </button>
+              </div>
+            )}
+
+            {/* Subtle top-center ready chip when models are loaded but no diff has run */}
+            {loadedModels.length > 0 && !diffResult && !running && (
+              <div className="odii-fade-up pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 stage-chrome rounded-[6px] px-3 py-1.5 text-[11.5px] text-[var(--ink-secondary)]">
+                Ready. Click Run diff to compare Baseline A and Candidate B.
+              </div>
+            )}
+
+            {running && (
+              <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-20 stage-chrome rounded-[6px] px-3 py-1.5 text-[11.5px] text-[var(--ink)] inline-flex items-center gap-1.5">
+                <Loader2 size={12} className="animate-spin text-[var(--accent)]" />
+                Running comparison...
+              </div>
+            )}
+          </div>
+
+          {/* Unified Bottom Canvas Bar */}
+          <footer className="shrink-0 h-10 flex flex-nowrap items-center justify-between gap-2 px-3 bg-[var(--bg-chrome)] border-t border-[var(--border)] text-[var(--ink)] text-[12px] overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-2.5 min-w-0 font-mono tabular-nums">
+              <span className="text-[12px] font-medium text-[var(--ink)] truncate min-w-0 max-w-[220px]">
+                {activeMedia?.name || 'No media'}
+              </span>
+              <span className="text-[11.5px] text-[var(--ink-muted)] shrink-0">
+                {imgWidth > 0 && imgHeight > 0 ? `${imgWidth} × ${imgHeight}` : '0 × 0'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-[6px] p-0.5 flex items-center">
+                <button
+                  type="button"
+                  onClick={() => leftCanvasRef.current?.zoomOut()}
+                  className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                  title="Zoom out"
+                  aria-label="Zoom out"
+                >
+                  <ZoomOut size={12.5} strokeWidth={1.7} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => leftCanvasRef.current?.zoom100()}
+                  className="odii-btn-ghost h-6 px-1.5 rounded-[4px] font-mono tabular-nums text-[11px] min-w-[44px] flex items-center justify-center shrink-0"
+                  title="Zoom to 100%"
+                >
+                  {Math.round(zoomScale * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => leftCanvasRef.current?.zoomIn()}
+                  className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                  title="Zoom in"
+                  aria-label="Zoom in"
+                >
+                  <ZoomIn size={12.5} strokeWidth={1.7} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => leftCanvasRef.current?.fit()}
+                  className="odii-btn-ghost w-6 h-6 rounded-[4px] flex items-center justify-center shrink-0"
+                  title="Fit to viewport"
+                  aria-label="Fit to viewport"
+                >
+                  <Maximize2 size={12.5} strokeWidth={1.7} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowLabels((v) => !v)}
+                className={`h-7 px-2.5 rounded-[6px] flex items-center gap-1.5 text-[12px] shrink-0 border transition-colors ${
+                  showLabels
+                    ? 'bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink)] font-medium'
+                    : 'border-[var(--border-subtle)] bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]'
+                }`}
+                title="Toggle box labels"
+              >
+                {showLabels ? <Eye size={12.5} strokeWidth={1.7} /> : <EyeOff size={12.5} strokeWidth={1.7} />}
+                <span className="hidden sm:inline">Labels</span>
               </button>
             </div>
-          ) : viewMode === 'split' ? (
-            <div className="flex-1 grid grid-cols-2 divide-x divide-[#34423e] min-w-0 min-h-0">
-              <div className="relative min-w-0 min-h-0">
-                <OpticalCanvas
-                  ref={leftCanvasRef}
-                  image={loadedImg}
-                  imageWidth={diffResult?.width || activeMedia?.width || loadedImg?.naturalWidth || 0}
-                  imageHeight={diffResult?.height || activeMedia?.height || loadedImg?.naturalHeight || 0}
-                  boxes={baseBoxes}
-                  externalViewport={syncedVp}
-                  onViewportChange={(vp) => {
-                    if (syncingRef.current) return;
-                    syncingRef.current = true;
-                    setSyncedVp(vp);
-                    rightCanvasRef.current?.setViewport(vp);
-                    syncingRef.current = false;
-                  }}
-                />
-                <div className="pointer-events-none absolute top-2.5 left-2.5 stage-chrome px-2 py-0.5 rounded-[4px] text-[11px] font-mono text-[#e9a83b]">
-                  A: {modelA?.label || 'Baseline'} ({presetA})
-                </div>
-              </div>
-              <div className="relative min-w-0 min-h-0">
-                <OpticalCanvas
-                  ref={rightCanvasRef}
-                  image={loadedImg}
-                  imageWidth={diffResult?.width || activeMedia?.width || loadedImg?.naturalWidth || 0}
-                  imageHeight={diffResult?.height || activeMedia?.height || loadedImg?.naturalHeight || 0}
-                  boxes={candBoxes}
-                  externalViewport={syncedVp}
-                  onViewportChange={(vp) => {
-                    if (syncingRef.current) return;
-                    syncingRef.current = true;
-                    setSyncedVp(vp);
-                    leftCanvasRef.current?.setViewport(vp);
-                    syncingRef.current = false;
-                  }}
-                />
-                <div className="pointer-events-none absolute top-2.5 left-2.5 stage-chrome px-2 py-0.5 rounded-[4px] text-[11px] font-mono text-[#ff8a65]">
-                  B: {modelB?.label || 'Candidate'} ({presetB})
-                </div>
-              </div>
-            </div>
-          ) : viewMode === 'curtain' ? (
-            <OpticalCanvas
-              image={loadedImg}
-              imageWidth={diffResult?.width || activeMedia?.width || loadedImg?.naturalWidth || 0}
-              imageHeight={diffResult?.height || activeMedia?.height || loadedImg?.naturalHeight || 0}
-              boxes={baseBoxes}
-              secondaryBoxes={candBoxes}
-              curtainRatio={curtainRatio}
-              onCurtainChange={setCurtainRatio}
-              curtainLeftLabel={`A: ${modelA?.label || 'Baseline'} (${presetA})`}
-              curtainRightLabel={`B: ${modelB?.label || 'Candidate'} (${presetB})`}
-            />
-          ) : (
-            <OpticalCanvas
-              image={loadedImg}
-              imageWidth={diffResult?.width || activeMedia?.width || loadedImg?.naturalWidth || 0}
-              imageHeight={diffResult?.height || activeMedia?.height || loadedImg?.naturalHeight || 0}
-              boxes={overlayBoxes}
-            />
-          )}
+          </footer>
         </div>
 
-        {/* Right Breakdown Inspector */}
-        <aside className="w-[272px] shrink-0 h-full overflow-y-auto bg-[var(--bg-panel)] border-l border-[var(--border)] p-3 space-y-4">
+        {/* Right Diff Breakdown Rail */}
+        <aside className="w-[280px] shrink-0 h-full overflow-y-auto bg-[var(--bg-panel)] border-l border-[var(--border)] p-3.5 space-y-4">
           <div>
-            <h2 className="inline-flex items-center gap-1.5 text-[13px] font-semibold">
-              <span>Diff summary</span>
-              <InfoTip
-                label="About diff summary"
-                text="Pairwise comparison metrics computed by odii.diff, showing matched boxes, missed baseline detections, and new candidate detections."
-              />
-            </h2>
-            <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
+            <h2 className="text-[13px] font-semibold text-[var(--ink)]">Diff summary</h2>
+            <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 font-mono tabular-nums">
               {diffResult
                 ? `Matched at IoU >= ${diffResult.iou_match.toFixed(2)}`
-                : 'Click Run diff to compare detections.'}
+                : 'Awaiting diff run'}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="p-2 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--ink-muted)]">Baseline (A)</div>
-              <div className="font-mono text-[15px] font-semibold tabular-nums mt-0.5">
-                {diffResult ? baseCount : '-'}
+          {/* Unified 2-Column A vs B Telemetry Bar */}
+          <div className="grid grid-cols-2 divide-x divide-[var(--border-subtle)] rounded-[6px] bg-[var(--bg-well)] border border-[var(--border)] overflow-hidden">
+            <div className="px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--ink-muted)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#f3b94c]" />
+                Baseline A
+              </div>
+              <div className="font-mono text-[16px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                {diffResult ? baseCount : '--'}
               </div>
               <div className="font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
-                {diffResult ? formatMs(diffResult.baseline.latency_ms) : ''}
+                {diffResult ? formatMs(diffResult.baseline.latency_ms) : '-- ms'}
               </div>
             </div>
-            <div className="p-2 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
-              <div className="text-[10.5px] text-[var(--ink-muted)]">Candidate (B)</div>
-              <div className="font-mono text-[15px] font-semibold tabular-nums mt-0.5">
-                {diffResult ? candCount : '-'}
+            <div className="px-3 py-2">
+              <div className="flex items-center gap-1.5 text-[10.5px] text-[var(--ink-muted)]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#fa6d38]" />
+                Candidate B
+              </div>
+              <div className="font-mono text-[16px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                {diffResult ? candCount : '--'}
               </div>
               <div className="font-mono text-[10.5px] text-[var(--ink-muted)] tabular-nums">
-                {diffResult ? formatMs(diffResult.candidate.latency_ms) : ''}
+                {diffResult ? formatMs(diffResult.candidate.latency_ms) : '-- ms'}
               </div>
             </div>
           </div>
 
-          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-3">
-            <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] text-[12px] cursor-pointer">
+          {/* Monochrome Filter Toggle Rows */}
+          <div className="space-y-1.5 pt-1">
+            <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-well)]/60 hover:bg-[var(--bg-hover)] text-[12px] cursor-pointer transition-colors">
               <span className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -588,13 +694,15 @@ export function CompareWorkspace({
                   checked={showMatched}
                   onChange={(e) => setShowMatched(e.target.checked)}
                 />
-                <span className="w-2.5 h-2.5 rounded-[1px] bg-[#5b7f7a]" />
-                <span>Matched</span>
+                <span className="w-2 h-2 rounded-[1px] bg-[#5bbeed]" />
+                <span className="text-[var(--ink)]">Matched</span>
               </span>
-              <span className="font-mono tabular-nums font-semibold">{matchedCount}</span>
+              <span className="font-mono tabular-nums font-semibold text-[var(--ink)]">
+                {matchedCount}
+              </span>
             </label>
 
-            <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] text-[12px] cursor-pointer">
+            <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-well)]/60 hover:bg-[var(--bg-hover)] text-[12px] cursor-pointer transition-colors">
               <span className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -602,15 +710,15 @@ export function CompareWorkspace({
                   checked={showBaseOnly}
                   onChange={(e) => setShowBaseOnly(e.target.checked)}
                 />
-                <span className="w-2.5 h-2.5 rounded-[1px] bg-[#e9a83b]" />
-                <span>Baseline only</span>
+                <span className="w-2 h-2 rounded-[1px] bg-[#f3b94c]" />
+                <span className="text-[var(--ink)]">Baseline only</span>
               </span>
               <span className="font-mono tabular-nums font-semibold text-[var(--warning)]">
                 {baseOnlyCount}
               </span>
             </label>
 
-            <label className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[4px] bg-[var(--bg-elevated)] text-[12px] cursor-pointer">
+            <label className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-well)]/60 hover:bg-[var(--bg-hover)] text-[12px] cursor-pointer transition-colors">
               <span className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -618,40 +726,40 @@ export function CompareWorkspace({
                   checked={showCandOnly}
                   onChange={(e) => setShowCandOnly(e.target.checked)}
                 />
-                <span className="w-2.5 h-2.5 rounded-[1px] bg-[#e4572e]" />
-                <span>Candidate only</span>
+                <span className="w-2 h-2 rounded-[1px] bg-[#fa6d38]" />
+                <span className="text-[var(--ink)]">Candidate only</span>
               </span>
-              <span className="font-mono tabular-nums font-semibold text-[var(--coral)]">
+              <span className="font-mono tabular-nums font-semibold text-[var(--accent-text)]">
                 {candOnlyCount}
               </span>
             </label>
           </div>
 
           {diffResult && (
-            <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
-              <div className="flex items-center justify-between">
+            <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] text-[12px]">
+              <div className="flex items-center justify-between py-2">
                 <span className="text-[var(--ink-muted)]">Match rate</span>
-                <span className="font-mono tabular-nums font-medium">
+                <span className="font-mono tabular-nums font-medium text-[var(--ink)]">
                   {(matchRate * 100).toFixed(1)}%
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-2">
                 <span className="text-[var(--ink-muted)]">Mean IoU</span>
-                <span className="font-mono tabular-nums font-medium">
+                <span className="font-mono tabular-nums font-medium text-[var(--ink)]">
                   {meanIou !== null ? meanIou.toFixed(3) : 'n/a'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-2">
                 <span className="text-[var(--ink-muted)]">Mean score delta</span>
-                <span className="font-mono tabular-nums font-medium">
+                <span className="font-mono tabular-nums font-medium text-[var(--ink)]">
                   {meanScoreDelta !== null
                     ? `${meanScoreDelta >= 0 ? '+' : ''}${meanScoreDelta.toFixed(3)}`
                     : 'n/a'}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between py-2">
                 <span className="text-[var(--ink-muted)]">Net count delta</span>
-                <span className="font-mono tabular-nums font-medium">
+                <span className="font-mono tabular-nums font-medium text-[var(--ink)]">
                   {candCount - baseCount >= 0 ? '+' : ''}
                   {candCount - baseCount}
                 </span>

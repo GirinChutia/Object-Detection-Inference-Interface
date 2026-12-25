@@ -1,13 +1,17 @@
 <p align="center">
-  <img src="assets/hero.svg" alt="ODII: Object Detection Inference Interface. Six drawings with labeled detection boxes: apples on a branch, parcels on a conveyor, fish, cells under a microscope, metal parts, and a car." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/hero.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
+    <img src="assets/hero-light.svg" alt="ODII: Object Detection Inference Interface. Six optical inspection tiles with labeled detection boxes: apples on a branch, parcels on a conveyor, reef fish, microscopy cells, machined hex nuts with a cracked nut alert, and a car." width="100%">
+  </picture>
 </p>
 
 <h3 align="center">Run, track, test, and deploy any object detector from one Python object.</h3>
 
 <p align="center">
-  <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License Apache-2.0"></a>
+  <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-32363b?style=flat-square&logo=python&logoColor=fa6d38&labelColor=171a1e" alt="Python 3.10+">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-fa6d38?style=flat-square&labelColor=171a1e" alt="License Apache-2.0"></a>
 </p>
 
 ```python
@@ -22,17 +26,19 @@ odii.evaluate(det, "data.yaml")     # measure accuracy on your own images
 odii.export(det, "bundle/")         # run it without PyTorch
 ```
 
-The built-in models know 80 everyday objects, such as people, animals, vehicles, and food. For anything else, such as cells or machine parts, load weights you trained or [bring your own model](#use-your-own-model).
+The built-in models know 80 everyday objects, such as people, animals, vehicles, and food. For other subjects, such as cells or machined parts, load weights you trained or [bring your own model](#use-your-own-model).
 
 <table>
   <tr>
-    <td align="center" valign="top" width="20%"><a href="#find-small-objects"><img src="assets/icons/tiles.svg" width="40" alt=""><br><b>Find</b></a><br><sub>small objects in large images</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#track-anything"><img src="assets/icons/track.svg" width="40" alt=""><br><b>Track</b></a><br><sub>anything through a video</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#know-whether-a-change-helped"><img src="assets/icons/measure.svg" width="40" alt=""><br><b>Measure</b></a><br><sub>whether a change helped</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#deploy-without-pytorch"><img src="assets/icons/deploy.svg" width="40" alt=""><br><b>Deploy</b></a><br><sub>without PyTorch</sub></td>
-    <td align="center" valign="top" width="20%"><a href="#use-your-own-model"><img src="assets/icons/plug.svg" width="40" alt=""><br><b>Plug in</b></a><br><sub>your own model</sub></td>
+    <td align="center" valign="top" width="20%"><a href="#find-small-objects"><img src="assets/icons/tiles.svg" width="36" alt=""><br><b>Find</b></a><br><sub>small objects in large images</sub></td>
+    <td align="center" valign="top" width="20%"><a href="#track-anything"><img src="assets/icons/track.svg" width="36" alt=""><br><b>Track</b></a><br><sub>anything through a video</sub></td>
+    <td align="center" valign="top" width="20%"><a href="#know-whether-a-change-helped"><img src="assets/icons/measure.svg" width="36" alt=""><br><b>Measure</b></a><br><sub>whether a change helped</sub></td>
+    <td align="center" valign="top" width="20%"><a href="#deploy-without-pytorch"><img src="assets/icons/deploy.svg" width="36" alt=""><br><b>Deploy</b></a><br><sub>without PyTorch</sub></td>
+    <td align="center" valign="top" width="20%"><a href="#use-your-own-model"><img src="assets/icons/plug.svg" width="36" alt=""><br><b>Plug in</b></a><br><sub>your own model</sub></td>
   </tr>
 </table>
+
+<p align="center"><sub>Also includes <a href="#odii-studio">ODII Studio</a>, a local browser workbench for inspecting, diffing, tracking, and exporting models.</sub></p>
 
 ## Quickstart
 
@@ -132,10 +138,14 @@ print(new.compare(old).to_markdown())
 ```
 
 <p align="center">
-  <img src="assets/compare.svg" alt="Change in AP for YOLOX-s on Pascal VOC. A mirrored pass changed AP by +1.7, with a 95% interval from +1.5 to +1.9: a clear gain. 416-pixel tiles changed AP by -0.7, with an interval from -1.0 to -0.5: a clear loss." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/compare.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/compare-light.svg">
+    <img src="assets/compare-light.svg" alt="Change in AP for YOLOX-s on Pascal VOC. A mirrored pass changed AP by +1.7, with a 95% interval from +1.5 to +1.9: a clear gain. 416-pixel tiles changed AP by -0.7, with an interval from -1.0 to -0.5: a clear loss." width="100%">
+  </picture>
 </p>
 
-VOC photos are small and mostly show large objects. Tiling is meant for large images with small objects, so test it on your own.
+VOC photos are small and mostly show large objects. Tiling is meant for large images with small objects, so test it on your own data.
 
 To measure several models at once, with speed and your device details in one table, use the command line. `voc2007` downloads a public test set, or you can pass your own images:
 
@@ -149,7 +159,7 @@ Without labels, `odii.diff` shows where two models disagree, and `odii.shadow` t
 
 ## Deploy without PyTorch
 
-Export to ONNX and start an HTTP server. ODII compares the exported model with the original and doesn't write it if the results differ.
+Export to ONNX and start an HTTP server. ODII compares the exported model with the original and doesn't write the bundle if the results differ.
 
 ```bash
 odii export rfdetr-s --weights Roboflow/rf-detr-small --out bundle/ --verify-image photo.jpg
@@ -173,15 +183,20 @@ Close other apps first, and keep a laptop plugged in. `--half` halves the file s
 
 [Deployment guide](docs/deployment.md) &nbsp;&middot;&nbsp; [Notebook 6](examples/06_deploy_onnx_and_serve.ipynb)
 
-## Web interface
+## ODII Studio
 
-Start the local web interface from the command line to inspect detections, compare two runs, track video, profile latency, and export ONNX bundles in your browser:
+<p align="center">
+  <img src="assets/studio-inspect.png" alt="ODII Studio Inspect workspace showing live object detections, confidence histogram, and detection table" width="100%">
+  <br><sub>Inspect, compare, track, benchmark, and export detectors locally with <code>odii ui</code>.</sub>
+</p>
+
+Start the local browser workbench to inspect detections, compare two runs, track video, profile latency, and export ONNX bundles:
 
 ```bash
 odii ui
 ```
 
-Pass a model, ONNX file, or exported bundle to load it on startup:
+Pass a model name, ONNX file, or exported bundle to load it on startup:
 
 ```bash
 odii ui rfdetr-s
@@ -189,12 +204,16 @@ odii ui yolox-s --weights weights/yolox_s.pth
 odii ui bundle/ --port 7860 --no-open
 ```
 
-The server binds to `127.0.0.1:7860` by default and requires no extra Python packages beyond the runtime for the model you load. Inside the browser you can sweep confidence thresholds on cached detections, draw ROI crops and zone polygons, turn on tiling or TTA, compare two configurations with a split curtain, stream video or webcam tracking, run `odii bench`, export ONNX bundles, and copy matching Python or CLI commands.
+The server binds to `127.0.0.1:7860` by default and needs no extra Python packages beyond the runtime for the model you load. Inside the browser you can scrub confidence thresholds on cached detections, draw ROI crops and zone polygons, turn on tiling or TTA, compare two configurations with a split curtain, stream video or webcam tracking, run `odii bench`, export ONNX bundles, and copy matching Python or CLI commands.
 
 ## Built-in models
 
 <p align="center">
-  <img src="assets/accuracy.svg" alt="AP on Pascal VOC 2007 test: RF-DETR large 76.8, RF-DETR medium 76.5, RF-DETR small 75.9, D-FINE xlarge 75.8, D-FINE large 74.5, RF-DETR nano 74.2, YOLOv9-c 73.0, D-FINE medium 72.7, YOLOv9-m 72.0, YOLOX-x 71.9, YOLOv7 70.7, YOLOX-l 70.5, D-FINE small 69.9, YOLOv9-s 69.1, YOLOX-m 67.9, D-FINE nano 66.7, YOLOv9-t 62.8, YOLOv4 62.6, YOLOX-s 60.7, YOLOv3 53.1." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/accuracy.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/accuracy-light.svg">
+    <img src="assets/accuracy-light.svg" alt="AP on Pascal VOC 2007 test: RF-DETR large 76.8, RF-DETR medium 76.5, RF-DETR small 75.9, D-FINE xlarge 75.8, D-FINE large 74.5, RF-DETR nano 74.2, YOLOv9-c 73.0, D-FINE medium 72.7, YOLOv9-m 72.0, YOLOX-x 71.9, YOLOv7 70.7, YOLOX-l 70.5, D-FINE small 69.9, YOLOv9-s 69.1, YOLOX-m 67.9, D-FINE nano 66.7, YOLOv9-t 62.8, YOLOv4 62.6, YOLOX-s 60.7, YOLOv3 53.1." width="100%">
+  </picture>
 </p>
 
 <details>
@@ -243,10 +262,14 @@ ODII loads checkpoints in PyTorch's safe mode. It refuses a file that needs to r
 
 ## Use your own model
 
-Every detector has three steps, and you can replace any of them.
+Every detector has three stages, and you can replace any of them.
 
 <p align="center">
-  <img src="assets/how-it-works.svg" alt="A photo, video, or camera frame goes through preprocess, model, and postprocess steps and comes out as detections. Tiling, TTA, and ensembles are optional wrappers. You can then use track, evaluate, diff, export, and shadow." width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/how-it-works-light.svg">
+    <img src="assets/how-it-works-light.svg" alt="A photo, video, or stream passes through preprocess, model, and postprocess stages and returns detections. Tiling, TTA, and ensembles are optional wrappers. One detector supports track, evaluate, diff, export, and shadow." width="100%">
+  </picture>
 </p>
 
 ### Load a YOLO ONNX file
@@ -277,10 +300,10 @@ det = Pipeline(Letterbox(640), my_model, MyPostprocessor(), class_names=["cat", 
 
 A model file has its own license, separate from ODII's, and loading the file through ODII doesn't change the terms.
 
-- For a built-in model, check the project's repository, linked in the [models table](#built-in-models).
+- For a built-in model, check the project's repository linked in the [models table](#built-in-models).
 - The `v7.pt` and YOLOv9 files download from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO), whose code is MIT. Most of the weights match the WongKinYiu releases, so check the license there.
-- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) say they're AGPL-3.0 inside the `.onnx` file, even where the download page names another license. ODII warns you when it loads a file that declares GPL or AGPL.
-- You can use GPL and AGPL models with ODII, but their terms then apply to what you build.
+- Models trained or exported with Ultralytics (YOLOv8, YOLO11, and others) declare AGPL-3.0 inside the `.onnx` file, even where the download page names another license. ODII warns you when it loads a file that declares GPL or AGPL.
+- You can use GPL and AGPL models with ODII, and their terms apply to what you build.
 - Training data can have limits too: some public datasets allow only non-commercial use.
 
 Check the terms for your own case. This isn't legal advice.

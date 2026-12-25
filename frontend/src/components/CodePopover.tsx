@@ -37,7 +37,7 @@ export function CodePopover({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-[2px] p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -46,70 +46,71 @@ export function CodePopover({
       aria-labelledby="code-popover-title"
     >
       <div
-        className="w-full max-w-2xl rounded-[6px] border border-[var(--border)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
+        className="odii-fade-up w-full max-w-2xl rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)]">
-          <h2 id="code-popover-title" className="text-[14px] font-semibold">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
+          <h2 id="code-popover-title" className="text-[14px] font-semibold truncate">
             {title}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="odii-btn-ghost p-1"
-            aria-label="Close code dialog"
-          >
-            <X size={15} strokeWidth={1.7} />
-          </button>
-        </div>
-
-        <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center p-0.5 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => setTab('python')}
+                className={`px-2.5 h-6 rounded-[4px] text-[11.5px] font-medium transition-colors ${
+                  tab === 'python'
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                Python API
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('cli')}
+                className={`px-2.5 h-6 rounded-[4px] text-[11.5px] font-medium transition-colors ${
+                  tab === 'cli'
+                    ? 'bg-[var(--bg-elevated)] text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                CLI
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setTab('python')}
-              className={`px-2.5 py-1 rounded-[4px] text-[12px] font-medium transition-colors ${
-                tab === 'python'
-                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-              }`}
+              onClick={handleCopy}
+              className="odii-btn-secondary flex items-center gap-1.5 px-2.5 h-7 text-[11.5px]"
             >
-              Python API
+              {copied ? (
+                <>
+                  <Check size={13} strokeWidth={1.7} className="text-[var(--success)]" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy size={13} strokeWidth={1.7} />
+                  Copy
+                </>
+              )}
             </button>
             <button
               type="button"
-              onClick={() => setTab('cli')}
-              className={`px-2.5 py-1 rounded-[4px] text-[12px] font-medium transition-colors ${
-                tab === 'cli'
-                  ? 'bg-[var(--bg-elevated)] text-[var(--ink)] border border-[var(--border)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-              }`}
+              onClick={onClose}
+              className="odii-btn-ghost p-1"
+              aria-label="Close code dialog"
             >
-              CLI
+              <X size={15} strokeWidth={1.7} />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="odii-btn-secondary flex items-center gap-1.5 px-2.5 py-1 text-[12px]"
-          >
-            {copied ? (
-              <>
-                <Check size={13} strokeWidth={1.7} className="text-[var(--success)]" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy size={13} strokeWidth={1.7} />
-                Copy
-              </>
-            )}
-          </button>
         </div>
 
-        <pre className="m-0 p-4 overflow-x-auto bg-[var(--bg-well)] text-[12px] leading-relaxed font-mono text-[var(--ink)] whitespace-pre">
-          {activeCode}
-        </pre>
+        <div className="p-3 bg-[var(--bg-popover)]">
+          <pre className="m-0 p-4 overflow-x-auto bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-[6px] text-[12px] leading-relaxed font-mono text-[var(--ink)] whitespace-pre">
+            {activeCode}
+          </pre>
+        </div>
       </div>
     </div>
   );

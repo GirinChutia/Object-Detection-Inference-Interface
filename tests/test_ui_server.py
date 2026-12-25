@@ -559,6 +559,55 @@ def test_track_sse_download_cancel_and_webcam_frame(studio):
         assert f2.json()["track_ids"] == d1["track_ids"]
 
 
+def test_uploaded_video_can_be_tracked(studio):
+    server, tmp_path = studio
+    pipe = _make_fake_pipeline(boxes=[[30, 30, 90, 90]], scores=[0.9], class_ids=[0])
+    entry = server.state.register_model(pipe, target="fake-upload-track")
+
+    clip = _write_test_video(tmp_path / "uploaded_clip.mp4", frames=3)
+
+    with _client(server.url, timeout=20.0) as client:
+        up = client.post(
+            "/api/media/upload",
+            files={"file": ("uploaded_clip.mp4", io.BytesIO(clip.read_bytes()), "video/mp4")},
+        )
+        assert up.status_code == 200
+        media = up.json()
+        assert media["kind"] == "video"
+        assert media["width"] == 160 and media["height"] == 120
+
+        start = client.post(
+            "/api/track/start",
+            json={
+                "model_id": entry.id,
+                "source_kind": "upload",
+                "source_id": media["id"],
+                "tracker": "bytetrack",
+                "max_frames": 3,
+                "save_video": False,
+            },
+        )
+        assert start.status_code == 200
+        job_id = start.json()["job_id"]
+
+        events = []
+        with client.stream("GET", f"/api/track/{job_id}/stream") as stream:
+            assert stream.status_code == 200
+            cur_event = None
+            for line in stream.iter_lines():
+                if line.startswith("event: "):
+                    cur_event = line[7:].strip()
+                elif line.startswith("data: ") and cur_event:
+                    events.append((cur_event, json.loads(line[6:])))
+                    cur_event = None
+
+        frames = [d for ev, d in events if ev == "frame"]
+        done = [d for ev, d in events if ev == "done"]
+        assert len(frames) == 3
+        assert frames[0]["jpeg_b64"]
+        assert done and done[0]["frames"] == 3
+
+
 def test_bench_and_export_model(studio):
     server, tmp_path = studio
     pipe = _make_fake_pipeline()

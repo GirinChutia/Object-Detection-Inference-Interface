@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Gauge, Loader2, Package, Play, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, Copy, FileCode2, FileJson, Gauge, Loader2, Package, Play, ShieldAlert } from 'lucide-react';
 import { exportModel, runBench } from '../../api';
 import type {
   BenchResponse,
@@ -9,7 +9,6 @@ import type {
   MediaItem,
 } from '../../types';
 import { formatBytes, formatMs } from '../../lib/format';
-import { InfoTip } from '../InfoTip';
 
 interface BenchExportWorkspaceProps {
   loadedModels: LoadedModel[];
@@ -177,6 +176,20 @@ export function BenchExportWorkspace({
     }),
   );
 
+  const primaryBenchRow = benchRows[0] ?? null;
+  const primaryTotal = primaryBenchRow
+    ? (asNum(primaryBenchRow.mean_ms) ??
+      ((asNum(primaryBenchRow.pre_ms) ?? 0) +
+        (asNum(primaryBenchRow.model_ms) ?? 0) +
+        (asNum(primaryBenchRow.post_ms) ?? 0)))
+    : null;
+  const primaryP50 = primaryBenchRow ? asNum(primaryBenchRow.p50_ms) : null;
+  const primaryP95 = primaryBenchRow ? asNum(primaryBenchRow.p95_ms) : null;
+  const primaryFps = primaryBenchRow
+    ? (asNum(primaryBenchRow.fps) ?? (primaryTotal && primaryTotal > 0 ? 1000 / primaryTotal : null))
+    : null;
+  const primaryRss = primaryBenchRow ? asNum(primaryBenchRow.peak_rss_mib) : null;
+
   const serveCommand = exportResult ? `odii serve ${exportResult.out_dir} --port 8080` : '';
   const shaVal =
     exportResult?.manifest && typeof exportResult.manifest.sha256 === 'string'
@@ -186,39 +199,40 @@ export function BenchExportWorkspace({
         : null;
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] p-5">
-      <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        {/* LATENCY & MEMORY PROFILER */}
-        <section className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-panel)] p-4 space-y-4">
+    <div className="h-full grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border)] bg-[var(--bg-canvas)] overflow-hidden">
+      {/* LEFT COLUMN: LATENCY & MEMORY PROFILER */}
+      <section className="flex flex-col min-h-0 overflow-hidden">
+        {/* Top Config Panel */}
+        <div className="shrink-0 p-5 bg-[var(--bg-panel)] border-b border-[var(--border)] space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-[15px] font-semibold flex items-center gap-2">
+              <h2 className="text-[15px] font-semibold flex items-center gap-2 text-[var(--ink)]">
                 <Gauge size={16} strokeWidth={1.7} className="text-[var(--accent)]" />
                 <span>Latency &amp; memory profiler</span>
-                <InfoTip
-                  label="About latency and memory profiler"
-                  text="Runs warmup and timed iterations via odii.bench to measure preprocess, forward, and postprocess timings, FPS, and peak memory."
-                />
               </h2>
               <p className="text-[12px] text-[var(--ink-muted)] mt-0.5">
-                Measures preprocess, model forward, postprocess, and peak RSS via odii.bench.
+                Profiles preprocess, model forward, postprocess, and peak RSS with odii.bench.
               </p>
             </div>
             {loadedModels.length === 0 && (
-              <button type="button" onClick={onOpenModelManager} className="odii-btn-secondary px-2.5 py-1 text-[11.5px] shrink-0">
+              <button
+                type="button"
+                onClick={onOpenModelManager}
+                className="odii-btn-secondary h-7 px-2.5 text-[11.5px] shrink-0"
+              >
                 Load model
               </button>
             )}
           </div>
 
           <form onSubmit={handleRunBench} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Model</label>
                 <select
                   value={benchModelId}
                   onChange={(e) => setBenchModelId(e.target.value)}
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
+                  className="odii-select h-8 w-full px-2.5 text-[12px] font-mono"
                 >
                   {loadedModels.length === 0 && <option value="">No model loaded</option>}
                   {loadedModels.map((m) => (
@@ -231,7 +245,7 @@ export function BenchExportWorkspace({
                 <select
                   value={enhancer}
                   onChange={(e) => setEnhancer(e.target.value as 'none' | 'tiled' | 'tta')}
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px]"
+                  className="odii-select h-8 w-full px-2.5 text-[12px]"
                 >
                   <option value="none">None (single pass)</option>
                   <option value="tiled">Tiled</option>
@@ -241,14 +255,14 @@ export function BenchExportWorkspace({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="col-span-2 sm:col-span-1">
+              <div>
                 <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Batch sizes</label>
                 <input
                   type="text"
                   value={batchRaw}
                   onChange={(e) => setBatchRaw(e.target.value)}
                   placeholder="1,4"
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono tabular-nums"
+                  className="odii-input h-8 w-full px-2.5 text-[12px] font-mono tabular-nums"
                 />
               </div>
               <div>
@@ -259,7 +273,7 @@ export function BenchExportWorkspace({
                   max={20}
                   value={warmup}
                   onChange={(e) => setWarmup(Number(e.target.value))}
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono tabular-nums"
+                  className="odii-input h-8 w-full px-2.5 text-[12px] font-mono tabular-nums"
                 />
               </div>
               <div>
@@ -270,7 +284,7 @@ export function BenchExportWorkspace({
                   max={200}
                   value={runs}
                   onChange={(e) => setRuns(Number(e.target.value))}
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono tabular-nums"
+                  className="odii-input h-8 w-full px-2.5 text-[12px] font-mono tabular-nums"
                 />
               </div>
               <div>
@@ -278,7 +292,7 @@ export function BenchExportWorkspace({
                 <select
                   value={benchSampleId}
                   onChange={(e) => setBenchSampleId(e.target.value)}
-                  className="odii-input w-full px-2 py-1.5 text-[12px]"
+                  className="odii-select h-8 w-full px-2 text-[12px]"
                 >
                   <option value="">Default</option>
                   {imageSamples.map((s) => (
@@ -288,45 +302,78 @@ export function BenchExportWorkspace({
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={benching || loadedModels.length === 0}
-              className="odii-btn-primary px-3.5 py-1.5 text-[12.5px] flex items-center gap-1.5"
-            >
-              {benching ? <Loader2 size={14} className="animate-spin" /> : <Play size={13} strokeWidth={1.8} />}
-              {benching ? 'Profiling...' : 'Run benchmark'}
-            </button>
+            <div className="pt-0.5">
+              <button
+                type="submit"
+                disabled={benching || loadedModels.length === 0}
+                className="odii-btn-primary h-8 px-3.5 rounded-[6px] text-[12.5px] inline-flex items-center gap-1.5"
+              >
+                {benching ? <Loader2 size={14} className="animate-spin" /> : <Play size={13} strokeWidth={1.8} />}
+                {benching ? 'Profiling...' : 'Run benchmark'}
+              </button>
+            </div>
           </form>
+        </div>
 
-          {/* Results */}
-          {benchResult && (
-            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
-              {/* Legend */}
-              <div className="flex items-center gap-4 text-[11.5px] text-[var(--ink-secondary)]">
+        {/* Bottom Live Results Stage */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-[var(--bg-canvas)]">
+          {benchResult ? (
+            <div className="space-y-5">
+              {/* Primary Telemetry Strip */}
+              <div className="grid grid-cols-4 divide-x divide-[var(--border-subtle)] rounded-[6px] bg-[var(--bg-well)] border border-[var(--border)] overflow-hidden">
+                <div className="px-3 py-2.5">
+                  <div className="text-[10.5px] text-[var(--ink-muted)]">p50</div>
+                  <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                    {primaryP50 !== null ? formatMs(primaryP50) : formatMs(primaryTotal)}
+                  </div>
+                </div>
+                <div className="px-3 py-2.5">
+                  <div className="text-[10.5px] text-[var(--ink-muted)]">p95</div>
+                  <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                    {primaryP95 !== null ? formatMs(primaryP95) : '--'}
+                  </div>
+                </div>
+                <div className="px-3 py-2.5">
+                  <div className="text-[10.5px] text-[var(--ink-muted)]">Throughput</div>
+                  <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--accent-text)] mt-0.5">
+                    {primaryFps !== null ? `${primaryFps.toFixed(1)} fps` : '--'}
+                  </div>
+                </div>
+                <div className="px-3 py-2.5">
+                  <div className="text-[10.5px] text-[var(--ink-muted)]">Peak RSS</div>
+                  <div className="font-mono text-[15px] font-semibold tabular-nums text-[var(--ink)] mt-0.5">
+                    {primaryRss !== null ? `${primaryRss.toFixed(0)} MiB` : '--'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Stage Legend */}
+              <div className="flex flex-wrap items-center gap-4 text-[11.5px] text-[var(--ink-secondary)]">
                 {hasAnyStages ? (
                   <>
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#5b7f7a]" />
+                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#f3b94c]" />
                       Preprocess
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#e4572e]" />
-                      Model
+                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#fa6d38]" />
+                      Model forward
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#e9a83b]" />
+                      <span className="w-2.5 h-2.5 rounded-[1px] bg-[#5bbeed]" />
                       Postprocess
                     </span>
                   </>
                 ) : (
                   <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-[1px] bg-[#e4572e]" />
-                    End-to-end latency (per image; stage breakdown unavailable for wrapped enhancers)
+                    <span className="w-2.5 h-2.5 rounded-[1px] bg-[#fa6d38]" />
+                    End-to-end latency per image
                   </span>
                 )}
               </div>
 
-              <div className="space-y-3">
+              {/* Stage Breakdown Bars */}
+              <div className="space-y-4">
                 {benchRows.map((row, idx) => {
                   const batch = asNum(row.batch_size) ?? idx + 1;
                   const pre = asNum(row.pre_ms);
@@ -348,12 +395,15 @@ export function BenchExportWorkspace({
                   const totalPct = (total / denom) * 100;
 
                   return (
-                    <div key={idx} className="space-y-1.5">
+                    <div
+                      key={idx}
+                      className="space-y-2 pb-4 border-b border-[var(--border-subtle)] last:border-b-0 last:pb-0"
+                    >
                       <div className="flex items-baseline justify-between gap-2 text-[12px] font-mono tabular-nums">
                         <span className="font-semibold text-[var(--ink)]">Batch {batch}</span>
                         <span className="flex items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
                           <span>{formatMs(total)}</span>
-                          {fps !== null && <span className="text-[var(--coral)]">{fps.toFixed(1)} fps</span>}
+                          {fps !== null && <span className="text-[var(--accent-text)]">{fps.toFixed(1)} fps</span>}
                           {rss !== null && <span className="text-[var(--ink-muted)]">{rss.toFixed(0)} MiB</span>}
                           {vram !== null && <span className="text-[var(--ink-muted)]">VRAM {vram.toFixed(0)} MiB</span>}
                         </span>
@@ -364,21 +414,21 @@ export function BenchExportWorkspace({
                           <>
                             {pre !== null && pre > 0 && (
                               <div
-                                className="h-full bg-[#5b7f7a]"
+                                className="h-full bg-[#f3b94c]"
                                 style={{ width: `${prePct}%` }}
                                 title={`Preprocess: ${formatMs(pre)}`}
                               />
                             )}
                             {mod !== null && mod > 0 && (
                               <div
-                                className="h-full bg-[#e4572e]"
+                                className="h-full bg-[#fa6d38]"
                                 style={{ width: `${modPct}%` }}
-                                title={`Model: ${formatMs(mod)}`}
+                                title={`Model forward: ${formatMs(mod)}`}
                               />
                             )}
                             {post !== null && post > 0 && (
                               <div
-                                className="h-full bg-[#e9a83b]"
+                                className="h-full bg-[#5bbeed]"
                                 style={{ width: `${postPct}%` }}
                                 title={`Postprocess: ${formatMs(post)}`}
                               />
@@ -386,7 +436,7 @@ export function BenchExportWorkspace({
                           </>
                         ) : (
                           <div
-                            className="h-full bg-[#e4572e]"
+                            className="h-full bg-[#fa6d38]"
                             style={{ width: `${totalPct}%` }}
                             title={`Mean latency: ${formatMs(total)}`}
                           />
@@ -394,13 +444,13 @@ export function BenchExportWorkspace({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] font-mono tabular-nums text-[var(--ink-muted)]">
-                        {hasStages ? (
+                        {hasStages && (
                           <>
                             <span>pre {formatMs(pre)}</span>
                             <span>model {formatMs(mod)}</span>
                             <span>post {formatMs(post)}</span>
                           </>
-                        ) : null}
+                        )}
                         {p50 !== null && <span>p50 {formatMs(p50)}</span>}
                         {p95 !== null && <span>p95 {formatMs(p95)}</span>}
                       </div>
@@ -410,7 +460,7 @@ export function BenchExportWorkspace({
               </div>
 
               {Object.keys(envInfo).length > 0 && (
-                <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-[var(--ink-muted)]">
+                <div className="pt-3 border-t border-[var(--border-subtle)] flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-mono text-[var(--ink-muted)]">
                   {Object.entries(envInfo)
                     .slice(0, 6)
                     .map(([k, v]) => (
@@ -421,202 +471,300 @@ export function BenchExportWorkspace({
                 </div>
               )}
             </div>
-          )}
-        </section>
+          ) : (
+            /* Flat, non-nested empty state */
+            <div className="space-y-5 pt-2">
+              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                <div className="flex items-center gap-2 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                  <span className="w-2 h-2 rounded-[1px] bg-[#f3b94c]" />
+                  <span className="font-medium text-[var(--ink-secondary)]">Preprocess</span>
+                </div>
+                <ArrowRight size={13} className="text-[var(--ink-muted)]" />
+                <div className="flex items-center gap-2 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                  <span className="w-2 h-2 rounded-[1px] bg-[#fa6d38]" />
+                  <span className="font-medium text-[var(--ink-secondary)]">Model forward</span>
+                </div>
+                <ArrowRight size={13} className="text-[var(--ink-muted)]" />
+                <div className="flex items-center gap-2 px-3 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+                  <span className="w-2 h-2 rounded-[1px] bg-[#5bbeed]" />
+                  <span className="font-medium text-[var(--ink-secondary)]">Postprocess</span>
+                </div>
+              </div>
 
-        {/* ONNX BUNDLE EXPORTER */}
-        <section className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-panel)] p-4 space-y-4">
+              <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] py-3 font-mono tabular-nums">
+                <div className="pr-3">
+                  <div className="text-[11px] text-[var(--ink-muted)] font-sans">Median latency</div>
+                  <div className="text-[14px] text-[var(--ink-secondary)] mt-0.5">p50 -- ms</div>
+                </div>
+                <div className="px-3">
+                  <div className="text-[11px] text-[var(--ink-muted)] font-sans">Tail latency</div>
+                  <div className="text-[14px] text-[var(--ink-secondary)] mt-0.5">p95 -- ms</div>
+                </div>
+                <div className="pl-3">
+                  <div className="text-[11px] text-[var(--ink-muted)] font-sans">Memory footprint</div>
+                  <div className="text-[14px] text-[var(--ink-secondary)] mt-0.5">RSS -- MiB</div>
+                </div>
+              </div>
+
+              <p className="text-[12.5px] text-[var(--ink-muted)] leading-relaxed">
+                Select a loaded model above and run a benchmark to inspect stage timing.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* RIGHT COLUMN: ONNX BUNDLE EXPORTER */}
+      <section className="flex flex-col min-h-0 overflow-hidden">
+        {/* Top Config Panel */}
+        <div className="shrink-0 p-5 bg-[var(--bg-panel)] border-b border-[var(--border)] space-y-4">
           <div>
-            <h2 className="text-[15px] font-semibold flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold flex items-center gap-2 text-[var(--ink)]">
               <Package size={16} strokeWidth={1.7} className="text-[var(--accent)]" />
               <span>ONNX bundle exporter</span>
-              <InfoTip
-                label="About ONNX bundle exporter"
-                text="Converts a loaded PyTorch model into a self-contained model.onnx and odii.json folder that runs torch-free with optional parity checks."
-              />
             </h2>
             <p className="text-[12px] text-[var(--ink-muted)] mt-0.5">
-              Exports a PyTorch model into a self-contained torch-free bundle (model.onnx + odii.json).
+              Exports a PyTorch detector into a torch-free bundle (model.onnx + odii.json) and verifies parity.
             </p>
           </div>
 
-          {torchModels.length === 0 ? (
-            <div className="p-3.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[12.5px] text-[var(--ink-secondary)] space-y-2">
-              <div className="flex items-center gap-2 font-medium text-[var(--ink)]">
-                <ShieldAlert size={14} strokeWidth={1.7} className="text-[var(--warning)]" />
-                No PyTorch model loaded
-              </div>
-              <p className="text-[12px] text-[var(--ink-muted)]">
-                Exporting requires a loaded PyTorch detector (for example rfdetr-s, dfine-n, or yolox-s). Already-loaded ONNX files do not need export.
-              </p>
-              <button type="button" onClick={onOpenModelManager} className="odii-btn-secondary px-2.5 py-1 text-[12px]">
+          {torchModels.length === 0 && (
+            <div className="bg-[var(--warning-soft)] border border-[var(--warning)]/30 rounded-[6px] px-3 py-2 flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2 text-[12px] text-[var(--ink)] min-w-0">
+                <ShieldAlert size={14} strokeWidth={1.7} className="text-[var(--warning)] shrink-0" />
+                <span>Requires a loaded PyTorch model (for example rfdetr-s or dfine-n).</span>
+              </span>
+              <button
+                type="button"
+                onClick={onOpenModelManager}
+                className="odii-btn-secondary h-7 px-2.5 rounded-[6px] text-[11.5px] shrink-0"
+              >
                 Load PyTorch model
               </button>
             </div>
-          ) : (
-            <form onSubmit={handleExportModel} className="space-y-3">
-              <div className="grid grid-cols-[1fr_92px] gap-2.5">
-                <div>
-                  <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Source PyTorch model</label>
-                  <select
-                    value={exportModelId}
-                    onChange={(e) => setExportModelId(e.target.value)}
-                    className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
-                  >
-                    {torchModels.map((m) => (
-                      <option key={m.id} value={m.id}>{m.label} ({m.device})</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Opset</label>
-                  <input
-                    type="number"
-                    min={11}
-                    max={21}
-                    value={opset}
-                    onChange={(e) => setOpset(Number(e.target.value))}
-                    className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono tabular-nums"
-                  />
-                </div>
-              </div>
+          )}
 
+          <form onSubmit={handleExportModel} className="space-y-3">
+            <div className="grid grid-cols-[1fr_92px] gap-2.5">
               <div>
-                <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Output bundle directory</label>
+                <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">
+                  Source PyTorch model
+                </label>
+                <select
+                  value={exportModelId}
+                  disabled={torchModels.length === 0}
+                  onChange={(e) => setExportModelId(e.target.value)}
+                  className="odii-select h-8 w-full px-2.5 text-[12px] font-mono disabled:opacity-50"
+                >
+                  {torchModels.length === 0 && <option value="">No PyTorch model loaded</option>}
+                  {torchModels.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label} ({m.device})</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">Opset</label>
                 <input
-                  type="text"
-                  value={outDir}
-                  onChange={(e) => setOutDir(e.target.value)}
-                  className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
+                  type="number"
+                  min={11}
+                  max={21}
+                  disabled={torchModels.length === 0}
+                  value={opset}
+                  onChange={(e) => setOpset(Number(e.target.value))}
+                  className="odii-input h-8 w-full px-2.5 text-[12px] font-mono tabular-nums disabled:opacity-50"
                 />
               </div>
+            </div>
 
-              <div className="space-y-2">
-                <label className="flex items-start gap-2 text-[12px] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="odii-check mt-0.5"
-                    checked={half}
-                    disabled={selectedExportModel ? !selectedExportModel.supports_half : false}
-                    onChange={(e) => setHalf(e.target.checked)}
-                  />
-                  <span>
-                    <span>Export FP16 weights</span>
-                    {selectedExportModel && !selectedExportModel.supports_half && (
-                      <span className="block text-[11px] text-[var(--ink-muted)]">
-                        Disabled: FP16 is unsupported or fails parity verification on {selectedExportModel.target}.
-                      </span>
-                    )}
-                  </span>
-                </label>
+            <div>
+              <label className="block text-[11.5px] text-[var(--ink-secondary)] mb-1">
+                Output bundle directory
+              </label>
+              <input
+                type="text"
+                disabled={torchModels.length === 0}
+                value={outDir}
+                onChange={(e) => setOutDir(e.target.value)}
+                placeholder="output/ui_exports/model-bundle"
+                className="odii-input h-8 w-full px-2.5 text-[12px] font-mono disabled:opacity-50"
+              />
+            </div>
 
-                <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                <label className="flex items-center gap-2 text-[12px] cursor-pointer text-[var(--ink-secondary)]">
                   <input
                     type="checkbox"
                     className="odii-check"
+                    checked={half}
+                    disabled={
+                      torchModels.length === 0 ||
+                      (selectedExportModel ? !selectedExportModel.supports_half : false)
+                    }
+                    onChange={(e) => setHalf(e.target.checked)}
+                  />
+                  <span>Export FP16 weights</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-[12px] cursor-pointer text-[var(--ink-secondary)]">
+                  <input
+                    type="checkbox"
+                    className="odii-check"
+                    disabled={torchModels.length === 0}
                     checked={forceFixed}
                     onChange={(e) => setForceFixed(e.target.checked)}
                   />
-                  <span>Force fixed input dimensions</span>
+                  <span>Force fixed dimensions</span>
                 </label>
-
-                <div className="flex items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-[12px] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="odii-check"
-                      checked={verify}
-                      onChange={(e) => setVerify(e.target.checked)}
-                    />
-                    <span>Verify parity against PyTorch</span>
-                  </label>
-                  {verify && imageSamples.length > 0 && (
-                    <select
-                      value={verifySampleId}
-                      onChange={(e) => setVerifySampleId(e.target.value)}
-                      className="odii-input px-2 py-1 text-[11.5px] max-w-[170px]"
-                      aria-label="Parity check image"
-                    >
-                      <option value="">Default sample</option>
-                      {imageSamples.map((s) => (
-                        <option key={s.id} value={s.id}>{s.name}</option>
-                      ))}
-                    </select>
-                  )}
-                </div>
               </div>
 
+              {selectedExportModel && !selectedExportModel.supports_half && (
+                <p className="text-[11px] text-[var(--ink-muted)] pl-5">
+                  FP16 is unsupported or fails parity verification on {selectedExportModel.target}.
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <label className="flex items-center gap-2 text-[12px] cursor-pointer text-[var(--ink-secondary)]">
+                  <input
+                    type="checkbox"
+                    className="odii-check"
+                    disabled={torchModels.length === 0}
+                    checked={verify}
+                    onChange={(e) => setVerify(e.target.checked)}
+                  />
+                  <span>Verify parity against PyTorch</span>
+                </label>
+                {verify && imageSamples.length > 0 && (
+                  <select
+                    value={verifySampleId}
+                    disabled={torchModels.length === 0}
+                    onChange={(e) => setVerifySampleId(e.target.value)}
+                    className="odii-select h-7 px-2 text-[11.5px] max-w-[170px] disabled:opacity-50"
+                    aria-label="Parity check image"
+                  >
+                    <option value="">Default sample</option>
+                    {imageSamples.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className="pt-0.5">
               <button
                 type="submit"
-                disabled={exporting || !outDir.trim()}
-                className="odii-btn-primary px-3.5 py-1.5 text-[12.5px] flex items-center gap-1.5"
+                disabled={torchModels.length === 0 || exporting || !outDir.trim()}
+                className="odii-btn-primary h-8 px-3.5 rounded-[6px] text-[12.5px] inline-flex items-center gap-1.5"
               >
                 {exporting ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} strokeWidth={1.7} />}
-                {exporting ? 'Exporting bundle...' : 'Export ONNX bundle'}
+                {exporting ? 'Exporting bundle...' : 'Export & verify'}
               </button>
-            </form>
-          )}
+            </div>
+          </form>
+        </div>
 
-          {exportResult && (
-            <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+        {/* Bottom Bundle Output Stage */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-[var(--bg-canvas)]">
+          {exportResult ? (
+            <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--success)]">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--success)]">
                   <CheckCircle2 size={15} strokeWidth={1.8} />
-                  Bundle ready ({formatBytes(exportResult.onnx_bytes)})
+                  <span>{exportResult.verified ? 'Parity verified' : 'Bundle exported'}</span>
                 </div>
-                <span className="font-mono text-[11px] px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)]">
-                  {exportResult.verified ? 'Parity verified' : 'Unverified'}
+                <span className="font-mono text-[11px] px-2 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg-well)] text-[var(--ink-secondary)] tabular-nums">
+                  {formatBytes(exportResult.onnx_bytes)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-[11.5px] font-mono tabular-nums p-2.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
+              <div className="grid grid-cols-2 gap-2 text-[11.5px] font-mono tabular-nums p-3 rounded-[6px] bg-[var(--bg-well)] border border-[var(--border-subtle)]">
                 <div className="text-[var(--ink-muted)]">Output</div>
-                <div className="text-right truncate">{exportResult.out_dir}</div>
+                <div className="text-right truncate text-[var(--ink)]">{exportResult.out_dir}</div>
                 {shaVal && (
                   <>
                     <div className="text-[var(--ink-muted)]">SHA-256</div>
-                    <div className="text-right">{shaVal}...</div>
+                    <div className="text-right text-[var(--ink)]">{shaVal}...</div>
                   </>
                 )}
                 <div className="text-[var(--ink-muted)]">ONNX size</div>
-                <div className="text-right">{formatBytes(exportResult.onnx_bytes)}</div>
+                <div className="text-right text-[var(--ink)]">{formatBytes(exportResult.onnx_bytes)}</div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <code className="flex-1 min-w-0 truncate px-2.5 py-1.5 rounded-[4px] bg-[var(--bg-well)] border border-[var(--border)] text-[11.5px] font-mono">
-                  {serveCommand}
-                </code>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(serveCommand);
-                      setCopiedServe(true);
-                      window.setTimeout(() => setCopiedServe(false), 1500);
-                    } catch {
-                      // Ignore
-                    }
-                  }}
-                  className="odii-btn-secondary px-2.5 py-1.5 text-[11.5px] flex items-center gap-1 shrink-0"
-                >
-                  {copiedServe ? <Check size={12} /> : <Copy size={12} />}
-                  Copy
-                </button>
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-[var(--ink-muted)]">Serve torch-free</div>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 min-w-0 truncate px-2.5 py-2 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border)] text-[11.5px] font-mono text-[var(--ink)]">
+                    {serveCommand}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(serveCommand);
+                        setCopiedServe(true);
+                        window.setTimeout(() => setCopiedServe(false), 1500);
+                      } catch {
+                        // Ignore clipboard errors
+                      }
+                    }}
+                    className="odii-btn-secondary h-8 px-2.5 text-[11.5px] flex items-center gap-1 shrink-0"
+                  >
+                    {copiedServe ? <Check size={12} /> : <Copy size={12} />}
+                    Copy
+                  </button>
+                </div>
               </div>
 
               <button
                 type="button"
                 disabled={loadingExported}
                 onClick={() => void handleLoadExported()}
-                className="odii-btn-primary w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12px]"
+                className="odii-btn-primary h-8 w-full rounded-[6px] flex items-center justify-center gap-1.5 px-3 text-[12px]"
               >
                 {loadingExported && <Loader2 size={13} className="animate-spin" />}
-                Load exported bundle
+                Load exported bundle &amp; inspect
               </button>
             </div>
+          ) : (
+            /* Flat, non-nested empty state schematic */
+            <div className="space-y-4 pt-2">
+              <div className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                Bundle output layout
+              </div>
+
+              <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+                <div className="py-3 flex items-start gap-3">
+                  <FileCode2 size={15} strokeWidth={1.7} className="text-[var(--accent)] mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-mono text-[12px] font-semibold text-[var(--ink)]">model.onnx</div>
+                    <p className="text-[12px] text-[var(--ink-muted)] mt-0.5">
+                      Static or dynamic ONNX graph ready for CPU, CoreML, or TensorRT runtimes.
+                    </p>
+                  </div>
+                </div>
+                <div className="py-3 flex items-start gap-3">
+                  <FileJson size={15} strokeWidth={1.7} className="text-[var(--optic)] mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="font-mono text-[12px] font-semibold text-[var(--ink)]">odii.json</div>
+                    <p className="text-[12px] text-[var(--ink-muted)] mt-0.5">
+                      Serialized preprocess, postprocess, input dimensions, and class names.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-[var(--ink-muted)]">Deploy without PyTorch</div>
+                <code className="block px-3 py-2.5 rounded-[5px] bg-[var(--bg-well)] border border-[var(--border-subtle)] font-mono text-[11.5px] text-[var(--ink-secondary)]">
+                  odii serve {'<out_dir>'} --port 8080
+                </code>
+              </div>
+            </div>
           )}
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

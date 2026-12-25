@@ -1,3 +1,5 @@
+import { getContrastInk, hexToRgba } from './colors';
+
 export interface Viewport {
   scale: number;
   offsetX: number;
@@ -107,7 +109,7 @@ export function drawTileGrid(
   vp: Viewport,
 ): void {
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 138, 101, 0.55)';
+  ctx.strokeStyle = 'rgba(91, 190, 237, 0.45)';
   ctx.lineWidth = 1;
   ctx.setLineDash([5, 4]);
   for (const [x1, y1, x2, y2] of tiles) {
@@ -136,22 +138,22 @@ export function drawRoiOverlay(
   ctx.beginPath();
   ctx.rect(sx, sy, imgW * vp.scale, imgH * vp.scale);
   ctx.rect(rx1, ry1, rx2 - rx1, ry2 - ry1);
-  ctx.fillStyle = 'rgba(15, 22, 20, 0.56)';
+  ctx.fillStyle = 'rgba(9, 11, 14, 0.62)';
   ctx.fill('evenodd');
 
-  ctx.strokeStyle = '#f1e7d6';
+  ctx.strokeStyle = '#ebedef';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([6, 3]);
   ctx.strokeRect(rx1, ry1, rx2 - rx1, ry2 - ry1);
   ctx.setLineDash([]);
 
   const tag = `ROI ${Math.round(ix2 - ix1)}x${Math.round(iy2 - iy1)}`;
-  ctx.font = '600 10px "IBM Plex Mono", ui-monospace, monospace';
+  ctx.font = '600 10.5px "IBM Plex Mono", ui-monospace, monospace';
   const tw = ctx.measureText(tag).width + 10;
-  ctx.fillStyle = '#f1e7d6';
-  ctx.fillRect(rx1, Math.max(ry1 - 16, 0), tw, 16);
-  ctx.fillStyle = '#17211f';
-  ctx.fillText(tag, rx1 + 5, Math.max(ry1 - 4, 12));
+  ctx.fillStyle = '#ebedef';
+  ctx.fillRect(rx1, Math.max(ry1 - 17, 0), tw, 17);
+  ctx.fillStyle = '#0c0f11';
+  ctx.fillText(tag, rx1 + 5, Math.max(ry1 - 4.5, 12.5));
   ctx.restore();
 }
 
@@ -171,21 +173,21 @@ export function drawZoneOverlay(
   });
   if (closed && polygon.length >= 3) {
     ctx.closePath();
-    ctx.fillStyle = 'rgba(91, 127, 122, 0.18)';
+    ctx.fillStyle = 'rgba(91, 190, 237, 0.14)';
     ctx.fill();
   }
-  ctx.strokeStyle = '#7bb0a9';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#5bbeed';
+  ctx.lineWidth = 1.75;
   ctx.setLineDash(closed ? [] : [5, 4]);
   ctx.stroke();
   ctx.setLineDash([]);
 
   for (let i = 0; i < polygon.length; i++) {
     const [sx, sy] = imageToScreen(polygon[i][0], polygon[i][1], vp);
-    ctx.fillStyle = i === 0 ? '#e4572e' : '#f1e7d6';
+    ctx.fillStyle = i === 0 ? '#ff6b2b' : '#f0f3f7';
     ctx.fillRect(sx - 3.5, sy - 3.5, 7, 7);
-    ctx.strokeStyle = '#17211f';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(12, 15, 17, 0.85)';
+    ctx.lineWidth = 1.25;
     ctx.strokeRect(sx - 3.5, sy - 3.5, 7, 7);
   }
   ctx.restore();
@@ -235,7 +237,7 @@ export function drawDetectionBoxes(
 
   ctx.save();
   ctx.font = '600 11px "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-  ctx.textBaseline = 'top';
+  ctx.textBaseline = 'middle';
 
   for (const item of ordered) {
     const [x1, y1, x2, y2] = item.box;
@@ -248,25 +250,44 @@ export function drawDetectionBoxes(
 
     ctx.globalAlpha = item.alpha ?? 1;
 
+    const strokeW = item.selected ? 2.5 : item.highlighted ? 2.2 : 1.75;
+    const rx = Math.round(sx1);
+    const ry = Math.round(sy1);
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+
     if (item.selected || item.highlighted) {
-      ctx.fillStyle = `${item.color}1c`;
-      ctx.fillRect(sx1, sy1, w, h);
+      ctx.fillStyle = hexToRgba(item.color, item.selected ? 0.14 : 0.08);
+      ctx.fillRect(rx, ry, rw, rh);
     }
 
-    ctx.strokeStyle = item.color;
-    ctx.lineWidth = item.selected ? 3 : item.highlighted ? 2.5 : 2;
     if (item.dashed) {
       ctx.setLineDash([5, 3]);
     } else {
       ctx.setLineDash([]);
     }
-    // Crisp 0px radius boxes matching assets/hero.svg
-    const rx = Math.round(sx1);
-    const ry = Math.round(sy1);
-    const rw = Math.round(w);
-    const rh = Math.round(h);
+
+    // Dark outer contrast halo keeps bright boxes legible over sky, snow, or white walls.
+    ctx.strokeStyle = 'rgba(12, 15, 17, 0.72)';
+    ctx.lineWidth = strokeW + 2;
+    ctx.strokeRect(rx, ry, rw, rh);
+
+    // Main razor-sharp 0px radius optical box stroke.
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = strokeW;
     ctx.strokeRect(rx, ry, rw, rh);
     ctx.setLineDash([]);
+
+    // Solid 4px corner tick caps on the selected box for instant spatial lock.
+    if (item.selected) {
+      ctx.fillStyle = item.color;
+      const cap = 4;
+      const half = cap / 2;
+      ctx.fillRect(rx - half, ry - half, cap, cap);
+      ctx.fillRect(rx + rw - half, ry - half, cap, cap);
+      ctx.fillRect(rx - half, ry + rh - half, cap, cap);
+      ctx.fillRect(rx + rw - half, ry + rh - half, cap, cap);
+    }
 
     if (showLabels && item.label) {
       const hasDisagreement =
@@ -274,7 +295,7 @@ export function drawDetectionBoxes(
       const textWidth = ctx.measureText(item.label).width;
       const extraDot = hasDisagreement ? 10 : 0;
       const tagW = Math.ceil(textWidth + 10 + extraDot);
-      const tagH = 16;
+      const tagH = 17;
 
       // Flush top-left label tag; flip below top edge if near viewport top.
       const tagX = Math.max(0, Math.min(rx - 1, viewW - tagW));
@@ -283,15 +304,16 @@ export function drawDetectionBoxes(
       ctx.fillStyle = item.color;
       ctx.fillRect(tagX, tagY, tagW, tagH);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(item.label, tagX + 5, tagY + 2.5);
+      const ink = getContrastInk(item.color);
+      ctx.fillStyle = ink;
+      ctx.fillText(item.label, tagX + 5, tagY + tagH / 2 + 0.5);
 
       if (hasDisagreement) {
         const dotX = tagX + tagW - 7;
         const dotY = tagY + tagH / 2;
-        ctx.fillStyle = item.disagreement! > 0.3 ? '#ffe082' : '#f1e7d6';
+        ctx.fillStyle = item.disagreement! > 0.3 ? '#0c0f11' : hexToRgba(ink, 0.72);
         ctx.beginPath();
-        ctx.arc(dotX, dotY, 2.6, 0, Math.PI * 2);
+        ctx.arc(dotX, dotY, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }

@@ -13,10 +13,16 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['?'], label: 'Toggle this shortcuts reference' },
 ];
 
-export function ShortcutsModal({ onClose }: { onClose: () => void }) {
+export function ShortcutsModal({
+  onClose,
+  version,
+}: {
+  onClose: () => void;
+  version?: string;
+}) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] backdrop-blur-[2px] p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -25,10 +31,10 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
       aria-labelledby="shortcuts-title"
     >
       <div
-        className="w-full max-w-md rounded-[6px] border border-[var(--border)] bg-[var(--bg-popover)] text-[var(--ink)]"
+        className="odii-fade-up w-full max-w-md rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-chrome)]">
           <h2 id="shortcuts-title" className="text-[14px] font-semibold">
             Keyboard shortcuts
           </h2>
@@ -41,9 +47,9 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
             <X size={15} strokeWidth={1.7} />
           </button>
         </div>
-        <div className="px-4 py-2 divide-y divide-[var(--border-subtle)]">
+        <div className="px-4 py-1 divide-y divide-[var(--border-subtle)]">
           {SHORTCUTS.map((item) => (
-            <div key={item.label} className="flex items-center justify-between gap-4 py-2.5 text-[12.5px]">
+            <div key={item.label} className="flex items-center justify-between gap-4 py-2 text-[12.5px]">
               <span className="text-[var(--ink-secondary)]">{item.label}</span>
               <span className="flex items-center gap-1 shrink-0">
                 {item.keys.map((k, idx) => (
@@ -51,7 +57,7 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
                     {idx > 0 && item.keys[0] === '1' && (
                       <span className="text-[var(--ink-muted)] text-[11px]">to</span>
                     )}
-                    <kbd className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--ink)]">
+                    <kbd className="font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-[4px] bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[inset_0_-1px_0_var(--border)] text-[var(--ink)]">
                       {k}
                     </kbd>
                   </span>
@@ -59,6 +65,10 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }) {
               </span>
             </div>
           ))}
+        </div>
+        <div className="px-4 py-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-chrome)] flex items-center justify-between text-[11px] font-mono text-[var(--ink-muted)]">
+          <span>ODII Studio{version ? ` v${version}` : ''}</span>
+          <span>Esc to close</span>
         </div>
       </div>
     </div>

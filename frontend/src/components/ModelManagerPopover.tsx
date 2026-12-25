@@ -115,7 +115,7 @@ export function ModelManagerPopover({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/45 flex items-start justify-end pt-12 pr-3 pl-3"
+      className="fixed inset-0 z-50 bg-[var(--backdrop)] backdrop-blur-[2px] flex items-start justify-end pt-12 pr-3 pl-3"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -124,16 +124,37 @@ export function ModelManagerPopover({
       aria-label="Model manager"
     >
       <div
-        className="w-full max-w-[460px] max-h-[calc(100dvh-64px)] flex flex-col rounded-[6px] border border-[var(--border)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
+        className="odii-fade-up w-full max-w-[460px] max-h-[calc(100dvh-64px)] flex flex-col rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-popover)] text-[var(--ink)] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-modal)' }}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
-          <div>
+        <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[var(--border-subtle)] shrink-0">
+          <div className="min-w-0">
             <h2 className="text-[14px] font-semibold leading-tight">Model manager</h2>
-            <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
-              {loadedModels.length} loaded
-              {capabilities ? `, Torch ${capabilities.torch ? 'available' : 'absent'}, ONNX ${capabilities.onnx ? 'available' : 'absent'}` : ''}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+              <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] tabular-nums">
+                {loadedModels.length} loaded
+              </span>
+              {capabilities && (
+                <>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]">
+                    <span
+                      className={`w-[5px] h-[5px] rounded-full ${
+                        capabilities.torch ? 'bg-[var(--success)]' : 'bg-[var(--border-control)]'
+                      }`}
+                    />
+                    {capabilities.torch ? 'Torch ready' : 'No Torch'}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]">
+                    <span
+                      className={`w-[5px] h-[5px] rounded-full ${
+                        capabilities.onnx ? 'bg-[var(--success)]' : 'bg-[var(--border-control)]'
+                      }`}
+                    />
+                    {capabilities.onnx ? 'ONNX ready' : 'No ONNX'}
+                  </span>
+                </>
+              )}
+            </div>
           </div>
           <button
             type="button"
@@ -162,9 +183,9 @@ export function ModelManagerPopover({
                   return (
                     <div
                       key={m.id}
-                      className={`flex items-center gap-2 px-2.5 py-2 rounded-[4px] border transition-colors ${
+                      className={`flex items-center gap-2 px-2.5 py-2 rounded-[5px] border transition-colors ${
                         isActive
-                          ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)]/60'
                           : 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] hover:border-[var(--border)]'
                       }`}
                     >
@@ -177,20 +198,31 @@ export function ModelManagerPopover({
                         className="flex-1 min-w-0 text-left"
                       >
                         <div className="flex items-center gap-2">
+                          <span
+                            className={`w-[6px] h-[6px] rounded-full shrink-0 ${
+                              isActive ? 'bg-[var(--success)]' : 'bg-[var(--border-control)]'
+                            }`}
+                          />
                           <span className="font-mono text-[12px] font-semibold truncate">
                             {m.label}
                           </span>
-                          {isActive && (
-                            <span className="text-[10.5px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-[var(--accent-ink)]">
-                              Active
-                            </span>
-                          )}
+                          <span
+                            className={`ml-auto text-[10.5px] font-medium px-1.5 py-0.5 rounded-[3px] shrink-0 ${
+                              isActive
+                                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                                : 'bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)]'
+                            }`}
+                          >
+                            {isActive ? 'Active' : 'Use'}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-[var(--ink-muted)] tabular-nums">
-                          <span>{m.runtime}</span>
-                          <span>{m.device}</span>
-                          <span>{m.class_names.length} cls</span>
-                          {m.nms === 'none' && <span>NMS-free</span>}
+                        <div className="mt-1 pl-3.5 text-[11px] font-mono text-[var(--ink-muted)] tabular-nums truncate">
+                          {[
+                            m.runtime,
+                            m.device,
+                            `${m.class_names.length} cls`,
+                            ...(m.nms === 'none' ? ['NMS-free'] : []),
+                          ].join(' · ')}
                         </div>
                       </button>
                       <button
@@ -236,12 +268,12 @@ export function ModelManagerPopover({
                   value={target}
                   onChange={(e) => setTarget(e.target.value)}
                   placeholder="rfdetr-s, output/domains/dental.onnx, ..."
-                  className="odii-input px-2.5 py-1.5 text-[12px] font-mono"
+                  className="odii-input h-8 px-2.5 text-[12px] font-mono"
                 />
                 <select
                   value={device}
                   onChange={(e) => setDevice(e.target.value)}
-                  className="odii-input px-2 py-1.5 text-[12px]"
+                  className="odii-select h-8 px-2 text-[12px] font-mono"
                   aria-label="Compute device"
                 >
                   <option value="auto">auto</option>
@@ -255,7 +287,7 @@ export function ModelManagerPopover({
                 value={weights}
                 onChange={(e) => setWeights(e.target.value)}
                 placeholder="Optional weights path override (e.g. weights/yolox_s.pth)"
-                className="odii-input w-full px-2.5 py-1.5 text-[12px] font-mono"
+                className="odii-input w-full h-8 px-2.5 text-[12px] font-mono"
               />
 
               {trustPrompt && (
@@ -290,7 +322,7 @@ export function ModelManagerPopover({
               <button
                 type="submit"
                 disabled={!target.trim() || busyKey === 'manual' || (Boolean(trustPrompt) && !trust)}
-                className="odii-btn-primary w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px]"
+                className="odii-btn-primary w-full h-8 flex items-center justify-center gap-1.5 px-3 text-[12.5px]"
               >
                 {busyKey === 'manual' ? (
                   <>
@@ -332,7 +364,7 @@ export function ModelManagerPopover({
                         type="button"
                         disabled={busyKey !== null}
                         onClick={() => executeLoad(key, { model: f.path, device })}
-                        className="odii-btn-secondary px-2.5 py-1 text-[11.5px] shrink-0 flex items-center gap-1"
+                        className="odii-btn-secondary h-7 px-2.5 text-[11.5px] shrink-0 flex items-center gap-1"
                       >
                         {busyKey === key ? (
                           <Loader2 size={12} className="animate-spin" />
@@ -366,7 +398,7 @@ export function ModelManagerPopover({
                       onClick={() =>
                         executeLoad(key, {
                           model: m.name,
-                          weights: m.auto_download ? undefined : preferredWeight,
+                          weights: m.default_weights || preferredWeight || undefined,
                           device,
                         })
                       }

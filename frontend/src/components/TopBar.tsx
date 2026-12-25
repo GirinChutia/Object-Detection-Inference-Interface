@@ -2,12 +2,12 @@ import { ChevronDown, HelpCircle, Moon, Sun } from 'lucide-react';
 import { OdiiMark } from './OdiiMark';
 import type { LoadedModel, Theme, WorkspaceId } from '../types';
 
-const TABS: Array<{ id: WorkspaceId; label: string }> = [
-  { id: 'inspect', label: 'Inspect' },
-  { id: 'compare', label: 'Compare' },
-  { id: 'track', label: 'Track' },
-  { id: 'bench', label: 'Bench & Export' },
-  { id: 'catalog', label: 'Catalog' },
+const TABS: Array<{ id: WorkspaceId; label: string; keyHint: string }> = [
+  { id: 'inspect', label: 'Inspect', keyHint: '1' },
+  { id: 'compare', label: 'Compare', keyHint: '2' },
+  { id: 'track', label: 'Track', keyHint: '3' },
+  { id: 'bench', label: 'Bench & Export', keyHint: '4' },
+  { id: 'catalog', label: 'Catalog', keyHint: '5' },
 ];
 
 interface TopBarProps {
@@ -34,18 +34,21 @@ export function TopBar({
   onOpenShortcuts,
 }: TopBarProps) {
   return (
-    <header className="h-12 shrink-0 flex items-center justify-between gap-3 px-3 bg-[var(--bg-chrome)] border-b border-[var(--border)]">
-      {/* Left: Brand wordmark */}
-      <div className="flex items-center gap-2 shrink-0 min-w-0">
-        <OdiiMark className="w-[18px] h-[18px] text-[var(--ink)] shrink-0" />
-        <span className="font-bold text-[15px] tracking-[-0.02em] text-[var(--ink)]">
-          ODII
-        </span>
-        {version && (
-          <span className="hidden sm:inline font-mono text-[10.5px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--ink-muted)] tabular-nums">
-            v{version}
+    <header className="h-12 shrink-0 flex items-center justify-between gap-3 px-4 bg-[var(--bg-chrome)] border-b border-[var(--border)]">
+      {/* Left: Flagship brand lockup */}
+      <div
+        className="flex items-center gap-2 shrink-0 min-w-0"
+        title={version ? `ODII Studio v${version}` : 'ODII Studio'}
+      >
+        <OdiiMark className="w-[20px] h-[20px] text-[var(--ink)] shrink-0" />
+        <div className="flex items-baseline gap-1.5 leading-none">
+          <span className="font-bold text-[15px] tracking-[-0.03em] text-[var(--ink)]">
+            ODII
           </span>
-        )}
+          <span className="hidden sm:inline font-medium text-[13.5px] tracking-[-0.01em] text-[var(--ink-muted)]">
+            Studio
+          </span>
+        </div>
       </div>
 
       {/* Center: 5 Workspace tabs */}
@@ -60,16 +63,23 @@ export function TopBar({
               key={tab.id}
               type="button"
               onClick={() => onSelectTab(tab.id)}
-              className={`relative px-3 h-full flex items-center text-[12.5px] font-medium whitespace-nowrap transition-colors ${
+              title={`${tab.label} (${tab.keyHint})`}
+              className={`relative px-1 h-full flex items-center whitespace-nowrap transition-colors ${
                 active
-                  ? 'text-[var(--ink)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]'
+                  ? 'text-[var(--ink)] font-semibold'
+                  : 'text-[var(--ink-muted)] font-medium hover:text-[var(--ink)]'
               }`}
               aria-current={active ? 'page' : undefined}
             >
-              {tab.label}
+              <span
+                className={`h-8 px-3 flex items-center rounded-[6px] text-[13px] transition-colors ${
+                  active ? '' : 'hover:bg-[var(--bg-hover)]/60'
+                }`}
+              >
+                {tab.label}
+              </span>
               {active && (
-                <span className="absolute left-2 right-2 bottom-0 h-[2px] bg-[var(--accent)]" />
+                <span className="absolute inset-x-3 bottom-0 h-[2px] bg-[var(--accent)]" />
               )}
             </button>
           );
@@ -81,12 +91,12 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenModelManager}
-          className="flex items-center gap-2 px-2.5 h-8 rounded-[4px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[12px] transition-colors max-w-[230px]"
+          className="flex items-center gap-2 px-2.5 h-8 rounded-[6px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[12px] transition-colors max-w-[244px]"
           title="Open model manager"
         >
           <span
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-              activeModel ? 'bg-[var(--success)]' : 'bg-[var(--ink-muted)]'
+            className={`w-[6px] h-[6px] rounded-full shrink-0 ${
+              activeModel ? 'bg-[var(--success)]' : 'bg-[var(--border-control)]'
             }`}
           />
           {activeModel ? (
@@ -94,11 +104,11 @@ export function TopBar({
               <span className="font-mono font-medium truncate text-[var(--ink)]">
                 {activeModel.label}
               </span>
-              <span className="hidden md:inline font-mono text-[10.5px] text-[var(--ink-muted)] shrink-0">
+              <span className="hidden md:inline font-mono text-[11px] text-[var(--ink-muted)] shrink-0">
                 {activeModel.device}
               </span>
               {loadedCount > 1 && (
-                <span className="font-mono text-[10.5px] px-1 rounded-[3px] bg-[var(--bg-well)] text-[var(--ink-secondary)] tabular-nums shrink-0">
+                <span className="font-mono text-[10.5px] px-1 rounded-[3px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] tabular-nums shrink-0 leading-[1.2]">
                   {loadedCount}
                 </span>
               )}
@@ -108,6 +118,8 @@ export function TopBar({
           )}
           <ChevronDown size={13} strokeWidth={1.7} className="text-[var(--ink-muted)] shrink-0" />
         </button>
+
+        <span className="h-4 w-px bg-[var(--border-subtle)] mx-0.5 shrink-0" aria-hidden="true" />
 
         <button
           type="button"

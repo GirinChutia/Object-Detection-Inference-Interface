@@ -52,8 +52,10 @@ export default function App() {
   const [localFiles, setLocalFiles] = useState<LocalFile[]>([]);
   const [samples, setSamples] = useState<MediaItem[]>([]);
   const [uploads, setUploads] = useState<MediaItem[]>([]);
+  const [preselectVideo, setPreselectVideo] = useState<{ key: string; nonce: number } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeqRef = useRef(1);
+  const preselectSeqRef = useRef(0);
 
   const pushToast = useCallback((kind: ToastItem['kind'], message: string) => {
     const id = toastSeqRef.current++;
@@ -165,6 +167,12 @@ export default function App() {
     return results;
   }, []);
 
+  const handleTrackVideo = useCallback((key: string) => {
+    preselectSeqRef.current += 1;
+    setPreselectVideo({ key, nonce: preselectSeqRef.current });
+    setActiveTab('track');
+  }, []);
+
   const activeModel = loadedModels.find((m) => m.id === activeModelId) || loadedModels[0] || null;
 
   return (
@@ -194,6 +202,7 @@ export default function App() {
             samples={samples}
             uploads={uploads}
             onUploadFiles={handleUploadFiles}
+            onTrackVideo={handleTrackVideo}
             onToast={pushToast}
             isActiveTab={activeTab === 'inspect'}
           />
@@ -218,6 +227,7 @@ export default function App() {
             samples={samples}
             uploads={uploads}
             onUploadFiles={handleUploadFiles}
+            preselectVideo={preselectVideo}
             onToast={pushToast}
           />
         </div>
@@ -262,7 +272,9 @@ export default function App() {
         onUnloadModel={handleUnloadModel}
       />
 
-      {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
+      {shortcutsOpen && (
+        <ShortcutsModal version={version} onClose={() => setShortcutsOpen(false)} />
+      )}
 
       <ToastStack
         items={toasts}
