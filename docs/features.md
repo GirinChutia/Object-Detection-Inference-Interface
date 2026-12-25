@@ -85,16 +85,11 @@ A detector can miss an object in a photo and find it in the mirrored or enlarged
 | `scales` | `(1.0,)` | Runs at other input sizes. Values above 1 can help with small objects |
 | `merge` | `"wbf"` | Averages overlapping boxes. `"nms"`, `"soft_nms"`, and `"diou_nms"` also work |
 
-ODII runs the original and each flip at every scale, so `flips=("h",)` with `scales=(1.0, 1.5)` makes four passes. The table shows median CPU times on an Apple silicon Mac, relative to one plain pass, for YOLOX-s and YOLOv7 on three test photos:
+ODII runs the original and each flip at every scale, so `flips=("h",)` with `scales=(1.0, 1.5)` makes four passes. Each pass is another run of the model, and passes at larger scales take longer.
 
-| Setting | Passes | Time |
-| :--- | ---: | ---: |
-| `odii.tta(det)` | 2 | about 2 times |
-| `odii.tta(det, scales=(1.0, 1.5))` | 4 | 6 to 8 times |
+With the default merge, a box that only some passes find gets a lower score, so TTA can remove doubtful boxes as well as add missed ones. Check that TTA helps on [your own labeled images](evaluation.md#check-tta-tiling-and-ensembles) before you pay for the extra time.
 
-With the default merge, a box that only some passes find gets a lower score, so TTA can remove doubtful boxes as well as add missed ones. On those photos, the number of objects changed by two at most. Try it on your own images before you pay for the extra time.
-
-`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. In [our tests on COCO](evaluation.md#results), a low score was a better sign of a wrong box than high disagreement, so compare the two on your own images. To pick out boxes for a person to check:
+`dets.disagreement` has one value per box, from 0 to 1. It rises when passes miss the box or place it differently. In [our tests on Pascal VOC](evaluation.md#results), a low score was a better sign of a wrong box than high disagreement, so compare the two on your own images. To pick out boxes for a person to check:
 
 ```python
 dets = tta(image, conf=0.25)

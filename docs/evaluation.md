@@ -189,31 +189,31 @@ An AUROC of 0.5 is a coin flip, and 1.0 is perfect. If disagreement doesn't beat
 
 ## Results
 
-We ran these tests on 500 random images from COCO val2017 with the default settings. Your images can behave differently.
+We ran these tests on all 4,952 images of the Pascal VOC 2007 test set with the default settings, in PyTorch on an Apple M5. The models guide has the [setup and the scores of every built-in model](models.md#accuracy). Your images can behave differently.
 
-| Detector | AP | Small objects | Large objects | AP change from YOLOX-s (95% interval) |
-| :--- | ---: | ---: | ---: | :--- |
-| YOLOX-s | 42.5 | 24.1 | 61.5 | |
-| YOLOX-s, 416-pixel tiles | 43.1 | 31.1 | 56.8 | +0.5 (-0.5 to +1.7), no clear difference |
-| YOLOX-s, 416-pixel tiles, `drop_cut_boxes=False` | 39.0 | 30.6 | 51.3 | |
-| YOLOX-s, TTA with a mirrored pass | 43.6 | 24.9 | 62.6 | +1.1 (+0.6 to +1.8) |
+| Detector | AP | Small objects | Medium objects | Large objects | AP change from YOLOX-s (95% interval) |
+| :--- | ---: | ---: | ---: | ---: | :--- |
+| YOLOX-s | 60.7 | 29.2 | 49.6 | 65.1 | |
+| YOLOX-s, 416-pixel tiles | 60.0 | 30.9 | 51.6 | 63.6 | -0.7 (-1.0 to -0.5) |
+| YOLOX-s, 416-pixel tiles, `drop_cut_boxes=False` | 55.7 | 29.3 | 47.3 | 59.0 | -5.1 (-5.4 to -4.7) |
+| YOLOX-s, TTA with a mirrored pass | 62.4 | 30.9 | 51.3 | 67.0 | +1.7 (+1.5 to +1.9) |
 
-Tiling YOLOX-s improved accuracy on small objects and lowered it on large ones. COCO images are about 640 pixels wide, so expect a different balance on large images. Dropping cut boxes, which is the default, added 4.1 AP to tiling (+3.3 to +4.6).
+Tiling found small and medium objects better and large ones worse. VOC images are at most 500 pixels wide or high and mostly show large objects, so overall AP fell. Tiling is meant for large images with small objects. Dropping cut boxes, which is the default, added 4.3 AP to tiling.
 
-RF-DETR and D-FINE gained from both wrappers, and all four intervals are above zero:
+A mirrored pass also helped RF-DETR and D-FINE, but by less. Tiling lowered AP for RF-DETR nano and raised it slightly for D-FINE nano:
 
-| Detector | AP | With tiles | With TTA |
-| :--- | ---: | ---: | ---: |
-| RF-DETR nano | 50.3 | 53.2 | 51.4 |
-| D-FINE nano | 45.1 | 47.0 | 46.0 |
+| Detector | AP | With tiles | Change (95% interval) | With TTA | Change (95% interval) |
+| :--- | ---: | ---: | :--- | ---: | :--- |
+| RF-DETR nano | 74.2 | 73.9 | -0.3 (-0.5 to -0.1) | 74.5 | +0.3 (+0.2 to +0.4) |
+| D-FINE nano | 66.7 | 67.0 | +0.3 (+0.2 to +0.5) | 67.3 | +0.6 (+0.5 to +0.8) |
 
-An ensemble doesn't always beat its best member. RF-DETR nano with D-FINE small scored 53.8, against 50.5 for D-FINE small alone. YOLOX-s with YOLOv9-s scored 48.4, the same as YOLOv9-s alone.
+An ensemble doesn't always beat its best member. RF-DETR nano with D-FINE small scored 74.4, which isn't clearly different from RF-DETR nano alone (74.2). YOLOX-s with YOLOv9-s scored 68.3, below YOLOv9-s alone (69.1).
 
 Disagreement was a weaker sign of a wrong box than the score:
 
 | Detector | AUROC, disagreement | AUROC, confidence |
 | :--- | ---: | ---: |
-| YOLOX-s, TTA with a mirrored pass | 0.60 | 0.81 |
-| YOLOX-s, 416-pixel tiles | 0.63 | 0.77 |
+| YOLOX-s, TTA with a mirrored pass | 0.66 | 0.89 |
+| YOLOX-s, 416-pixel tiles | 0.59 | 0.89 |
 
 When some TTA or ensemble passes miss a box, its merged score already drops, so disagreement repeats much of the same information.

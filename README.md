@@ -132,8 +132,10 @@ print(new.compare(old).to_markdown())
 ```
 
 <p align="center">
-  <img src="assets/compare.svg" alt="Change in AP for YOLOX-s. A mirrored pass gave +1.1, with an interval from +0.6 to +1.8, a clear gain. 416-pixel tiles gave +0.5, with an interval from -0.5 to +1.7, no clear difference." width="100%">
+  <img src="assets/compare.svg" alt="Change in AP for YOLOX-s on Pascal VOC. A mirrored pass changed AP by +1.7, with a 95% interval from +1.5 to +1.9: a clear gain. 416-pixel tiles changed AP by -0.7, with an interval from -1.0 to -0.5: a clear loss." width="100%">
 </p>
+
+VOC photos are small and mostly show large objects. Tiling is meant for large images with small objects, so test it on your own.
 
 To measure several models at once, with speed and your device details in one table, use the command line. `voc2007` downloads a public test set, or you can pass your own images:
 
