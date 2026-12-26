@@ -12,6 +12,8 @@ Load a built-in model with `odii.load(name, weights=...)`. ODII downloads weight
 | `yolov7` | `.pt` | 640 | float | per class | [v7.pt](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
 | `yolov9-t` `-s` `-m` `-c` | `.pt` | 640 | float | per class | [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
 
+Model weights keep their upstream licenses, separate from ODII's Apache-2.0 license. `v7.pt` and the YOLOv9 weights come from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO) and mostly correspond to WongKinYiu releases. ODII warns when an `.onnx` file declares GPL or AGPL, such as an export from Ultralytics. Some public training datasets restrict commercial use.
+
 ODII returns `float32` boxes. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work. YOLOv3 pads the image with gray and YOLOv4 stretches it, as Darknet does.
 
 We've tested all seven model families on the CPU and on Apple silicon (MPS). Results on the two can differ by about 1 pixel and 0.001 in score. We haven't tested CUDA.
@@ -19,6 +21,14 @@ We've tested all seven model families on the CPU and on Apple silicon (MPS). Res
 ## Accuracy
 
 We measured every built-in model on all 4,952 images of the Pascal VOC 2007 test set, with the default settings of `odii eval`:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/accuracy.svg">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/accuracy-light.svg">
+    <img src="../assets/accuracy-light.svg" alt="AP on Pascal VOC 2007 test for all 20 built-in models, from RF-DETR large at 76.8 to YOLOv3 at 53.1. The table lists each score." width="100%">
+  </picture>
+</p>
 
 | Model | AP | AP50 | Small objects | Medium objects | Large objects | AP after export |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |

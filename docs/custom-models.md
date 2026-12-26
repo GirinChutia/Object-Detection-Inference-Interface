@@ -6,6 +6,14 @@ see [Use your trained model](trained-models.md).
 Every detector in ODII is a `Pipeline` of three stages: preprocess, model, and postprocess. You
 can put your own PyTorch model in one and reuse the built-in stages around it.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/how-it-works.svg">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/how-it-works-light.svg">
+    <img src="../assets/how-it-works-light.svg" alt="A photo, video, or stream passes through preprocess, model, and postprocess stages and returns detections. Tiling, TTA, and ensembles are optional wrappers. One detector supports track, evaluate, diff, export, and shadow." width="100%">
+  </picture>
+</p>
+
 Run the Python blocks in order; each one builds on the last. They need PyTorch, so from a clone of
 the repository, run `pip install -e ".[torch]"`.
 

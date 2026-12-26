@@ -164,6 +164,16 @@ The bootstrap assumes that the images are independent, as in a folder of separat
 
 ## Check TTA, tiling, and ensembles
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/compare.svg">
+    <source media="(prefers-color-scheme: light)" srcset="../assets/compare-light.svg">
+    <img src="../assets/compare-light.svg" alt="Change in AP for YOLOX-s on Pascal VOC. A mirrored pass changed AP by +1.7, with a 95% interval from +1.5 to +1.9: a clear gain. 416-pixel tiles changed AP by -0.7, with an interval from -1.0 to -0.5: a clear loss." width="100%">
+  </picture>
+</p>
+
+VOC photos are small and their objects are large, so test tiling on your own high-resolution photos.
+
 To evaluate a wrapped detector, pass it to `odii.evaluate`. On the command line, use `--enhancer tta` or `--enhancer tiled`.
 
 ```python

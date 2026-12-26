@@ -61,6 +61,13 @@ To run a 16-bit image, such as an X-ray or a depth map, add `Windowing()` to `pr
 
 ## Tiling, test-time augmentation, and ensembles
 
+A detector resizes a large photo to its input size, which can lose small objects. Tiling runs the detector on overlapping crops closer to full resolution and merges the results.
+
+<p align="center">
+  <img src="../assets/small-objects.webp" alt="The same view of Shibuya Crossing twice. One pass gives 2 detections. Tiling gives 91, with boxes around people and vehicles." width="100%">
+  <br><sub>RF-DETR small, <code>conf=0.25</code>, <code>tile_size=416</code>. Yellow boxes mark people, blue mark vehicles, and white mark other classes. Photo: David Kernan, <a href="../examples/images/SOURCES.md">CC BY 4.0</a></sub>
+</p>
+
 Call a wrapped detector the same way as the original. You can nest wrappers.
 
 ```python
@@ -118,6 +125,11 @@ To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from
 Tracking gives each object an ID and keeps it from frame to frame. For a step-by-step introduction with pictures, see [notebook 08](../examples/08_object_tracking.ipynb).
 
 Tracking works on any class the detector finds, such as vehicles, animals, or the classes of [your own model](custom-models.md).
+
+<p align="center">
+  <img src="../assets/sleigh-tracking.webp" alt="Clip of a horse-drawn sleigh passing a herd of elk in the snow. The horses keep the number 8 as they cross the picture, and the driver, passengers, and elk have their own boxes." width="100%">
+  <br><sub>The horses keep ID 8 as they pass behind the elk. Video: <a href="https://commons.wikimedia.org/wiki/File:Sleigh_Rides_on_the_National_Elk_Refuge.webm">USFWS Mountain-Prairie</a> (public domain)</sub>
+</p>
 
 ```python
 for frame in odii.track(det, "clip.mp4"):

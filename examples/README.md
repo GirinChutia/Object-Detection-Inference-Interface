@@ -22,7 +22,7 @@ jupyter lab examples/
 ```
 
 The repository doesn't include model weights. Each notebook lists the files it needs, and the
-[main README](../README.md#built-in-models) links to them. Put the files in `./weights`, or set
+[models guide](../docs/models.md) links to them. Put the files in `./weights`, or set
 `ODII_WEIGHTS_DIR` to the folder that holds them.
 
 Three notebooks download files themselves:

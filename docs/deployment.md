@@ -14,11 +14,11 @@ curl --data-binary @tests/images/test_image.jpg "http://127.0.0.1:8080/predict?c
 
 The bundle contains `model.onnx` and `odii.json`. Load it with `odii.load("bundle/")`, which needs only the `onnx` extra.
 
-`odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass a photo that contains objects to `--verify-image`, so there are detections to compare.
+`odii export` compares the ONNX model with the original and doesn't write the bundle if they disagree. Pass real photos that contain objects with `--verify-image`, and repeat the option for more than one. Without it, ODII checks with random noise. If the model detects nothing, ODII writes the bundle without having compared any results, and warns you.
 
 ONNX is the only export format. Export works for all the built-in models, and for your own PyTorch model if it uses ODII's pre- and postprocessors, such as `Letterbox` and `YoloNMS`. You can't export a model that you loaded from an `.onnx` file.
 
-`--half` writes FP16 weights. ODII refuses it for D-FINE, and RF-DETR large fails the accuracy check.
+`--half` writes FP16 weights, which halves the file size. Skip it unless you need the smaller file. ODII refuses it for D-FINE, and RF-DETR large fails the accuracy check. For RF-DETR nano, small, and medium, the check can pass or fail depending on the verification photo, because half precision shifts low-scoring detections.
 
 ### CoreML on macOS
 
