@@ -14,8 +14,52 @@ import numpy as np
 
 from odii import registry
 from odii.io.stream import FrameResult, stream
-from odii.pipeline import _display_image
+from odii.pipeline import _display_image as _pipeline_display_image
+from odii.pre.hooks import Windowing
 from odii.tracking.tracker import Tracker
+
+
+def _find_windowing(detector: Any, _seen: set[int] | None = None) -> Windowing | None:
+    """Locate the first ``Windowing`` pre-hook inside ``detector`` or nested wrappers."""
+    if detector is None:
+        return None
+    if _seen is None:
+        _seen = set()
+    obj_id = id(detector)
+    if obj_id in _seen:
+        return None
+    _seen.add(obj_id)
+    pre_hooks = getattr(detector, "pre_hooks", None)
+    if isinstance(pre_hooks, Windowing):
+        return pre_hooks
+    hooks = getattr(pre_hooks, "hooks", None)
+    if isinstance(hooks, (list, tuple)):
+        found = next((h for h in hooks if isinstance(h, Windowing)), None)
+        if found is not None:
+            return found
+    for attr in ("detector", "primary"):
+        inner = getattr(detector, attr, None)
+        if inner is not None:
+            found = _find_windowing(inner, _seen)
+            if found is not None:
+                return found
+    inners = getattr(detector, "detectors", None)
+    if isinstance(inners, (list, tuple)):
+        for inner in inners:
+            found = _find_windowing(inner, _seen)
+            if found is not None:
+                return found
+    return None
+
+
+def _display_image(detector: Any, image: np.ndarray) -> np.ndarray:
+    """8-bit BGR version of a loaded image, unwrapping enhancer wrappers for ``Windowing``."""
+    if image.dtype == np.uint8 and image.ndim == 3 and image.shape[2] == 3:
+        return image
+    window = _find_windowing(detector)
+    if window is not None:
+        return window(image)
+    return _pipeline_display_image(detector, image)
 
 
 def _is_dfine(detector: Any) -> bool:

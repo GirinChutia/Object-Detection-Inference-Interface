@@ -109,6 +109,7 @@ export function CompareWorkspace({
 
   const leftCanvasRef = useRef<OpticalCanvasHandle | null>(null);
   const rightCanvasRef = useRef<OpticalCanvasHandle | null>(null);
+  const diffAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const hasA = loadedModels.some((m) => m.id === modelAId);
@@ -122,6 +123,32 @@ export function CompareWorkspace({
       );
     }
   }, [loadedModels, activeModel, modelAId, modelBId]);
+
+  useEffect(() => {
+    diffAbortRef.current?.abort();
+    diffAbortRef.current = null;
+    setDiffResult(null);
+    setRunning(false);
+  }, [
+    activeMedia?.source_kind,
+    activeMedia?.id,
+    modelAId,
+    modelBId,
+    confA,
+    confB,
+    iouA,
+    iouB,
+    presetA,
+    presetB,
+    iouMatch,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      diffAbortRef.current?.abort();
+      diffAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeMedia) {
@@ -156,6 +183,9 @@ export function CompareWorkspace({
       onToast('error', 'Load at least one model and select an image first.');
       return;
     }
+    diffAbortRef.current?.abort();
+    const controller = new AbortController();
+    diffAbortRef.current = controller;
     setRunning(true);
     try {
       const res = await runDiff({
@@ -175,11 +205,16 @@ export function CompareWorkspace({
         },
         iou_match: iouMatch,
       });
+      if (controller.signal.aborted) return;
       setDiffResult(res);
     } catch (err) {
+      if (controller.signal.aborted) return;
       onToast('error', err instanceof Error ? err.message : 'Diff failed');
     } finally {
-      setRunning(false);
+      if (diffAbortRef.current === controller) {
+        diffAbortRef.current = null;
+        setRunning(false);
+      }
     }
   }
 

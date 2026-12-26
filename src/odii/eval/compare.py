@@ -54,17 +54,20 @@ def _split_options(text: str) -> tuple[str, tuple[tuple[str, Any], ...]]:
     model, *parts = _OPTION.split(text)
     options: dict[str, Any] = {}
     for key, value in zip(parts[::2], parts[1::2]):
-        if not value or key in options:
+        opt_key = "class_names" if key == "names" else key
+        if not value or opt_key in options:
             raise ValueError(f"{text!r}: {key}= is {'repeated' if value else 'empty'}")
         if key == "names":
             names = parse_names(value)
-            options["class_names"] = tuple(names) if isinstance(names, list) else names
+            options[opt_key] = tuple(names) if isinstance(names, list) else names
         elif key == "size":
-            if not value.isdigit():
-                raise ValueError(f"{text!r}: size= must be a whole number, got {value!r}")
-            options["size"] = int(value)
+            if not (value.isascii() and value.isdigit()) or int(value) <= 0:
+                raise ValueError(
+                    f"{text!r}: size= must be a positive whole number, got {value!r}"
+                )
+            options[opt_key] = int(value)
         else:
-            options[key] = value
+            options[opt_key] = value
     return model, tuple(options.items())
 
 
@@ -256,11 +259,13 @@ def _export(detector: Any, bundle: Path, dataset: EvalDataset) -> None:
 
     # photos with objects in them, so the check has detections to compare
     images = [str(im.path) for im in dataset.images if len(im.boxes)][:3]
+    if not images:
+        images = [str(im.path) for im in dataset.images][:3]
     with warnings.catch_warnings():
         torch = sys.modules.get("torch")
         if torch is not None:  # tracing notes; the check against PyTorch covers what they warn of
             warnings.simplefilter("ignore", torch.jit.TracerWarning)
-        export(detector, bundle, verify_images=images)
+        export(detector, bundle, verify_images=images or None)
 
 
 def _measure(detector, dataset, conf, iou, batch_size, runs, progress) -> dict[str, Any]:
@@ -301,8 +306,9 @@ def to_markdown(doc: dict[str, Any]) -> str:
     ]
     for r in doc["results"]:
         scores = " | ".join(_points(r["metrics"].get(k)) for k in _COLUMNS)
+        label = str(r["model"]).replace("|", r"\|")
         lines.append(
-            f"| {r['model']} | {r['version']} | {r['runs_on']} | {scores} | {r['ms']:.1f} |"
+            f"| {label} | {r['version']} | {r['runs_on']} | {scores} | {r['ms']:.1f} |"
         )
     s = doc["settings"]
     lines += [

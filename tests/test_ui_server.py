@@ -855,3 +855,258 @@ def test_cli_ui_starts_with_a_trained_file(monkeypatch):
         assert cli.main(["ui", "best.pt", "--names", "a,b", "--size", "512"]) == 0
     assert seen["initial_target"] == "best.pt"
     assert {k: v for k, v in seen["initial_options"].items() if v} == {"names": ["a", "b"], "size": 512}
+
+
+def test_own_origin_vite_ports_and_sec_fetch_site(studio):
+    server, _ = studio
+    with _client(server.url) as client:
+        for origin in (
+            server.url,
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+        ):
+            res = client.get("/api/health", headers={"Origin": origin})
+            assert res.status_code == 200, origin
+            assert res.headers["access-control-allow-origin"] == origin
+
+        for bad_origin in (
+            "http://127.0.0.1:9999",
+            "http://localhost:3000",
+            "http://evil.example:5173",
+            "ftp://localhost:5173",
+            "http://localhost:notaport",
+        ):
+            res = client.get("/api/health", headers={"Origin": bad_origin})
+            assert res.status_code == 403, bad_origin
+            assert res.json()["code"] == "FORBIDDEN"
+
+        cross = client.get("/api/health", headers={"Sec-Fetch-Site": "cross-site"})
+        assert cross.status_code == 403
+        assert cross.json()["code"] == "FORBIDDEN"
+
+        same = client.get("/api/health", headers={"Sec-Fetch-Site": "same-origin"})
+        assert same.status_code == 200
+
+
+def test_static_null_byte_and_track_job_id_guards(tmp_path: Path):
+    static_dir = tmp_path / "static"
+    static_dir.mkdir(parents=True)
+    (static_dir / "index.html").write_text("<html><body>OK</body></html>", encoding="utf-8")
+
+    with (
+        UIServer(host="127.0.0.1", port=0, static_dir=static_dir, root_dir=tmp_path) as server,
+        _client(server.url, timeout=5.0) as client,
+    ):
+        r = client.get("/assets/app.js%00.png")
+        assert r.status_code == 400
+        assert r.json()["code"] == "BAD_REQUEST"
+
+        assert client.get("/api/track/..%2Fsecret/download").status_code == 404
+        assert client.get("/api/track//download").status_code == 404
+        assert client.post("/api/track/..%2Fsecret/cancel").status_code == 404
+        assert client.post("/api/track//cancel").status_code == 404
+
+
+def test_export_annotations_class_ids_oom_cap(studio):
+    server, _ = studio
+    with _client(server.url) as client:
+        sample = next(
+            s for s in client.get("/api/samples").json()["samples"] if s["kind"] == "image"
+        )
+        for bad_cids in ([100_000_000], [-1], [10_001]):
+            res = client.post(
+                "/api/export-annotations",
+                json={
+                    "source_kind": "sample",
+                    "source_id": sample["id"],
+                    "format": "json",
+                    "boxes": [[10, 20, 30, 40]],
+                    "scores": [0.9],
+                    "class_ids": bad_cids,
+                    "class_names": ["x"],
+                },
+            )
+            assert res.status_code == 400, bad_cids
+            assert res.json()["code"] == "BAD_REQUEST"
+
+
+def test_export_model_rejects_sensitive_dirs_and_allows_temp(studio):
+    server, tmp_path = studio
+    entry = server.state.register_model(_make_fake_pipeline(), target="yolov7")
+
+    with _client(server.url) as client:
+        for bad_dir in (
+            "/",
+            "~",
+            "~/.ssh",
+            "~/.ssh/sub",
+            "~/.gnupg/sub",
+            "~/.aws/sub",
+            str(tmp_path / ".git" / "hooks"),
+            "/etc/odii_test",
+            "/usr/odii_test",
+            "/System/odii_test",
+            "/bin/odii_test",
+            "/sbin/odii_test",
+            "/var/log/odii_test",
+        ):
+            r = client.post("/api/export-model", json={"model_id": entry.id, "out_dir": bad_dir})
+            assert r.status_code == 400, bad_dir
+            assert r.json()["code"] == "BAD_REQUEST"
+
+        out_dir = tmp_path / "temp_ok_bundle"
+
+        def _fake_export(det, target_dir, **kwargs):
+            p = Path(target_dir)
+            p.mkdir(parents=True, exist_ok=True)
+            (p / "odii.json").write_text('{"schema_version": 1}')
+            (p / "model.onnx").write_bytes(b"ok")
+            return p
+
+        with patch("odii.export", side_effect=_fake_export):
+            ok_r = client.post(
+                "/api/export-model",
+                json={"model_id": entry.id, "out_dir": str(out_dir), "verify": False},
+            )
+        assert ok_r.status_code == 200
+
+
+def test_input_validation_returns_400(studio):
+    server, _ = studio
+    pipe = _make_fake_pipeline()
+    entry = server.state.register_model(pipe, target="fake-det")
+
+    with _client(server.url) as client:
+        sample = next(
+            s for s in client.get("/api/samples").json()["samples"] if s["kind"] == "image"
+        )
+
+        # predict: non-finite / bool / out-of-range + bad pre.roi / tta.scales
+        for bad_predict in (
+            {"conf_floor": True},
+            {"conf_floor": "nan"},
+            {"conf_floor": "inf"},
+            {"conf_floor": 1.5},
+            {"iou": -0.1},
+            {"pre": {"roi": [0, 0, "nan", 10]}},
+            {"enhancers": {"tta": {"enabled": True, "scales": [float("inf") if False else "inf"]}}},
+            {"enhancers": {"tta": {"enabled": True, "scales": [True]}}},
+        ):
+            r = client.post(
+                "/api/predict",
+                json={
+                    "model_id": entry.id,
+                    "source_kind": "sample",
+                    "source_id": sample["id"],
+                    **bad_predict,
+                },
+            )
+            assert r.status_code == 400, bad_predict
+            assert r.json()["code"] == "BAD_REQUEST"
+
+        # diff: out-of-range conf / iou / iou_match + NaN
+        for bad_diff in (
+            {"iou_match": 1.2},
+            {"iou_match": "nan"},
+            {"baseline": {"model_id": entry.id, "conf": -0.5}},
+            {"candidate": {"model_id": entry.id, "iou": "inf"}},
+        ):
+            payload = {
+                "source_kind": "sample",
+                "source_id": sample["id"],
+                "baseline": {"model_id": entry.id},
+                "candidate": {"model_id": entry.id},
+                **bad_diff,
+            }
+            r = client.post("/api/diff", json=payload)
+            assert r.status_code == 400, bad_diff
+            assert r.json()["code"] == "BAD_REQUEST"
+
+        # bench: bad batch_sizes / bool / zero / runs
+        for bad_bench in (
+            {"batch_sizes": ["abc"]},
+            {"batch_sizes": [True]},
+            {"batch_sizes": [0]},
+            {"batch_sizes": [1], "runs": 0},
+            {"batch_sizes": [1], "warmup": -1},
+        ):
+            r = client.post("/api/bench", json={"model_id": entry.id, **bad_bench})
+            assert r.status_code == 400, bad_bench
+            assert r.json()["code"] == "BAD_REQUEST"
+
+        # track/frame: conf / iou out of range / nan / bool
+        jpeg = _encode_jpeg(64, 64)
+        for bad_q in ("conf=1.5", "conf=nan", "iou=-0.2", "lost_seconds=-1"):
+            r = client.post(
+                f"/api/track/frame?model_id={entry.id}&{bad_q}",
+                content=jpeg,
+                headers={"Content-Type": "image/jpeg"},
+            )
+            assert r.status_code == 400, bad_q
+            assert r.json()["code"] == "BAD_REQUEST"
+
+        # export-model: invalid opset
+        r_exp = client.post(
+            "/api/export-model",
+            json={"model_id": entry.id, "out_dir": str(server.state.temp_path / "x"), "opset": 0},
+        )
+        assert r_exp.status_code == 400
+        assert r_exp.json()["code"] == "BAD_REQUEST"
+
+        # unreadable video upload rejected
+        bad_vid = client.post(
+            "/api/media/upload",
+            files={"file": ("corrupt.mp4", io.BytesIO(b"not a real video"), "video/mp4")},
+        )
+        assert bad_vid.status_code == 400
+        assert bad_vid.json()["code"] == "BAD_REQUEST"
+
+
+def test_sse_terminates_when_done_without_sentinel(studio):
+    import queue
+
+    from odii.ui.state import TrackJob
+
+    server, _ = studio
+    job = TrackJob(
+        id="done-no-sentinel",
+        model_id="m1",
+        source_name="clip.mp4",
+        events=queue.Queue(maxsize=4),
+        done=True,
+    )
+    server.state.register_track_job(job)
+
+    with (
+        _client(server.url, timeout=5.0) as client,
+        client.stream("GET", "/api/track/done-no-sentinel/stream") as stream,
+    ):
+        assert stream.status_code == 200
+        body = "".join(stream.iter_text())
+        assert body == ""
+
+
+def test_register_model_skips_double_identify_for_onnx(studio, tmp_path: Path):
+    server, _ = studio
+    onnx_path = tmp_path / "weights" / "dental.onnx"
+    with patch("odii.ui.state.identify") as mock_identify:
+        entry = server.state.register_model(_make_fake_pipeline(), target=str(onnx_path))
+    mock_identify.assert_not_called()
+    assert entry.label == "dental.onnx"
+    assert entry.target == str(onnx_path)
+    assert entry.weights is None
+
+
+def test_non_loopback_serve_forever_warns_stderr(tmp_path: Path, capsys):
+    server = UIServer(host="0.0.0.0", port=0, root_dir=tmp_path)
+    timer = threading.Timer(0.1, server.shutdown)
+    timer.start()
+    try:
+        server.serve_forever(open_browser=False)
+    finally:
+        timer.cancel()
+    err = capsys.readouterr().err
+    assert "WARNING" in err
+    assert "non-loopback" in err

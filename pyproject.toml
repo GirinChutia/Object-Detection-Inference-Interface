@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "odii"
 version = "0.2.0.dev0"
 description = "Object Detection Inference Interface"
 readme = "README.md"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.23",
@@ -21,14 +22,13 @@ dependencies = [
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
 
 [project.optional-dependencies]
 torch = ["torch>=2.1", "torchvision>=0.16"]  # needed for .pt/.pth/.weights models
 dev = [
-    "odii[torch]", "odii[detr]", "odii[eval]", "pytest>=8", "ruff>=0.5", "jupyter", "pycocotools",
+    "odii[torch]", "odii[detr]", "odii[eval]", "odii[export]", "pytest>=8", "ruff>=0.5", "jupyter", "pycocotools",
 ]
 eval = ["hotcoco>=1.7,<2"]  # odii.evaluate and `odii eval`; metrics are computed by hotcoco
 supervision = ["supervision>=0.20"]

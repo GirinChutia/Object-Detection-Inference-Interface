@@ -6,3 +6,7 @@ Includes code from:
   in src/odii/_vendor/yolox and src/odii/data/yolox_exps
 - LibreYOLO (https://github.com/LibreYOLO/libreyolo), MIT License,
   in src/odii/_vendor/darknet
+- IBM Plex Sans (`@fontsource/ibm-plex-sans`), Copyright 2019 IBM Corp.
+  All rights reserved., and IBM Plex Mono (`@fontsource/ibm-plex-mono`),
+  Copyright 2017 IBM Corp. All rights reserved., SIL Open Font License 1.1,
+  bundled in src/odii/ui/static/assets/ (see src/odii/ui/static/FONTS-LICENSE.txt)

@@ -78,7 +78,13 @@ def _metadata_names(text: str | None) -> list[str] | None:
     try:
         value = ast.literal_eval(text)
         if isinstance(value, dict):
-            value = [value[k] for k in sorted(value)]
+            try:
+                keys = sorted(value, key=int)
+            except (ValueError, TypeError):
+                keys = sorted(value)
+            value = [value[k] for k in keys]
+        elif isinstance(value, str):
+            return [value] if value else None
         return [str(v) for v in value] or None
     except (ValueError, SyntaxError, TypeError):
         return None

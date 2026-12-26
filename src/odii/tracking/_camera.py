@@ -8,6 +8,8 @@ _WIDTH = 320
 _MAX_CORNERS = 200
 _MIN_POINTS = 8
 _MIN_INLIERS = 0.3
+_MIN_SCALE = 0.5
+_MAX_SCALE = 2.0
 
 
 def check_image(image: np.ndarray) -> np.ndarray:
@@ -85,6 +87,10 @@ class CameraMotion:
         except cv2.error:
             return None
         if warp is None or inliers.mean() < _MIN_INLIERS or not np.isfinite(warp).all():
+            return None
+        det = float(np.linalg.det(warp[:, :2]))
+        warp_scale = float(np.sqrt(abs(det))) if np.isfinite(det) else 0.0
+        if not (_MIN_SCALE <= warp_scale <= _MAX_SCALE):
             return None
         warp[:, 2] /= scale
         return warp

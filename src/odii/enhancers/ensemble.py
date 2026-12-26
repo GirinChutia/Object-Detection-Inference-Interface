@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import math
+import threading
 from collections.abc import Sequence
 
 import numpy as np
@@ -66,6 +67,16 @@ def _supports_inner_conf(detector) -> bool:
     return "_inner_conf" in sig.parameters
 
 
+def _supports_batch_size(detector) -> bool:
+    try:
+        sig = inspect.signature(detector.__call__)
+    except (TypeError, ValueError):
+        return False
+    return "batch_size" in sig.parameters or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+    )
+
+
 def _merge_quality_meta(passes: list[Detections]):
     first = None
     for d in passes:
@@ -97,13 +108,15 @@ def _remap_detections(
     name_to_id: dict[str, int],
 ) -> Detections:
     if len(det) == 0:
-        empty = Detections.empty(unified_names)
+        empty = Detections.empty(list(unified_names))
         if det.meta:
             empty.meta = dict(det.meta)
         return empty
     src = list(det.class_names) if det.class_names else list(source_names)
     if not src:
-        return Detections(det.xyxy, det.scores, det.class_ids, unified_names, meta=dict(det.meta))
+        return Detections(
+            det.xyxy, det.scores, det.class_ids, list(unified_names), meta=dict(det.meta)
+        )
     remapped = np.empty(len(det.class_ids), dtype=np.int64)
     for i, cid in enumerate(det.class_ids):
         cid_i = int(cid)
@@ -115,7 +128,7 @@ def _remap_detections(
             remapped[i] = name_to_id[name]
         else:
             remapped[i] = cid_i
-    return Detections(det.xyxy, det.scores, remapped, unified_names, meta=dict(det.meta))
+    return Detections(det.xyxy, det.scores, remapped, list(unified_names), meta=dict(det.meta))
 
 
 class EnsemblePipeline:
@@ -139,12 +152,15 @@ class EnsemblePipeline:
         self.weights = _validate_weights(weights, len(dets))
         self.merge = merge
         self.inner_conf = _validate_inner_conf(inner_conf)
+        self._class_lock = threading.Lock()
         self._class_names, self._name_to_id = _align_class_names(dets)
         self._supports_inner = [_supports_inner_conf(d) for d in dets]
+        self._supports_batch = [_supports_batch_size(d) for d in dets]
 
     @property
     def class_names(self) -> list[str]:
-        return list(self._class_names)
+        with self._class_lock:
+            return list(self._class_names)
 
     def warmup(self, n: int = 2, shape: tuple[int, int] | None = None) -> EnsemblePipeline:
         for det in self.detectors:
@@ -187,8 +203,10 @@ class EnsemblePipeline:
             eff_inner_conf = self.inner_conf
         else:
             if isinstance(eff_conf, dict):
+                with self._class_lock:
+                    names = list(self._class_names)
                 conf_min, _, _ = resolve_per_class_conf(
-                    eff_conf, self._class_names, default=default_scalar_conf
+                    eff_conf, names, default=default_scalar_conf
                 )
             else:
                 conf_min = float(eff_conf)
@@ -200,10 +218,16 @@ class EnsemblePipeline:
         self,
         passes: list[Detections],
         iou_threshold: float,
+        *,
+        names: list[str] | None = None,
+        name_to_id: dict[str, int] | None = None,
     ) -> Detections:
-        names = list(self._class_names)
+        if names is None or name_to_id is None:
+            with self._class_lock:
+                names = list(self._class_names)
+                name_to_id = dict(self._name_to_id)
         if self.merge == "wbf":
-            return self._fuse_wbf(passes, names, iou_threshold)
+            return self._fuse_wbf(passes, names, iou_threshold, name_to_id=name_to_id)
 
         non_empty = [d for d in passes if len(d) > 0]
         if not non_empty:
@@ -217,14 +241,22 @@ class EnsemblePipeline:
         return Detections(boxes[idx], final_scores, class_ids[idx], names)
 
     def _fuse_wbf(
-        self, passes: list[Detections], names: list[str], iou_threshold: float
+        self,
+        passes: list[Detections],
+        names: list[str],
+        iou_threshold: float,
+        *,
+        name_to_id: dict[str, int] | None = None,
     ) -> Detections:
         """WBF one class at a time, over only the members whose vocabulary has that class."""
+        if name_to_id is None:
+            with self._class_lock:
+                name_to_id = dict(self._name_to_id)
         vocabs = []
         for det, result in zip(self.detectors, passes):
             own = [*getattr(det, "class_names", ())]
             # a member without names can't be ruled out for any class
-            vocab = {self._name_to_id[n] for n in own if n in self._name_to_id}
+            vocab = {name_to_id[n] for n in own if n in name_to_id}
             vocabs.append(vocab | set(result.class_ids.tolist()) if own else None)
 
         parts = []
@@ -261,7 +293,7 @@ class EnsemblePipeline:
     ):
         det = self.detectors[idx]
         kwargs: dict = {"conf": eff_inner_conf, "iou": eff_iou}
-        if batch_size is not None:
+        if batch_size is not None and self._supports_batch[idx]:
             kwargs["batch_size"] = batch_size
         if self._supports_inner[idx]:
             kwargs["_inner_conf"] = eff_inner_conf
@@ -274,16 +306,19 @@ class EnsemblePipeline:
         default_scalar_conf: float,
         eff_iou: float,
     ) -> Detections:
-        aligned = [
-            _remap_detections(
-                d,
-                getattr(self.detectors[i], "class_names", ()),
-                self._class_names,
-                self._name_to_id,
-            )
-            for i, d in enumerate(member_dets)
-        ]
-        fused = self._fuse(aligned, iou_threshold=eff_iou)
+        with self._class_lock:
+            aligned = [
+                _remap_detections(
+                    d,
+                    getattr(self.detectors[i], "class_names", ()),
+                    self._class_names,
+                    self._name_to_id,
+                )
+                for i, d in enumerate(member_dets)
+            ]
+            names = list(self._class_names)
+            name_to_id = dict(self._name_to_id)
+        fused = self._fuse(aligned, iou_threshold=eff_iou, names=names, name_to_id=name_to_id)
         quality = _merge_quality_meta(aligned)
         if quality is not None:
             fused.meta["quality"] = quality

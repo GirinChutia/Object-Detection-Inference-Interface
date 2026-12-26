@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import queue
+import shutil
 import tempfile
 import threading
 import time
@@ -23,6 +24,11 @@ from .catalog_data import model_nms_mode, model_supports_half, sample_hint
 
 # model files, and the files that can go with them
 MODEL_UPLOAD_EXTS = (".onnx", *WEIGHT_EXTS, ".cfg", ".py", ".txt", ".names", ".yaml", ".yml")
+
+_MAX_UPLOADS = 64
+_MAX_MODEL_UPLOADS = 16
+_MAX_TRACK_JOBS = 32
+_MAX_TRACKER_SESSIONS = 32
 
 
 class APIError(Exception):
@@ -286,15 +292,17 @@ class StudioState:
         self._models: dict[str, LoadedModelEntry] = {}
         self._samples: dict[str, MediaRecord] = {}
         self._uploads: dict[str, MediaRecord] = {}
+        self._model_uploads: list[Path] = []
         self._track_jobs: dict[str, TrackJob] = {}
         self._tracker_sessions: dict[str, TrackerSession] = {}
         self._capabilities: dict[str, Any] | None = None
         self._samples_scanned = False
 
     def capabilities(self) -> dict[str, Any]:
-        if self._capabilities is None:
-            self._capabilities = probe_capabilities()
-        return dict(self._capabilities)
+        with self._lock:
+            if self._capabilities is None:
+                self._capabilities = probe_capabilities()
+            return dict(self._capabilities)
 
     def weight_dirs(self) -> list[Path]:
         dirs: list[Path] = []
@@ -322,7 +330,16 @@ class StudioState:
                                 f"{', '.join(MODEL_UPLOAD_EXTS)} file.", code="BAD_REQUEST")
         folder = self.temp_path / "models" / uuid.uuid4().hex[:12]
         folder.mkdir(parents=True)
-        return folder / name
+        path = folder / name
+        evicted_dirs: list[Path] = []
+        with self._lock:
+            self._model_uploads.append(path)
+            while len(self._model_uploads) > _MAX_MODEL_UPLOADS:
+                old = self._model_uploads.pop(0)
+                evicted_dirs.append(old.parent)
+        for evicted_dir in evicted_dirs:
+            shutil.rmtree(evicted_dir, ignore_errors=True)
+        return path
 
     def register_model(
         self,
@@ -337,9 +354,13 @@ class StudioState:
         options = {k: v for k, v in (options or {}).items() if v}
         if weights is None and not has_model(str(target)) and is_model_path(target):
             # a trained file: keep the model it holds as the target and show the file's name
-            info = identify(target, config=options.get("config"), exp=options.get("exp"))
             label = label or Path(target).name
-            target, weights = info.model or target, target
+            if Path(target).suffix.lower() == ".onnx":
+                model_name = getattr(detector, "model_name", None)
+                target, weights = (str(model_name) if model_name else target), target
+            else:
+                info = identify(target, config=options.get("config"), exp=options.get("exp"))
+                target, weights = info.model or target, target
         runtime, is_torch = _infer_runtime(detector)
         raw_conf = getattr(detector, "conf", 0.5)
         default_conf = (
@@ -508,6 +529,18 @@ class StudioState:
         if kind == "image" and (w <= 0 or h <= 0):
             dest.unlink(missing_ok=True)
             raise APIError(400, "Could not decode uploaded image", code="BAD_REQUEST")
+        if kind == "video":
+            readable = w > 0 and h > 0
+            if readable:
+                cap = cv2.VideoCapture(str(dest))
+                try:
+                    ok, _ = cap.read() if cap.isOpened() else (False, None)
+                    readable = bool(ok)
+                finally:
+                    cap.release()
+            if not readable:
+                dest.unlink(missing_ok=True)
+                raise APIError(400, "Could not decode uploaded video", code="BAD_REQUEST")
 
         rec = MediaRecord(
             id=media_id,
@@ -523,8 +556,14 @@ class StudioState:
             duration_s=duration_s,
             url_prefix="/api/media",
         )
+        evicted_paths: list[Path] = []
         with self._lock:
             self._uploads[media_id] = rec
+            while len(self._uploads) > _MAX_UPLOADS:
+                oldest_id = next(iter(self._uploads))
+                evicted_paths.append(self._uploads.pop(oldest_id).path)
+        for evicted_path in evicted_paths:
+            evicted_path.unlink(missing_ok=True)
         return rec
 
     def get_upload(self, media_id: str) -> MediaRecord:
@@ -548,8 +587,21 @@ class StudioState:
     # -- tracking jobs --------------------------------------------------------
 
     def register_track_job(self, job: TrackJob) -> None:
+        evicted_jobs: list[TrackJob] = []
         with self._lock:
             self._track_jobs[job.id] = job
+            while len(self._track_jobs) > _MAX_TRACK_JOBS:
+                victim_id = next(
+                    (jid for jid, j in self._track_jobs.items() if j.done),
+                    next(iter(self._track_jobs)),
+                )
+                evicted_jobs.append(self._track_jobs.pop(victim_id))
+        for evicted in evicted_jobs:
+            evicted.cancel_event.set()
+            if evicted.mp4_path is not None:
+                evicted.mp4_path.unlink(missing_ok=True)
+            if evicted.jsonl_path is not None:
+                evicted.jsonl_path.unlink(missing_ok=True)
 
     def get_track_job(self, job_id: str) -> TrackJob:
         with self._lock:
@@ -585,6 +637,8 @@ class StudioState:
                 and existing.conf == conf
                 and existing.lost_seconds == lost_seconds
             ):
+                self._tracker_sessions.pop(sid)
+                self._tracker_sessions[sid] = existing
                 return existing
             low_conf = min(0.1, conf)
             tracker = Tracker(
@@ -600,7 +654,10 @@ class StudioState:
                 conf=conf,
                 lost_seconds=lost_seconds,
             )
+            self._tracker_sessions.pop(sid, None)
             self._tracker_sessions[sid] = session
+            while len(self._tracker_sessions) > _MAX_TRACKER_SESSIONS:
+                self._tracker_sessions.pop(next(iter(self._tracker_sessions)))
             return session
 
     # -- lifecycle ------------------------------------------------------------

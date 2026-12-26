@@ -8,6 +8,7 @@ import logging
 import mimetypes
 import queue
 import re
+import sys
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +26,10 @@ MAX_MODEL_BYTES = 4 * 1024**3
 MAX_BODY_BYTES = 200 * 1024 * 1024  # 200 MB (allows video uploads)
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)$")
 _CHUNK_SIZE = 64 * 1024
+_SOCKET_TIMEOUT = 30.0
+_UPLOAD_SOCKET_TIMEOUT = 120.0
+_SSE_SOCKET_TIMEOUT = 60.0
+_DEV_ORIGINS_PORTS = frozenset({5173, 4173})
 
 _MIME_OVERRIDES = {
     ".js": "application/javascript; charset=utf-8",
@@ -141,6 +146,8 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
     local_only = _is_loopback(server_wrapper.host)
 
     class _Handler(BaseHTTPRequestHandler):
+        timeout = _SOCKET_TIMEOUT
+
         def log_message(self, format: str, *args: Any) -> None:
             return
 
@@ -151,6 +158,9 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
             Studio can read local files and load models, and a model may run code, so a page
             the user happens to visit must not reach it.
             """
+            sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_fetch_site == "cross-site":
+                return "ODII Studio doesn't answer cross-site requests."
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
             if local_only and host and not _is_loopback(_hostname(host)):
@@ -169,10 +179,20 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
 
         @staticmethod
         def _own_origin(origin: str, host: str) -> bool:
-            netloc = origin.partition("://")[2]
-            # the Vite development server runs on another local port
-            return bool(netloc) and (
-                netloc == host or (_is_loopback(_hostname(netloc)) and _is_loopback(_hostname(host)))
+            try:
+                parsed = urlsplit(origin)
+                port = parsed.port
+            except ValueError:
+                return False
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return False
+            if parsed.netloc == host:
+                return True
+            # the Vite dev/preview server runs on explicit loopback ports
+            return (
+                port in _DEV_ORIGINS_PORTS
+                and _is_loopback(parsed.hostname)
+                and _is_loopback(_hostname(host))
             )
 
         def _add_cors(self) -> None:
@@ -292,7 +312,11 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 raise APIError(413, "Request body too large", code="BAD_REQUEST")
             if length == 0:
                 return b""
-            return self.rfile.read(length)
+            try:
+                return self.rfile.read(length)
+            except TimeoutError as exc:
+                self.close_connection = True
+                raise APIError(408, "Request body read timed out", code="TIMEOUT") from exc
 
         def _read_json(self) -> dict[str, Any]:
             body = self._read_body()
@@ -308,6 +332,10 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
 
         def _stream_track_sse(self, job_id: str) -> None:
             job = state.get_track_job(job_id)
+            try:
+                self.connection.settimeout(_SSE_SOCKET_TIMEOUT)
+            except OSError:
+                pass
             self.send_response(200)
             self._add_cors()
             self.send_header("Content-Type", "text/event-stream")
@@ -322,7 +350,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                     try:
                         item = job.events.get(timeout=0.5)
                     except queue.Empty:
-                        if job.cancel_event.is_set() and job.done:
+                        if job.done and job.events.empty():
                             break
                         self.wfile.write(b": keepalive\n\n")
                         self.wfile.flush()
@@ -333,13 +361,17 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                     payload = f"event: {event_name}\ndata: {json.dumps(data)}\n\n".encode()
                     self.wfile.write(payload)
                     self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError, OSError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
                 job.cancel_event.set()
             finally:
                 self.close_connection = True
 
         def _serve_static(self, req_path: str) -> None:
-            rel = unquote(req_path).lstrip("/")
+            decoded = unquote(req_path)
+            if "\x00" in req_path or "\x00" in decoded:
+                self._send_error_json(400, "Invalid path", "BAD_REQUEST")
+                return
+            rel = decoded.lstrip("/")
             index_file = static_dir / "index.html"
             if not static_dir.is_dir() or not index_file.is_file():
                 body = _FALLBACK_HTML.encode("utf-8")
@@ -377,15 +409,30 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
             except APIError:
                 self.close_connection = True
                 raise
-            with path.open("wb") as out:
-                while left:
-                    chunk = self.rfile.read(min(left, 1 << 20))
-                    if not chunk:
-                        break
-                    out.write(chunk)
-                    left -= len(chunk)
+            prev_timeout = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(_UPLOAD_SOCKET_TIMEOUT)
+                with path.open("wb") as out:
+                    while left:
+                        chunk = self.rfile.read(min(left, 1 << 20))
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        left -= len(chunk)
+            except TimeoutError as exc:
+                self.close_connection = True
+                path.unlink(missing_ok=True)
+                raise APIError(408, "The upload timed out", code="TIMEOUT") from exc
+            except Exception:
+                path.unlink(missing_ok=True)
+                raise
+            finally:
+                try:
+                    self.connection.settimeout(prev_timeout)
+                except OSError:
+                    pass
             if left:
-                path.unlink()
+                path.unlink(missing_ok=True)
                 raise APIError(400, "The upload was cut off", code="BAD_REQUEST")
             return {"path": str(path), "name": path.name}
 
@@ -432,12 +479,14 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                     return
                 if path.startswith("/api/track/") and path.endswith("/stream"):
                     job_id = path[len("/api/track/") : -len("/stream")]
-                    if not job_id or "/" in job_id:
+                    if not job_id or "/" in job_id or ".." in job_id:
                         raise APIError(404, "Tracking job not found", code="NOT_FOUND")
                     self._stream_track_sse(job_id)
                     return
                 if path.startswith("/api/track/") and path.endswith("/download"):
                     job_id = path[len("/api/track/") : -len("/download")]
+                    if not job_id or "/" in job_id or ".." in job_id:
+                        raise APIError(404, "Tracking job not found", code="NOT_FOUND")
                     fmt = (query.get("format") or ["jsonl"])[0].lower().strip()
                     ctype, fname, fpath = api.handle_track_download(state, job_id, fmt)
                     self._send_file(fpath, content_type=ctype, filename=fname)
@@ -448,7 +497,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 self._serve_static(path)
             except APIError as exc:
                 self._send_error_json(exc.status, str(exc), exc.code)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 self.close_connection = True
             except Exception:  # noqa: BLE001
                 _LOG.exception("UI GET request failed: %s", path)
@@ -502,6 +551,8 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                     return
                 if path.startswith("/api/track/") and path.endswith("/cancel"):
                     job_id = path[len("/api/track/") : -len("/cancel")]
+                    if not job_id or "/" in job_id or ".." in job_id:
+                        raise APIError(404, "Tracking job not found", code="NOT_FOUND")
                     self._send_json(200, api.handle_track_cancel(state, job_id))
                     return
                 if path == "/api/bench":
@@ -515,7 +566,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 self._send_error_json(404, f"Unknown endpoint: {path}", "NOT_FOUND")
             except APIError as exc:
                 self._send_error_json(exc.status, str(exc), exc.code)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
                 self.close_connection = True
             except Exception:  # noqa: BLE001
                 _LOG.exception("UI POST request failed: %s", path)
@@ -583,6 +634,11 @@ class UIServer:
 
     def start(self) -> UIServer:
         if self._httpd is None:
+            if not _is_loopback(self.host):
+                _LOG.warning(
+                    "ODII Studio bound to non-loopback host %s without authentication or TLS.",
+                    self.host,
+                )
             handler = _build_handler(self)
             self._httpd = _ThreadingHTTPServer((self.host, self.port), handler)
             self._stop_event.clear()
@@ -596,6 +652,13 @@ class UIServer:
 
     def serve_forever(self, *, open_browser: bool = False) -> None:
         self.start()
+        if not _is_loopback(self.host):
+            print(
+                f"WARNING: ODII Studio is bound to non-loopback host {self.host!r} "
+                "without authentication or TLS.",
+                file=sys.stderr,
+                flush=True,
+            )
         print(f"ODII Studio running at {self.url}", flush=True)
         if open_browser:
             threading.Timer(0.25, lambda: webbrowser.open(self.url)).start()

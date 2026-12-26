@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
+import math
 import threading
 import time
+import warnings
 from contextlib import nullcontext
 from email import policy as email_policy
 from email.parser import BytesParser
@@ -18,18 +21,25 @@ import cv2
 import numpy as np
 
 from ..enhancers._chain import leaves
-from ..pipeline import _detector_has_windowing, _display_image, _wraps_pipeline
+from ..pipeline import _detector_has_windowing, _wraps_pipeline
+from ..pipeline import _display_image as _pipeline_display_image
+from ..pre.hooks import Windowing
 
 _LOG = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_IMAGE_PIXELS = 40_000_000  # 40 MP
+MAX_ACTIVE_CONNECTIONS = 64
 DEFAULT_READ_TIMEOUT = 30.0  # seconds
 _TRUTHY_VALUES = frozenset({"1", "true", "yes"})
 
 
 def _parse_multipart_image(content_type: str, body: bytes) -> bytes | None:
     """Extract the first uploaded file bytes from a multipart/form-data body."""
-    header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
+    try:
+        header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
+    except UnicodeEncodeError as exc:
+        raise _ClientError(400, "Invalid Content-Type header encoding") from exc
     message = BytesParser(policy=email_policy.default).parsebytes(header + body)
     if not message.is_multipart():
         return None
@@ -54,9 +64,12 @@ def _parse_float_param(query: dict[str, list[str]], name: str) -> float | None:
         return None
     raw = values[0]
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError as exc:
         raise ValueError(f"Invalid {name} parameter: {raw!r}") from exc
+    if not math.isfinite(value) or not (0.0 <= value <= 1.0):
+        raise ValueError(f"{name} must be a finite number in [0, 1], got {raw!r}")
+    return value
 
 
 def _parse_bool_param(query: dict[str, list[str]], name: str) -> bool:
@@ -82,8 +95,77 @@ def _concurrency_safe(detector: Any) -> bool:
     return bool(pipes) and not opaque and not any(p.model.is_torch for p in pipes)
 
 
+def _find_windowing(detector: Any, _seen: set[int] | None = None) -> Windowing | None:
+    """Locate the first ``Windowing`` pre-hook inside ``detector`` or nested wrappers."""
+    if detector is None:
+        return None
+    if _seen is None:
+        _seen = set()
+    obj_id = id(detector)
+    if obj_id in _seen:
+        return None
+    _seen.add(obj_id)
+    pre_hooks = getattr(detector, "pre_hooks", None)
+    if isinstance(pre_hooks, Windowing):
+        return pre_hooks
+    hooks = getattr(pre_hooks, "hooks", None)
+    if isinstance(hooks, (list, tuple)):
+        found = next((h for h in hooks if isinstance(h, Windowing)), None)
+        if found is not None:
+            return found
+    for attr in ("detector", "primary"):
+        inner = getattr(detector, attr, None)
+        if inner is not None:
+            found = _find_windowing(inner, _seen)
+            if found is not None:
+                return found
+    inners = getattr(detector, "detectors", None)
+    if isinstance(inners, (list, tuple)):
+        for inner in inners:
+            found = _find_windowing(inner, _seen)
+            if found is not None:
+                return found
+    return None
+
+
+def _display_image(detector: Any, image: np.ndarray) -> np.ndarray:
+    """8-bit BGR version of a loaded image, unwrapping enhancer wrappers for ``Windowing``."""
+    if image.dtype == np.uint8 and image.ndim == 3 and image.shape[2] == 3:
+        return image
+    window = _find_windowing(detector)
+    if window is not None:
+        return window(image)
+    return _pipeline_display_image(detector, image)
+
+
+def _check_image_pixels(data: bytes, max_pixels: int = MAX_IMAGE_PIXELS) -> None:
+    """Reject oversized images via PIL header inspection before decoding pixels."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(data)) as im:
+                width, height = im.size
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+        raise _ClientError(
+            400, f"Image exceeds maximum allowed size of {max_pixels} pixels"
+        ) from None
+    except Exception:  # noqa: BLE001 - let cv2.imdecode report corrupt inputs or other formats
+        return
+    if width * height > max_pixels:
+        raise _ClientError(
+            400,
+            f"Image dimensions {width}x{height} ({width * height} pixels) exceed "
+            f"maximum allowed {max_pixels} pixels",
+        )
+
+
 def _decode_image(detector: Any, data: bytes) -> np.ndarray:
     """Decode as ``Pipeline.__call__`` loads a file: keep depth only for ``Windowing``."""
+    _check_image_pixels(data)
     buf = np.frombuffer(data, dtype=np.uint8)
     flags = cv2.IMREAD_COLOR
     if _detector_has_windowing(detector):
@@ -106,6 +188,43 @@ class _ThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def __init__(
+        self,
+        *args: Any,
+        max_connections: int = MAX_ACTIVE_CONNECTIONS,
+        **kwargs: Any,
+    ) -> None:
+        if max_connections < 1:
+            raise ValueError(f"max_connections must be >= 1, got {max_connections}")
+        self._conn_slots = threading.BoundedSemaphore(max_connections)
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._conn_slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"Content-Length: 23\r\n"
+                    b"Connection: close\r\n\r\n"
+                    b'{"error":"Server busy"}'
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._conn_slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._conn_slots.release()
+
 
 def _build_handler(server_wrapper: InferenceServer) -> type[BaseHTTPRequestHandler]:
     class _Handler(BaseHTTPRequestHandler):
@@ -118,18 +237,17 @@ def _build_handler(server_wrapper: InferenceServer) -> type[BaseHTTPRequestHandl
 
         def _send_json(self, status: int, payload: dict[str, Any]) -> None:
             body = json.dumps(payload).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_bytes(status, "application/json", body)
 
         def _send_bytes(self, status: int, content_type: str, body: bytes) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:
+                self.close_connection = True
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -178,6 +296,8 @@ def _build_handler(server_wrapper: InferenceServer) -> type[BaseHTTPRequestHandl
                 raise _ClientError(408, "Timed out reading the request body") from None
             finally:
                 self.connection.settimeout(server_wrapper.read_timeout)
+            if remaining > 0:
+                raise _ClientError(400, "Truncated request body")
             return b"".join(chunks)
 
         def _read_request(self, parsed, length: int):
@@ -282,8 +402,12 @@ class InferenceServer:
             raise ValueError(f"max_concurrency must be >= 1, got {max_concurrency}")
         if max_pending_reads is None:
             max_pending_reads = max(16, 4 * max_concurrency)
-        if not read_timeout > 0:
-            raise ValueError(f"read_timeout must be > 0, got {read_timeout}")
+        if (
+            isinstance(read_timeout, bool)
+            or not isinstance(read_timeout, (int, float))
+            or not (math.isfinite(read_timeout) and read_timeout > 0)
+        ):
+            raise ValueError(f"read_timeout must be a finite number > 0, got {read_timeout!r}")
         if max_pending_reads < 1:
             raise ValueError(f"max_pending_reads must be >= 1, got {max_pending_reads}")
         self.read_timeout = float(read_timeout)

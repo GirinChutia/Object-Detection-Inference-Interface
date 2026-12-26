@@ -7,6 +7,7 @@ macOS 26.6, PyTorch 2.14.1 MPS, ONNX Runtime 1.23.2 CoreML, 2026-12-25).
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,8 @@ def sample_hint(name: str) -> str:
 
 
 # (path, size, modified) -> what the file is, so that opening the catalog again is instant
+_IDENTIFIED_MAX = 512
+_IDENTIFIED_LOCK = threading.Lock()
 _IDENTIFIED: dict[tuple[str, int, int], ModelFile] = {}
 
 
@@ -87,9 +90,14 @@ def _describe(path: Path) -> dict[str, Any]:
     try:
         stat = ident.stat()
         key = (str(path), stat.st_size, stat.st_mtime_ns)
-        if key not in _IDENTIFIED:
-            _IDENTIFIED[key] = identify(path)
-        info = _IDENTIFIED[key]
+        with _IDENTIFIED_LOCK:
+            info = _IDENTIFIED.get(key)
+        if info is None:
+            info = identify(path)
+            with _IDENTIFIED_LOCK:
+                _IDENTIFIED[key] = info
+                while len(_IDENTIFIED) > _IDENTIFIED_MAX:
+                    _IDENTIFIED.pop(next(iter(_IDENTIFIED)))
     except (OSError, ValueError) as exc:
         info = ModelFile(str(path), "checkpoint", problem=str(exc))
     return {

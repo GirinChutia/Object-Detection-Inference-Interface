@@ -14,6 +14,36 @@ from pathlib import Path
 from typing import Any
 
 _LEGACY_MAGIC = 0x1950A86A20F9469CFC6C
+_MAX_PICKLE_BYTES = 32 * 1024 * 1024
+
+
+class _PickleTooLarge(ValueError):
+    pass
+
+
+class _LimitedReader:
+    """Wrap a binary stream and refuse reads past ``limit`` bytes."""
+
+    def __init__(self, stream, limit: int | None = None):
+        self._stream = stream
+        self._limit = _MAX_PICKLE_BYTES if limit is None else limit
+        self._remaining = self._limit
+
+    def _charge(self, data: bytes) -> bytes:
+        self._remaining -= len(data)
+        if self._remaining < 0:
+            raise _PickleTooLarge(f"Checkpoint metadata exceeds {self._limit} bytes.")
+        return data
+
+    def read(self, n: int = -1) -> bytes:
+        limit = self._remaining + 1
+        data = self._stream.read(limit if n is None or n < 0 else min(n, limit))
+        return self._charge(data)
+
+    def readline(self, n: int = -1) -> bytes:
+        limit = self._remaining + 1
+        data = self._stream.readline(limit if n is None or n < 0 else min(n, limit))
+        return self._charge(data)
 
 
 class TensorShape:
@@ -72,6 +102,7 @@ _SAFE = {
     ("typing", "OrderedDict"): collections.OrderedDict,
     ("torch._utils", "_rebuild_tensor"): _tensor,
     ("torch._utils", "_rebuild_tensor_v2"): _tensor,
+    ("torch._utils", "_rebuild_tensor_v3"): _tensor,
     ("torch._utils", "_rebuild_parameter"): _first,
     ("torch._utils", "_rebuild_parameter_with_state"): _first,
     ("torch._tensor", "_rebuild_from_type_v2"): _from_type,
@@ -107,18 +138,23 @@ def peek(path: str | Path) -> tuple[Any, set[str]]:
     try:
         if zipfile.is_zipfile(path):
             with zipfile.ZipFile(path) as archive:
-                inner = [n for n in archive.namelist() if n.split("/")[-1] == "data.pkl"]
+                inner = [z for z in archive.infolist() if z.filename.split("/")[-1] == "data.pkl"]
                 if not inner:
                     raise ValueError("no data.pkl")
+                if inner[0].file_size > _MAX_PICKLE_BYTES:
+                    raise _PickleTooLarge(
+                        f"Checkpoint metadata exceeds {_MAX_PICKLE_BYTES} bytes."
+                    )
                 with archive.open(inner[0]) as file:
-                    return _Reader(file, modules).load(), modules
+                    return _Reader(_LimitedReader(file, _MAX_PICKLE_BYTES), modules).load(), modules
         with path.open("rb") as file:  # the format from before PyTorch 1.6
-            if _Reader(file, set()).load() != _LEGACY_MAGIC:
+            limited = _LimitedReader(file, _MAX_PICKLE_BYTES)
+            if _Reader(limited, set()).load() != _LEGACY_MAGIC:
                 raise ValueError("not a PyTorch file")
             for _ in range(2):  # protocol number and system details
-                _Reader(file, set()).load()
-            return _Reader(file, modules).load(), modules
-    except OSError:
+                _Reader(limited, set()).load()
+            return _Reader(limited, modules).load(), modules
+    except (OSError, _PickleTooLarge):
         raise
     except Exception as exc:  # a damaged pickle can raise almost anything
         raise ValueError(f"{path.name} is not a PyTorch checkpoint, or it is damaged.") from exc

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
@@ -92,6 +93,7 @@ class OnnxStage(ModelStage):
         )
         #: rebuilds a CPU-only session if an auto-selected accelerator fails at run time
         self._cpu_fallback = None
+        self._fallback_lock = threading.Lock()
         #: True while CoreML runs the model one image at a time
         self._split_batch = False
         if session is not None:
@@ -163,9 +165,13 @@ class OnnxStage(ModelStage):
         ]
         return ort.InferenceSession(str(path), sess_options=sess_options, providers=providers)
 
-    def _use_cpu(self) -> None:
-        self.session, self._cpu_fallback = self._cpu_fallback(), None
-        self._split_batch = False
+    def _use_cpu(self) -> bool:
+        with self._fallback_lock:
+            if self._cpu_fallback is None:
+                return False
+            self.session, self._cpu_fallback = self._cpu_fallback(), None
+            self._split_batch = False
+            return True
 
     def to(self, device) -> OnnxStage:
         # ONNX Runtime execution providers are configured on session creation.
@@ -190,19 +196,20 @@ class OnnxStage(ModelStage):
         arr = np.asarray(x, dtype=self._input_dtype)
         if not arr.flags.c_contiguous:
             arr = np.ascontiguousarray(arr)
+        failed_session = self.session
         try:
             outputs = self._run(arr)
         except Exception as exc:
-            if self._cpu_fallback is None:
+            if self._cpu_fallback is None and self.session is failed_session:
                 raise
             # e.g. CoreML cannot build an execution plan for the YOLOv4 graph
-            warnings.warn(
-                f"onnxruntime accelerator failed ({str(exc)[:200]}); falling back to "
-                "CPUExecutionProvider",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-            self._use_cpu()
+            if self._use_cpu():
+                warnings.warn(
+                    f"onnxruntime accelerator failed ({str(exc)[:200]}); falling back to "
+                    "CPUExecutionProvider",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
             outputs = self._run(arr)
         if len(outputs) == 1:
             return outputs[0]

@@ -7,13 +7,17 @@ import copy
 import importlib.util
 import json
 import logging
+import math
 import queue
+import quopri
+import tempfile
 import threading
 import time
 import uuid
 from collections import Counter
 from contextlib import nullcontext
 from email import policy as email_policy
+from email.message import Message
 from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
@@ -37,7 +41,18 @@ _LOG = logging.getLogger(__name__)
 _MAX_PREVIEW_WIDTH = 960
 _PREVIEW_JPEG_QUALITY = 78
 _TRACK_QUEUE_MAX = 16
+_TRACK_PUSH_TIMEOUT_S = 30.0
 _TRACK_FOURCC = "mp4v"
+_MAX_CLASS_ID = 10_000
+_SENSITIVE_DIR_NAMES = frozenset({".ssh", ".gnupg", ".aws", ".git"})
+_SENSITIVE_PREFIXES = (
+    Path("/etc"),
+    Path("/usr"),
+    Path("/System"),
+    Path("/bin"),
+    Path("/sbin"),
+    Path("/var"),
+)
 
 
 def _run_locked(entry: LoadedModelEntry, fn):
@@ -47,23 +62,70 @@ def _run_locked(entry: LoadedModelEntry, fn):
 
 
 def _parse_multipart_file(content_type: str, body: bytes) -> tuple[str, bytes] | None:
-    """Extract ``(filename, bytes)`` for the first uploaded file in multipart/form-data."""
-    header = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1")
-    message = BytesParser(policy=email_policy.default).parsebytes(header + body)
-    if not message.is_multipart():
+    """Extract ``(filename, bytes)`` for the first uploaded file without copying ``body``."""
+    ct_msg = Message()
+    ct_msg["Content-Type"] = content_type
+    boundary = ct_msg.get_param("boundary")
+    if not boundary or not isinstance(boundary, str):
         return None
+    try:
+        delim = b"--" + boundary.encode("latin-1")
+    except UnicodeEncodeError as exc:
+        raise APIError(400, "Invalid multipart boundary", code="BAD_REQUEST") from exc
+
+    pos = body.find(delim)
     fallback: tuple[str, bytes] | None = None
-    for part in message.walk():
-        if part.is_multipart():
+    while pos != -1:
+        after_delim = pos + len(delim)
+        if body[after_delim : after_delim + 2] == b"--":
+            break
+        if body[after_delim : after_delim + 2] == b"\r\n":
+            hdr_start = after_delim + 2
+        elif body[after_delim : after_delim + 1] == b"\n":
+            hdr_start = after_delim + 1
+        else:
+            pos = body.find(delim, after_delim)
             continue
-        payload = part.get_payload(decode=True)
+
+        hdr_end = body.find(b"\r\n\r\n", hdr_start)
+        sep_len = 4
+        if hdr_end == -1:
+            hdr_end = body.find(b"\n\n", hdr_start)
+            sep_len = 2
+        if hdr_end == -1:
+            break
+
+        payload_start = hdr_end + sep_len
+        next_pos = body.find(b"\r\n" + delim, payload_start)
+        if next_pos != -1:
+            payload_end = next_pos
+            pos = next_pos + 2
+        else:
+            next_pos = body.find(b"\n" + delim, payload_start)
+            if next_pos == -1:
+                break
+            payload_end = next_pos
+            pos = next_pos + 1
+
+        part_headers = BytesParser(policy=email_policy.default).parsebytes(
+            body[hdr_start:hdr_end] + b"\r\n\r\n"
+        )
+        raw_payload = body[payload_start:payload_end]
+        cte = (part_headers.get("Content-Transfer-Encoding") or "").strip().lower()
+        if cte == "base64":
+            payload = base64.b64decode(raw_payload)
+        elif cte == "quoted-printable":
+            payload = quopri.decodestring(raw_payload)
+        else:
+            payload = raw_payload
+
         if not payload:
             continue
-        filename = part.get_filename()
+        filename = part_headers.get_filename()
         if filename:
-            return (Path(filename).name, bytes(payload))
+            return (Path(filename).name, payload)
         if fallback is None:
-            fallback = ("upload.bin", bytes(payload))
+            fallback = ("upload.bin", payload)
     return fallback
 
 
@@ -83,10 +145,22 @@ def _is_missing_extra_error(exc: ImportError) -> bool:
 def _as_optional_float(value: Any, name: str) -> float | None:
     if value is None or value == "":
         return None
+    if isinstance(value, bool):
+        raise APIError(400, f"Invalid {name}: {value!r}", code="BAD_REQUEST")
     try:
-        return float(value)
+        out = float(value)
     except (TypeError, ValueError) as exc:
         raise APIError(400, f"Invalid {name}: {value!r}", code="BAD_REQUEST") from exc
+    if not math.isfinite(out):
+        raise APIError(400, f"{name} must be finite, got {value!r}", code="BAD_REQUEST")
+    return out
+
+
+def _as_unit_float(value: Any, name: str) -> float | None:
+    out = _as_optional_float(value, name)
+    if out is not None and not 0.0 <= out <= 1.0:
+        raise APIError(400, f"{name} must be in [0, 1]", code="BAD_REQUEST")
+    return out
 
 
 def _as_optional_int(value: Any, name: str) -> int | None:
@@ -94,9 +168,11 @@ def _as_optional_int(value: Any, name: str) -> int | None:
         return None
     if isinstance(value, bool):
         raise APIError(400, f"Invalid {name}: {value!r}", code="BAD_REQUEST")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise APIError(400, f"{name} must be finite, got {value!r}", code="BAD_REQUEST")
     try:
         return int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise APIError(400, f"Invalid {name}: {value!r}", code="BAD_REQUEST") from exc
 
 
@@ -127,7 +203,13 @@ def _build_wrapped_detector(
         if roi_raw is not None:
             if not isinstance(roi_raw, (list, tuple)) or len(roi_raw) != 4:
                 raise APIError(400, "pre.roi must be [x1, y1, x2, y2]", code="BAD_REQUEST")
-            x1, y1, x2, y2 = (round(float(v)) for v in roi_raw)
+            coords: list[int] = []
+            for v in roi_raw:
+                fv = _as_optional_float(v, "pre.roi")
+                if fv is None:
+                    raise APIError(400, "pre.roi must contain numeric values", code="BAD_REQUEST")
+                coords.append(round(fv))
+            x1, y1, x2, y2 = coords
             if x2 <= x1 or y2 <= y1:
                 raise APIError(
                     400,
@@ -147,7 +229,7 @@ def _build_wrapped_detector(
             mode = str(zone_cfg.get("mode", "center"))
             try:
                 filters.append(ZoneFilter(polygons, mode=mode))
-            except ValueError as exc:
+            except (TypeError, ValueError) as exc:
                 raise APIError(400, str(exc), code="BAD_REQUEST") from exc
             new_post_filters = tuple(filters)
             need_pipe_copy = True
@@ -157,7 +239,10 @@ def _build_wrapped_detector(
             min_area = _as_optional_float(size_cfg.get("min_area"), "post.size.min_area")
             max_area = _as_optional_float(size_cfg.get("max_area"), "post.size.max_area")
             if min_area is not None or max_area is not None:
-                filters.append(SizeFilter(min_area=min_area, max_area=max_area))
+                try:
+                    filters.append(SizeFilter(min_area=min_area, max_area=max_area))
+                except (TypeError, ValueError) as exc:
+                    raise APIError(400, str(exc), code="BAD_REQUEST") from exc
                 new_post_filters = tuple(filters)
                 need_pipe_copy = True
 
@@ -200,8 +285,20 @@ def _build_wrapped_detector(
     if isinstance(tta_raw, dict) and tta_raw.get("enabled"):
         from ..enhancers.tta import tta
 
-        flips = tuple(tta_raw.get("flips", ["h"]))
-        scales = tuple(float(s) for s in tta_raw.get("scales", [1.0]))
+        flips_raw = tta_raw.get("flips", ["h"])
+        if not isinstance(flips_raw, (list, tuple)):
+            raise APIError(400, "tta.flips must be a list", code="BAD_REQUEST")
+        flips = tuple(flips_raw)
+        scales_raw = tta_raw.get("scales", [1.0])
+        if not isinstance(scales_raw, (list, tuple)):
+            raise APIError(400, "tta.scales must be a list", code="BAD_REQUEST")
+        parsed_scales: list[float] = []
+        for s in scales_raw:
+            fs = _as_optional_float(s, "tta.scales")
+            if fs is None or fs <= 0:
+                raise APIError(400, f"Invalid tta.scales value: {s!r}", code="BAD_REQUEST")
+            parsed_scales.append(fs)
+        scales = tuple(parsed_scales)
         merge = str(tta_raw.get("merge", "wbf"))
         try:
             det = tta(det, flips=flips, scales=scales, merge=merge)
@@ -271,13 +368,16 @@ def _build_detections_from_payload(payload: dict[str, Any]) -> Detections:
     class_ids_raw = payload.get("class_ids", [])
     names_raw = payload.get("class_names", [])
 
-    boxes = (
-        np.asarray(boxes_raw, dtype=np.float32).reshape(-1, 4)
-        if len(boxes_raw)
-        else np.zeros((0, 4), dtype=np.float32)
-    )
-    scores = np.asarray(scores_raw, dtype=np.float32).reshape(-1)
-    class_ids = np.asarray(class_ids_raw, dtype=np.int64).reshape(-1)
+    try:
+        boxes = (
+            np.asarray(boxes_raw, dtype=np.float32).reshape(-1, 4)
+            if len(boxes_raw)
+            else np.zeros((0, 4), dtype=np.float32)
+        )
+        scores = np.asarray(scores_raw, dtype=np.float32).reshape(-1)
+        class_ids = np.asarray(class_ids_raw, dtype=np.int64).reshape(-1)
+    except (TypeError, ValueError) as exc:
+        raise APIError(400, f"Invalid detection arrays: {exc}", code="BAD_REQUEST") from exc
 
     if len(boxes) != len(scores) or len(boxes) != len(class_ids):
         raise APIError(
@@ -289,7 +389,14 @@ def _build_detections_from_payload(payload: dict[str, Any]) -> Detections:
     # Support either per-box labels (Detections.to_dict format) or full class list.
     resolved_names: list[str] = []
     if len(class_ids) > 0:
+        min_cid = int(class_ids.min())
         max_cid = int(class_ids.max())
+        if min_cid < 0 or max_cid > _MAX_CLASS_ID:
+            raise APIError(
+                400,
+                f"class_ids must be in [0, {_MAX_CLASS_ID}], got range [{min_cid}, {max_cid}]",
+                code="BAD_REQUEST",
+            )
         if len(names_raw) == len(class_ids):
             resolved_names = [f"class_{i}" for i in range(max_cid + 1)]
             for cid, lbl in zip(class_ids.tolist(), names_raw):
@@ -305,6 +412,14 @@ def _build_detections_from_payload(payload: dict[str, Any]) -> Detections:
     return Detections(boxes, scores, class_ids, resolved_names)
 
 
+def _is_under(path: Path, prefix: Path) -> bool:
+    try:
+        path.relative_to(prefix)
+        return True
+    except ValueError:
+        return False
+
+
 def _validate_export_dir(out_dir: str) -> Path:
     if not isinstance(out_dir, str) or not out_dir.strip() or "\x00" in out_dir:
         raise APIError(400, "out_dir must be a non-empty directory path", code="BAD_REQUEST")
@@ -315,6 +430,27 @@ def _validate_export_dir(out_dir: str) -> Path:
             f"Refusing to export directly into protected directory {target}",
             code="BAD_REQUEST",
         )
+    if any(part in _SENSITIVE_DIR_NAMES for part in target.parts):
+        raise APIError(
+            400,
+            f"Refusing to export into sensitive directory {target}",
+            code="BAD_REQUEST",
+        )
+    allowed_temp_roots = (
+        Path(tempfile.gettempdir()).resolve(),
+        Path("/var/folders").resolve(),
+        Path("/var/tmp").resolve(),
+    )
+    in_temp = any(_is_under(target, root) for root in allowed_temp_roots)
+    if not in_temp:
+        for prefix in _SENSITIVE_PREFIXES:
+            resolved_prefix = prefix.resolve()
+            if _is_under(target, prefix) or _is_under(target, resolved_prefix):
+                raise APIError(
+                    400,
+                    f"Refusing to export into system directory {target}",
+                    code="BAD_REQUEST",
+                )
     if target.exists() and not target.is_dir():
         raise APIError(400, f"Export target is not a directory: {target}", code="BAD_REQUEST")
     return target
@@ -509,15 +645,11 @@ def handle_predict(state: StudioState, payload: dict[str, Any]) -> dict[str, Any
     if media.kind != "image":
         raise APIError(400, f"{media.name!r} is not an image", code="BAD_REQUEST")
 
-    conf_floor = _as_optional_float(payload.get("conf_floor"), "conf_floor")
+    conf_floor = _as_unit_float(payload.get("conf_floor"), "conf_floor")
     if conf_floor is None:
         conf_floor = 0.05
-    if not 0.0 <= conf_floor <= 1.0:
-        raise APIError(400, "conf_floor must be in [0, 1]", code="BAD_REQUEST")
 
-    iou = _as_optional_float(payload.get("iou"), "iou")
-    if iou is not None and not 0.0 <= iou <= 1.0:
-        raise APIError(400, "iou must be in [0, 1]", code="BAD_REQUEST")
+    iou = _as_unit_float(payload.get("iou"), "iou")
 
     enhancers = payload.get("enhancers") or {}
     pre = payload.get("pre") or {}
@@ -652,7 +784,7 @@ def handle_diff(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
             code="BAD_REQUEST",
         )
 
-    iou_match = _as_optional_float(payload.get("iou_match"), "iou_match")
+    iou_match = _as_unit_float(payload.get("iou_match"), "iou_match")
     iou_match = 0.5 if iou_match is None else iou_match
 
     media = state.resolve_media(str(source_kind), str(source_id))
@@ -664,21 +796,27 @@ def handle_diff(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
         if not mid:
             raise APIError(400, "Each diff side requires model_id", code="BAD_REQUEST")
         entry = state.get_model(str(mid))
-        img = _load_for(entry.detector, media.path)
+        try:
+            img = _load_for(entry.detector, media.path)
+        except (ValueError, FileNotFoundError, OSError) as exc:
+            raise APIError(400, str(exc), code="BAD_REQUEST") from exc
         h, w = img.shape[:2]
         det, _, _ = _build_wrapped_detector(
             entry.detector,
             enhancers=cfg.get("enhancers") or {},
         )
         kw: dict[str, Any] = {}
-        conf = _as_optional_float(cfg.get("conf"), "conf")
-        iou = _as_optional_float(cfg.get("iou"), "iou")
+        conf = _as_unit_float(cfg.get("conf"), "conf")
+        iou = _as_unit_float(cfg.get("iou"), "iou")
         if conf is not None:
             kw["conf"] = conf
         if iou is not None:
             kw["iou"] = iou
         t0 = time.perf_counter()
-        dets: Detections = _run_locked(entry, lambda: det(img, **kw))
+        try:
+            dets: Detections = _run_locked(entry, lambda: det(img, **kw))
+        except ValueError as exc:
+            raise APIError(400, str(exc), code="BAD_REQUEST") from exc
         ms = (time.perf_counter() - t0) * 1000.0
         return dets, float(ms), int(w), int(h)
 
@@ -753,13 +891,19 @@ def handle_diff(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _push_event(job: TrackJob, event: str, data: dict[str, Any]) -> None:
+def _push_event(job: TrackJob, event: str, data: dict[str, Any]) -> bool:
+    deadline = time.monotonic() + _TRACK_PUSH_TIMEOUT_S
     while not job.cancel_event.is_set():
         try:
             job.events.put((event, data), timeout=0.2)
-            return
+            return True
         except queue.Full:
+            if time.monotonic() >= deadline:
+                _LOG.warning("Track job %s timed out pushing %s event; cancelling", job.id, event)
+                job.cancel_event.set()
+                return False
             continue
+    return False
 
 
 def _run_track_worker(
@@ -859,7 +1003,8 @@ def _run_track_worker(
                 "class_names": labels,
                 "track_ids": tids,
             }
-            _push_event(job, "frame", event_data)
+            if not _push_event(job, "frame", event_data):
+                break
 
         totals = Counter(cnt.most_common(1)[0][0] for cnt in tracks.values())
         done_payload = {
@@ -883,13 +1028,12 @@ def _run_track_worker(
         except queue.Full:
             pass
     finally:
+        job.done = True
         if frames_iter is not None and hasattr(frames_iter, "close"):
             try:
                 frames_iter.close()
             except Exception as exc:  # noqa: BLE001
-                import logging
-
-                logging.getLogger(__name__).debug("Error closing tracking iterator: %s", exc)
+                _LOG.debug("Error closing tracking iterator: %s", exc)
         if writer is not None:
             writer.release()
         if jsonl_fh is not None:
@@ -921,9 +1065,11 @@ def handle_track_start(state: StudioState, payload: dict[str, Any]) -> dict[str,
             code="BAD_REQUEST",
         )
 
-    conf = _as_optional_float(payload.get("conf"), "conf")
-    iou = _as_optional_float(payload.get("iou"), "iou")
+    conf = _as_unit_float(payload.get("conf"), "conf")
+    iou = _as_unit_float(payload.get("iou"), "iou")
     lost_seconds = _as_optional_float(payload.get("lost_seconds"), "lost_seconds")
+    if lost_seconds is not None and lost_seconds < 0:
+        raise APIError(400, "lost_seconds must be >= 0", code="BAD_REQUEST")
     max_frames = _as_optional_int(payload.get("max_frames"), "max_frames")
     classes = payload.get("classes")
     if classes is not None:
@@ -1018,13 +1164,15 @@ def handle_track_frame(
 
     session_id = (query.get("session_id") or [""])[0].strip() or None
     tracker_kind = (query.get("tracker") or ["bytetrack"])[0].strip() or "bytetrack"
-    conf = _as_optional_float((query.get("conf") or [None])[0], "conf")
+    conf = _as_unit_float((query.get("conf") or [None])[0], "conf")
     if conf is None:
         conf = 0.4
-    iou = _as_optional_float((query.get("iou") or [None])[0], "iou")
+    iou = _as_unit_float((query.get("iou") or [None])[0], "iou")
     lost_seconds = _as_optional_float((query.get("lost_seconds") or [None])[0], "lost_seconds")
     if lost_seconds is None:
         lost_seconds = 1.0
+    if lost_seconds < 0:
+        raise APIError(400, "lost_seconds must be >= 0", code="BAD_REQUEST")
     reset_raw = (query.get("reset") or ["0"])[0].strip().lower()
     reset = reset_raw in ("1", "true", "yes")
 
@@ -1061,7 +1209,10 @@ def handle_track_frame(
         call_kwargs["iou"] = iou
 
     t0 = time.perf_counter()
-    raw_dets: Detections = _run_locked(entry, lambda: entry.detector(img, **call_kwargs))
+    try:
+        raw_dets: Detections = _run_locked(entry, lambda: entry.detector(img, **call_kwargs))
+    except ValueError as exc:
+        raise APIError(400, str(exc), code="BAD_REQUEST") from exc
     latency_ms = (time.perf_counter() - t0) * 1000.0
 
     with session.lock:
@@ -1116,11 +1267,20 @@ def handle_bench(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
     batch_sizes_raw = payload.get("batch_sizes") or [1]
     if not isinstance(batch_sizes_raw, list) or not batch_sizes_raw:
         raise APIError(400, "batch_sizes must be a non-empty list of ints", code="BAD_REQUEST")
-    batch_sizes = [int(b) for b in batch_sizes_raw]
+    batch_sizes: list[int] = []
+    for b in batch_sizes_raw:
+        bi = _as_optional_int(b, "batch_sizes")
+        if bi is None or bi < 1:
+            raise APIError(400, f"batch_sizes values must be >= 1, got {b!r}", code="BAD_REQUEST")
+        batch_sizes.append(bi)
     runs = _as_optional_int(payload.get("runs"), "runs")
     runs = 20 if runs is None else runs
+    if runs < 1:
+        raise APIError(400, "runs must be >= 1", code="BAD_REQUEST")
     warmup = _as_optional_int(payload.get("warmup"), "warmup")
     warmup = 3 if warmup is None else warmup
+    if warmup < 0:
+        raise APIError(400, "warmup must be >= 0", code="BAD_REQUEST")
 
     try:
         report = _run_locked(
@@ -1161,6 +1321,8 @@ def handle_export_model(state: StudioState, payload: dict[str, Any]) -> dict[str
     target_dir = _validate_export_dir(str(out_dir_raw))
     opset = _as_optional_int(payload.get("opset"), "opset")
     opset = 17 if opset is None else opset
+    if opset < 1:
+        raise APIError(400, "opset must be >= 1", code="BAD_REQUEST")
     half = bool(payload.get("half", False))
     verify = bool(payload.get("verify", True))
     force_fixed_size = bool(payload.get("force_fixed_size", False))
@@ -1189,7 +1351,7 @@ def handle_export_model(state: StudioState, payload: dict[str, Any]) -> dict[str
         )
     except ImportError as exc:
         raise APIError(400, str(exc), code="MISSING_EXTRA") from exc
-    except (ValueError, AssertionError) as exc:
+    except (TypeError, ValueError, AssertionError, AttributeError) as exc:
         raise APIError(400, str(exc), code="BAD_REQUEST") from exc
 
     manifest_path = Path(out_path) / "odii.json"

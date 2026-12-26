@@ -3,6 +3,16 @@ on:
   push:
     tags: ["v*"]
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv python install 3.12
+      - run: uv venv --python 3.12
+      - run: uv pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
+      - run: uv run ruff check .
+      - run: uv run pytest -m "not weights"
   build:
     runs-on: ubuntu-latest
     steps:
@@ -11,21 +21,58 @@ jobs:
       - run: uv build
       - name: Check wheel contents
         run: |
-          python - <<'PY'
-          import glob, zipfile
-          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
-          need = ["odii/data/coco.names", "odii/data/cfg/yolov3.cfg", "odii/data/cfg/yolov4.cfg",
-                  "odii/data/yolox_exps/yolox_s.py"]
+          python3 - <<'PY'
+          import fnmatch, glob, zipfile
+          wheels = glob.glob("dist/*.whl")
+          assert len(wheels) == 1, wheels
+          with zipfile.ZipFile(wheels[0]) as zf:
+              names = zf.namelist()
+          need = [
+              "odii/data/coco.names",
+              "odii/data/cfg/yolov3.cfg",
+              "odii/data/cfg/yolov4.cfg",
+              "odii/data/yolox_exps/yolox_s.py",
+              "odii/data/detr/rfdetr-s.json",
+              "odii/data/detr/dfine-s.json",
+              "odii/_vendor/darknet/NOTICE",
+              "odii/ui/static/index.html",
+              "odii/ui/static/favicon.svg",
+              "odii/ui/static/FONTS-LICENSE.txt",
+          ]
           need += [f"odii/_vendor/{m}/LICENSE" for m in ("yolox", "darknet")]
           missing = [n for n in need if n not in names]
-          bad = [n for n in names if n.startswith(("tests/", "docs/")) or n.endswith((".ipynb", ".pt", ".pth", ".weights"))]
+          assets = [n for n in names if n.startswith("odii/ui/static/assets/")]
+          for ext in (".js", ".css", ".woff2"):
+              assert any(n.endswith(ext) for n in assets), f"missing {ext} asset in {assets}"
+          assert any(
+              fnmatch.fnmatch(n, "*.dist-info/licenses/NOTICE")
+              or fnmatch.fnmatch(n, "*.dist-info/NOTICE")
+              for n in names
+          ), "missing NOTICE in dist-info"
+          forbidden_prefixes = (
+              "tests/",
+              "docs/",
+              "odii/_vendor/yolov3/",
+              "odii/_vendor/yolov4/",
+              "odii/_vendor/yolov6/",
+              "odii/_vendor/yolov7/",
+          )
+          forbidden_exact = {p.rstrip("/") for p in forbidden_prefixes}
+          bad = [
+              n
+              for n in names
+              if n.startswith(forbidden_prefixes)
+              or n in forbidden_exact
+              or "__pycache__" in n.split("/")
+              or n.endswith((".ipynb", ".pt", ".pth", ".weights", ".pyc", ".onnx"))
+          ]
           assert not missing, missing
           assert not bad, bad
           PY
       - uses: actions/upload-artifact@v4
         with: {name: dist, path: dist/}
   publish-testpypi:
-    needs: build
+    needs: [build, test]
     if: contains(github.ref_name, 'rc') || contains(github.ref_name, 'dev')
     runs-on: ubuntu-latest
     environment: testpypi
@@ -36,7 +83,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with: {repository-url: "https://test.pypi.org/legacy/"}
   publish-pypi:
-    needs: build
+    needs: [build, test]
     if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev') }}
     runs-on: ubuntu-latest
     environment: pypi

@@ -88,11 +88,13 @@ def _is_position_free(hook) -> bool:
 def _is_spatial(pipe: Pipeline) -> bool:
     """Anything not known to be independent of pixel position.
 
-    Percentile windowing takes its limits from the image it is given, so it must see the
-    whole frame, not each tile.
+    Percentile windowing takes its limits from the image it is given, and the quality
+    gate scores the whole frame, so neither should run on individual tiles or views.
     """
-    return any(not _is_position_free(h) for h in pipe.pre_hooks.hooks) or any(
-        type(f) is not ClassFilter for f in pipe.post_filters
+    return (
+        pipe.quality_gate is not None
+        or any(not _is_position_free(h) for h in pipe.pre_hooks.hooks)
+        or any(type(f) is not ClassFilter for f in pipe.post_filters)
     )
 
 

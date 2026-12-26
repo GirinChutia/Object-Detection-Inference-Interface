@@ -148,9 +148,7 @@ def _rfdetr_classes(rows, names):
     column. Names given in the file follow the custom layout.
     """
     coco = load_coco_names()
-    if isinstance(names, str):
-        names = [names]
-    names = list(names) if names else None
+    names = list(names) if isinstance(names, (list, tuple)) and names else None
     if rows == 91 and names in (None, coco):
         return list(COCO_IDS), coco
     if names is not None and len(names) < rows and all(isinstance(n, str) for n in names):
@@ -164,7 +162,7 @@ def _load_dfine(path, variant, trust):
     ckpt = load_checkpoint(path, trust=trust, safe_globals=(argparse.Namespace,))
     if not isinstance(ckpt, dict):
         raise ValueError(f"{path.name} is not a D-FINE checkpoint.")  # noqa: TRY004
-    if isinstance(ckpt.get("ema"), dict) and "module" in ckpt["ema"]:
+    if isinstance(ckpt.get("ema"), dict) and isinstance(ckpt["ema"].get("module"), dict):
         sd = ckpt["ema"]["module"]
     elif "model" in ckpt:
         sd = ckpt["model"]

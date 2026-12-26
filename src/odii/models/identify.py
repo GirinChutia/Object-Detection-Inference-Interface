@@ -159,7 +159,8 @@ def _folder(path: Path) -> ModelFile:
         doc = json.loads((path / "config.json").read_text(encoding="utf-8"))
         labels = {int(k): str(v) for k, v in (doc.get("id2label") or {}).items()}
         family = _MODEL_TYPES.get(doc.get("model_type"))
-    except (OSError, ValueError, AttributeError):
+        num_labels = int(doc.get("num_labels", 2))
+    except (OSError, ValueError, TypeError, AttributeError):
         info.problem = f"{path.name}/config.json is damaged."
         return info
     if family is None:
@@ -173,9 +174,10 @@ def _folder(path: Path) -> ModelFile:
         ref = _flatten(_bundled(family, variant))
         keys = [k for k in _size_keys(family) if k in found and k != "backbone_config.image_size"]
         if keys and all(found[k] == ref[k] for k in keys):
-            _named(info, f"{family}-{variant}")
             # RF-DETR m and l have the same layers and differ in resolution
             size = found.get("backbone_config.image_size")
+            if info.model is None or family != "rfdetr" or size == ref["backbone_config.image_size"]:
+                _named(info, f"{family}-{variant}")
             if family != "rfdetr" or size == ref["backbone_config.image_size"]:
                 break
     if info.model is None:
@@ -188,7 +190,7 @@ def _folder(path: Path) -> ModelFile:
         pass
     real = [labels[i] for i in sorted(labels) if labels[i] != "N/A"]
     if not real:  # transformers leaves out the default of two unnamed classes
-        return _classes(info, int(doc.get("num_labels", 2)))
+        return _classes(info, num_labels)
     from .detr import _is_coco
 
     generic = all(re.fullmatch(r"(LABEL|class)_\d+", n) for n in real)
@@ -246,7 +248,11 @@ def _darknet(path: Path, config) -> ModelFile:
             return info
         net = parse_cfg_file(config)[0]
         # these appear in every YOLOv4 cfg, and in no YOLOv3 one
-        is_v4 = re.search(r"^\s*(activation\s*=\s*mish|scale_x_y\s*=|groups\s*=)", text, re.MULTILINE)
+        is_v4 = re.search(
+            r"^\s*(activation\s*=\s*mish|scale_x_y\s*=|groups\s*=\s*(?!1\b)\d+)",
+            text,
+            re.MULTILINE,
+        )
         _named(info, "yolov4" if is_v4 else "yolov3")
         info.input_size = int(net.get("width", 0)) or None
         return _classes(info, int(found.group(1)))
@@ -327,7 +333,15 @@ def _rfdetr(info, shapes, args, exp) -> bool:
 
     name = Path(info.path).name
     info.title = "RF-DETR"
-    if (any("segmentation_head" in k for k in shapes) or _arg(args, "segmentation_head")
+    # newer rfdetr releases save an empty keypoint mask with detection models
+    mask = shapes.get("_kp_active_mask")
+    checked = (
+        (k for k in shapes if k != "_kp_active_mask")
+        if mask is not None and math.prod(mask) == 0
+        else shapes
+    )
+    if (any("segmentation_head" in k or "keypoint" in k for k in checked)
+            or _arg(args, "segmentation_head")
             or _arg(args, "use_grouppose_keypoints")):
         info.problem = (f"{name} is a segmentation or keypoint model. Only detection models are "
                         "supported.")
@@ -335,7 +349,7 @@ def _rfdetr(info, shapes, args, exp) -> bool:
     prefix = "backbone.0.encoder.encoder.embeddings."
     patch = shapes.get(prefix + "patch_embeddings.projection.weight", (384, 3, 16, 16))
     table = shapes.get(prefix + "position_embeddings", (1, 1, 384))
-    trained = math.isqrt(table[1] - 1) * patch[-1]
+    trained = math.isqrt(table[1] - 1) * patch[-1] if len(table) >= 2 and table[1] > 0 else 0
     layers = _count(shapes, r"transformer\.decoder\.layers\.(\d+)\.")
     for variant in VARIANTS["rfdetr"]:
         ref = _bundled("rfdetr", variant)
@@ -349,7 +363,7 @@ def _rfdetr(info, shapes, args, exp) -> bool:
         return True
     ids, names = _rfdetr_classes(head[0], _arg(args, "class_names"))
     size = _arg(args, "resolution")
-    info.input_size = int(size) if isinstance(size, int) else trained or None
+    info.input_size = int(size) if isinstance(size, int) and not isinstance(size, bool) else trained or None
     _classes(info, len(ids), names)
     return True
 

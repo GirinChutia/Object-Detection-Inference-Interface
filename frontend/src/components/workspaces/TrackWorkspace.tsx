@@ -129,6 +129,9 @@ export function TrackWorkspace({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (videoElRef.current) {
+      videoElRef.current.srcObject = null;
+    }
     if (jobId) {
       try {
         await cancelTrack(jobId);
@@ -144,6 +147,9 @@ export function TrackWorkspace({
       webcamActiveRef.current = false;
       esRef.current?.close();
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      if (videoElRef.current) {
+        videoElRef.current.srcObject = null;
+      }
     };
   }, []);
 
@@ -342,6 +348,15 @@ export function TrackWorkspace({
       return;
     }
     resetStats();
+    const stopWebcamStream = () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
+      }
+      if (videoElRef.current) {
+        videoElRef.current.srcObject = null;
+      }
+    };
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 960 }, height: { ideal: 540 } },
@@ -349,7 +364,10 @@ export function TrackWorkspace({
       });
       streamRef.current = stream;
       const vid = videoElRef.current;
-      if (!vid) return;
+      if (!vid) {
+        stopWebcamStream();
+        return;
+      }
       vid.srcObject = stream;
       await vid.play();
 
@@ -411,6 +429,7 @@ export function TrackWorkspace({
               } catch (err) {
                 onToast('error', err instanceof Error ? err.message : 'Frame tracking error');
                 webcamActiveRef.current = false;
+                stopWebcamStream();
                 setRunning(false);
                 return;
               }
@@ -426,6 +445,8 @@ export function TrackWorkspace({
 
       void loop();
     } catch (err) {
+      webcamActiveRef.current = false;
+      stopWebcamStream();
       onToast('error', err instanceof Error ? err.message : 'Webcam permission denied');
       setRunning(false);
     }

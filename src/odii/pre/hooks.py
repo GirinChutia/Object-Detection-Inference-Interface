@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -137,19 +138,35 @@ class CLAHE(PreHook):
     def __init__(self, clip_limit: float = 2.0, tile_grid_size: tuple[int, int] = (8, 8)):
         self.clip_limit = float(clip_limit)
         self.tile_grid_size = (int(tile_grid_size[0]), int(tile_grid_size[1]))
-        self._clahe: cv2.CLAHE | None = None
-        self._clahe_params: tuple[float, tuple[int, int]] | None = None
+        self._local = threading.local()
         self._get_clahe()
+
+    @property
+    def _clahe(self) -> cv2.CLAHE | None:
+        return getattr(self._local, "clahe", None)
 
     def _get_clahe(self) -> cv2.CLAHE:
         params = (self.clip_limit, self.tile_grid_size)
-        if self._clahe is None or self._clahe_params != params:
-            self._clahe = cv2.createCLAHE(
+        clahe = getattr(self._local, "clahe", None)
+        if clahe is None or getattr(self._local, "params", None) != params:
+            clahe = cv2.createCLAHE(
                 clipLimit=self.clip_limit,
                 tileGridSize=self.tile_grid_size,
             )
-            self._clahe_params = params
-        return self._clahe
+            self._local.clahe = clahe
+            self._local.params = params
+        return clahe
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {
+            "clip_limit": self.clip_limit,
+            "tile_grid_size": self.tile_grid_size,
+        }
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.clip_limit = state["clip_limit"]
+        self.tile_grid_size = state["tile_grid_size"]
+        self._local = threading.local()
 
     def __call__(self, image: np.ndarray) -> np.ndarray:
         clahe = self._get_clahe()

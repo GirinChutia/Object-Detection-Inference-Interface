@@ -15,9 +15,10 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import numpy as np
+from loguru import logger
 
 from odii.detections import Detections
 from odii.pipeline import _detector_has_windowing, _load_image
@@ -151,6 +152,23 @@ def _video_timestamp(cap: Any, previous: float | None) -> float:
     return previous + 1.0 / fps
 
 
+def _redact_source(source: Any) -> str:
+    """Return a display label for ``source`` with URL userinfo redacted."""
+    text = str(source)
+    if not text.lower().startswith(_LIVE_PREFIXES):
+        return text
+    try:
+        parsed = urlparse(text)
+    except ValueError:
+        return text
+    if parsed.username is None and parsed.password is None and "@" not in parsed.netloc:
+        return text
+    _, sep, hostport = parsed.netloc.rpartition("@")
+    if not sep:
+        return text
+    return urlunparse(parsed._replace(netloc=f"***@{hostport}"))
+
+
 def _iter_video_capture(
     source: Any,
     *,
@@ -162,7 +180,7 @@ def _iter_video_capture(
 ) -> Iterator[_Frame]:
     import cv2
 
-    src_label = str(source)
+    src_label = _redact_source(source)
     cap = cv2.VideoCapture(source)
     attempt = 0
     finite = False
@@ -179,6 +197,12 @@ def _iter_video_capture(
             finite = finite or (is_live and _is_finite_http(source, cap))
             if not cap.isOpened():
                 if not is_live or not reconnect or attempt >= max_reconnects:
+                    if is_live and reconnect and not yielded and attempt >= max_reconnects:
+                        logger.warning(
+                            "Live source {} failed to yield any frames after {} reconnect attempt(s)",
+                            src_label,
+                            attempt,
+                        )
                     break
                 delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1
@@ -195,6 +219,12 @@ def _iter_video_capture(
                 if finite and yielded:
                     break  # end of file; reconnecting would replay it
                 if not is_live or not reconnect or attempt >= max_reconnects:
+                    if is_live and reconnect and not yielded and attempt >= max_reconnects:
+                        logger.warning(
+                            "Live source {} failed to yield any frames after {} reconnect attempt(s)",
+                            src_label,
+                            attempt,
+                        )
                     break
                 delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1

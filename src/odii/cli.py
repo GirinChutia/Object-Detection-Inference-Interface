@@ -809,7 +809,12 @@ def main(argv=None) -> int:
                     "onnx_sha256": m.get("onnx_sha256"),
                     "partial": m.get("partial", False),
                 }
-                det = odii.load(args.model)
+                kw = _load_options(args)
+                if args.device != "auto":
+                    kw["device"] = args.device
+                if args.names is not None:
+                    kw["class_names"] = args.names
+                det = odii.load(args.model, **kw)
             else:
                 kw = _load_options(args)
                 det = odii.load(
@@ -827,7 +832,7 @@ def main(argv=None) -> int:
                 warmup=not args.no_warmup,
                 info=serve_info,
             )
-        except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
+        except (KeyError, FileNotFoundError, ValueError, ImportError, OSError) as e:
             print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
             return 2
         return 0

@@ -319,6 +319,35 @@ def _coreml_ready() -> bool:
     return coreml_available(ort)
 
 
+def _cuda_ready() -> bool:
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return False
+    return "CUDAExecutionProvider" in ort.get_available_providers()
+
+
+def _onnx_has_fp16(onnx_path: Path) -> bool | None:
+    """Return True if the ONNX graph has float16 inputs/initializers, False if pure fp32, else None."""
+    try:
+        import onnx
+        from onnx import TensorProto
+    except ImportError:
+        return None
+    try:
+        model = onnx.load(str(onnx_path), load_external_data=False)
+    except Exception:  # noqa: BLE001 - fall back to size heuristic if ONNX cannot be parsed
+        return None
+    fp16 = TensorProto.FLOAT16
+    for value in model.graph.input:
+        if value.type.tensor_type.elem_type == fp16:
+            return True
+    for init in model.graph.initializer:
+        if init.data_type == fp16:
+            return True
+    return False
+
+
 def _coreml_format(post_type: str | None, onnx_path: Path) -> str:
     """The CoreML model format that suits this bundle."""
     if post_type == "DetrPostprocessor":
@@ -331,11 +360,21 @@ def _coreml_format(post_type: str | None, onnx_path: Path) -> str:
     return "NeuralNetwork"
 
 
-def _is_half_rfdetr(input_format: str | None, onnx_path: Path) -> bool:
-    return (
-        input_format == "detr_rgb_imagenet_nchw"
-        and onnx_path.stat().st_size < _RFDETR_FP32_MIN_BYTES
-    )
+def _is_half_rfdetr(input_format: str | None, onnx_path: Path, dtype: str | None = None) -> bool:
+    if input_format != "detr_rgb_imagenet_nchw":
+        return False
+    if isinstance(dtype, str):
+        norm = dtype.strip().lower()
+        if norm in ("fp16", "float16", "half"):
+            return True
+        if norm in ("fp32", "float32", "float"):
+            return False
+    if onnx_path.stat().st_size >= _RFDETR_FP32_MIN_BYTES:
+        return False
+    has_fp16 = _onnx_has_fp16(onnx_path)
+    if has_fp16 is not None:
+        return has_fp16
+    return True
 
 
 def load_bundle(
@@ -376,16 +415,27 @@ def load_bundle(
     post_type = (manifest.get("post") or {}).get("type")
     if providers is None:
         providers = manifest.get("default_providers")
+        # Older ODII versions wrote this CPU default because CoreML failed on these graphs.
+        # CUDA runs both FP32 and FP16 DETR graphs; CoreML only skips half-precision RF-DETR.
         if (
             providers is not None
             and list(providers) == ["CPUExecutionProvider"]
             and post_type == "DetrPostprocessor"
-            and _coreml_ready()
-            and not (
-                _session is None and _is_half_rfdetr(model_cfg.get("input_format"), onnx_path)
+            and (
+                _cuda_ready()
+                or (
+                    _coreml_ready()
+                    and not (
+                        _session is None
+                        and _is_half_rfdetr(
+                            model_cfg.get("input_format"),
+                            onnx_path,
+                            model_cfg.get("dtype"),
+                        )
+                    )
+                )
             )
         ):
-            # older ODII versions wrote this CPU default because CoreML failed on these graphs
             providers = None
     stage = OnnxStage(
         onnx_path if _session is None else None,

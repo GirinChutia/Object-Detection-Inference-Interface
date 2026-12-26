@@ -176,12 +176,13 @@ def build(variant: str = "s", *, weights=None, device="auto", class_names=None, 
           size: int | None = None, dtype: str = "fp32", trust: bool = False, **_):
     p = check_weights_path(weights, ".pth", WEIGHTS_URL)
     ckpt = load_checkpoint(p, trust=trust)
-    if not isinstance(ckpt, dict) or "head.cls_preds.0.weight" not in (ckpt.get("model") or {}):
+    state = ckpt.get("model") if isinstance(ckpt, dict) else None
+    if not isinstance(state, dict) or "head.cls_preds.0.weight" not in state:
         raise ValueError(f"{p.name} is not a YOLOX checkpoint.")
     if exp is None:
         with as_file(files("odii").joinpath(f"data/yolox_exps/yolox_{variant}.py")) as f:
             exp_obj = load_exp_file(f)
-        exp_obj.num_classes = _fit_standard_size(ckpt["model"], variant, p.name)
+        exp_obj.num_classes = _fit_standard_size(state, variant, p.name)
         size = size or 640
     else:
         exp_obj = load_exp_file(exp)
@@ -206,7 +207,7 @@ def build(variant: str = "s", *, weights=None, device="auto", class_names=None, 
 
     with module_aliases({"yolox": _VENDOR}):  # upstream's nano file imports it in get_model
         model = exp_obj.get_model()
-    model.load_state_dict(ckpt["model"])
+    model.load_state_dict(state)
     stage = ModelStage(model, input_format="yolox_bgr255_nchw",
                        output_format="yolox_decoded_xywh_obj_cls", num_classes=num_classes,
                        dtype=dtype)
