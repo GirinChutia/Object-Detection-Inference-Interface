@@ -490,8 +490,8 @@ def test_pyproject_extras_and_core_torch():
         deps = data["project"]["dependencies"]
         extras = data["project"]["optional-dependencies"]
 
-        assert "torch>=2.1" in deps
-        assert "torchvision>=0.16" in deps
+        assert not any(d.startswith("torch") for d in deps)
+        assert extras["torch"] == ["torch>=2.1", "torchvision>=0.16"]
         assert extras["onnx"] == ["onnxruntime>=1.16"]
         assert extras["export"] == ["onnx>=1.15", "onnxruntime>=1.16"]
         assert extras["serve"] == []
