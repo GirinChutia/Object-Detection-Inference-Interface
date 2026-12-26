@@ -16,8 +16,8 @@
 </p>
 
 <p align="center">
-  <a href="assets/odii-studio.mp4"><img src="assets/odii-studio-cover.jpg" alt="Watch the ODII Studio video. In the still, tiling has split a photo of Shibuya Crossing into eight pieces and detected 94 people." width="100%"></a>
-  <br><sub>Watch ODII Studio at work (1:48, with sound)</sub>
+  <img src="assets/odii-studio.webp" alt="ODII Studio on a photo of Shibuya Crossing. One model finds no people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
+  <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
 </p>
 
 ## Get started
@@ -29,7 +29,7 @@ pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-In
 odii ui rfdetr-s
 ```
 
-The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the video above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
+The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the clip above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
 
 To do the same in Python:
 
@@ -184,12 +184,4 @@ The [test notes](tests/README.md) explain the baselines.
 
 ODII is licensed under [Apache-2.0](LICENSE). Earlier versions published under GPL-3.0 keep that license. Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) keep their licenses alongside the source in `src/odii/_vendor`.
 
-## Video credits
-
-The [ODII Studio video](assets/odii-studio.mp4) uses:
-
-- **Footage:** [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), edited.
-- **Music:** "Deliberate Thought" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and faded.
-- **Sound effects:** [Kenney](https://kenney.nl) and artisticdude's [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack), CC0.
-
-The video is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), separately from ODII's code.
+<sub>The Studio clip uses footage from [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, edited. The footage and the clip are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).</sub>
