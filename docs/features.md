@@ -82,6 +82,10 @@ If a pipeline has an ROI crop, a zone or size filter, or a custom hook, tiling a
 
 Ensembles match classes by name. A model that doesn't know a class has no effect on that class's score.
 
+By default, all three merge boxes at the same `iou` that a model uses for its own NMS. Pass `merge_iou` to set the merge overlap separately (`soft_nms` has no overlap threshold, so neither setting changes it), and give `odii.ensemble` one number per model in `weights` to make some count more with `wbf`. The [guide to combining models](combining-models.md) helps you choose both.
+
+In ODII Studio, load two or more models, open **Combine models** on the Inspect tab, and select the models to add to the active one. **Match overlap** and the model weights set `merge_iou` and `weights`. Studio applies your ROI, zone, and filters to every model, and **Code** gives the matching Python. The Compare, Track, and Bench tabs don't combine models.
+
 ### Test-time augmentation
 
 A detector can miss an object in a photo and find it in the mirrored or enlarged version. `odii.tta` runs those versions, maps every box back to the original photo, and merges the boxes that overlap.

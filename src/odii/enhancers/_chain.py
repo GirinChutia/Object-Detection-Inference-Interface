@@ -11,6 +11,8 @@ from __future__ import annotations
 import copy
 import math
 
+import numpy as np
+
 from ..detections import Detections
 from ..pipeline import Pipeline
 from ..post.filters import ClassFilter, SizeFilter, ZoneFilter
@@ -18,6 +20,18 @@ from ..pre.hooks import CLAHE, ComposePre, ROICrop, Windowing
 from ..pre.quality import InputQualityGate
 
 _PIXEL_HOOKS = (Windowing, CLAHE)
+
+
+def check_merge_iou(value) -> float | None:
+    """``merge_iou`` of an enhancer as a float, or ``None`` to merge at the call's ``iou``."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)):
+        raise TypeError(f"merge_iou must be a real number, got {type(value).__name__}")
+    out = float(value)
+    if not 0.0 <= out <= 1.0:
+        raise ValueError(f"merge_iou must be in [0.0, 1.0], got {value!r}")
+    return out
 
 
 def _children(detector) -> list[tuple[str, object]]:

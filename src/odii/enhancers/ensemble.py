@@ -11,6 +11,7 @@ import numpy as np
 
 from odii._kernels import wbf
 from odii.detections import Detections
+from odii.enhancers._chain import check_merge_iou
 from odii.post import apply_per_class_conf, merge_boxes, resolve_per_class_conf
 
 _VALID_MERGERS = ("wbf", "nms", "soft_nms", "diou_nms")
@@ -132,7 +133,14 @@ def _remap_detections(
 
 
 class EnsemblePipeline:
-    """Combine multiple detectors with class-name alignment and WBF/NMS fusion."""
+    """Combine multiple detectors with class-name alignment and WBF/NMS fusion.
+
+    ``weights`` sets how much each detector counts in ``"wbf"``; the other merge
+    methods don't use it. ``merge_iou`` is the overlap at which boxes from different
+    detectors are merged. By default it is the call's ``iou``, which each detector
+    also uses for its own NMS. ``"soft_nms"`` has no overlap
+    threshold, so neither changes it.
+    """
 
     def __init__(
         self,
@@ -140,6 +148,7 @@ class EnsemblePipeline:
         weights: Sequence[float] | None = None,
         merge: str = "wbf",
         inner_conf: float | None = None,
+        merge_iou: float | None = None,
     ) -> None:
         dets = list(detectors)
         if not dets:
@@ -152,6 +161,7 @@ class EnsemblePipeline:
         self.weights = _validate_weights(weights, len(dets))
         self.merge = merge
         self.inner_conf = _validate_inner_conf(inner_conf)
+        self.merge_iou = check_merge_iou(merge_iou)
         self._class_lock = threading.Lock()
         self._class_names, self._name_to_id = _align_class_names(dets)
         self._supports_inner = [_supports_inner_conf(d) for d in dets]
@@ -318,7 +328,8 @@ class EnsemblePipeline:
             ]
             names = list(self._class_names)
             name_to_id = dict(self._name_to_id)
-        fused = self._fuse(aligned, iou_threshold=eff_iou, names=names, name_to_id=name_to_id)
+        merge_iou = eff_iou if self.merge_iou is None else self.merge_iou
+        fused = self._fuse(aligned, iou_threshold=merge_iou, names=names, name_to_id=name_to_id)
         quality = _merge_quality_meta(aligned)
         if quality is not None:
             fused.meta["quality"] = quality

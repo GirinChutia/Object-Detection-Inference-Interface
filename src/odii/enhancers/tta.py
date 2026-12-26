@@ -12,6 +12,7 @@ import numpy as np
 from odii._kernels import wbf
 from odii.detections import Detections
 from odii.enhancers._chain import (
+    check_merge_iou,
     finish_frame,
     lift_spatial,
     prepare_frame,
@@ -198,6 +199,9 @@ class TTAPipeline:
     scale in a single batched forward pass. For nested enhancers or non-``Pipeline``
     detectors, falls back to image-level flips and resizes while propagating
     ``_inner_conf`` when supported.
+
+    ``merge_iou`` is the overlap at which boxes from different views are merged. By
+    default it is the call's ``iou``, which the detector also uses for its own NMS.
     """
 
     def __init__(
@@ -207,6 +211,7 @@ class TTAPipeline:
         scales: Sequence[float] = (1.0,),
         merge: str = "wbf",
         inner_conf: float | None = None,
+        merge_iou: float | None = None,
     ) -> None:
         self.flips = _validate_flips(flips)
         self.scales = _validate_scales(scales)
@@ -215,6 +220,7 @@ class TTAPipeline:
                 f"Invalid merge method {merge!r}. Expected one of {_VALID_MERGERS}."
             )
         self.inner_conf = _validate_inner_conf(inner_conf)
+        self.merge_iou = check_merge_iou(merge_iou)
         self.detector = detector
         self.merge = merge
         self._inner_supports_inner_conf = _supports_inner_conf(detector)
@@ -447,7 +453,8 @@ class TTAPipeline:
                     names = list(d.class_names)
                     break
 
-        fused = self._fuse(passes, names, iou_threshold=eff_iou)
+        merge_iou = eff_iou if self.merge_iou is None else self.merge_iou
+        fused = self._fuse(passes, names, iou_threshold=merge_iou)
         if quality is None:
             quality = _merge_quality_meta(passes)
         if quality is not None:

@@ -105,6 +105,48 @@ curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 
 Before it writes the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each answer names the model that gave it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](docs/deployment.md), or [run the server in Docker](docs/docker.md).
 
+## All features
+
+A check mark means you can use the feature in ODII Studio. The rest work from Python or the command line.
+
+| Feature | What it does | Studio | Code |
+| :--- | :--- | :---: | :--- |
+| **Before the model** | | | |
+| Region crop (ROI) | Searches one part of the photo | ✓ | `ROICrop` |
+| Image quality check | Flags blurry, badly exposed, or blank photos | ✓ | `InputQualityGate` |
+| Contrast boost (CLAHE) | Brings out detail in low-contrast photos | | `CLAHE` |
+| 16-bit images | Runs X-rays, depth maps, and other high-bit-depth images | | `Windowing` |
+| **More than one pass** | | | |
+| Tiling | Searches a large photo piece by piece for small objects | ✓ | `odii.tiled` |
+| Test-time augmentation (TTA) | Searches flipped and resized copies too | ✓ | `odii.tta` |
+| Ensembles | Combines the results of several models | ✓ | `odii.ensemble` |
+| **Merging overlapping boxes** | | | |
+| Weighted Boxes Fusion (WBF) | Averages them | ✓ | `merge="wbf"` |
+| Non-maximum suppression (NMS) | Keeps the box with the best score | ✓ | `merge="nms"` |
+| Soft-NMS | Lowers the scores of overlapping boxes | ✓ | `merge="soft_nms"` |
+| DIoU-NMS | Works like NMS, but spares objects that sit side by side | ✓ | `merge="diou_nms"` |
+| **After the model** | | | |
+| Confidence threshold | Hides boxes with low scores. Python can set one per class | ✓ | `conf=` |
+| Zone, size, and class filters | Keep only the boxes you want | ✓ | `ZoneFilter`, `SizeFilter`, `ClassFilter` |
+| Save results | Writes an annotated image, JSON, CSV, YOLO, or COCO file | ✓ | `odii.io` |
+| **Video** | | | |
+| Object tracking | Gives each object an ID with ByteTrack, C-BIoU, or BoT-SORT | ✓ | `odii.track` |
+| Cameras and streams | Reads video files, webcams, RTSP, and HTTP. Studio takes files and webcams | ✓ | `odii.io.stream` |
+| **Measure and compare** | | | |
+| Compare two models | Shows where they disagree, without labels | ✓ | `odii.diff` |
+| Speed and memory | Times each stage of a model | ✓ | `odii.bench` |
+| Accuracy | Scores a model on your labeled photos (mAP) | | `odii.evaluate` |
+| Rank several models | Measures accuracy and speed in one table | | `odii compare` |
+| Shadow testing | Tries a new model on live traffic without changing the results | | `odii.shadow` |
+| **Put it to use** | | | |
+| ONNX export | Saves a model that runs without PyTorch, and checks it against the original | ✓ | `odii.export` |
+| HTTP server | Takes a photo and returns the objects | | `odii serve` |
+| Docker | Runs the server and Studio in containers | | [Guide](docs/docker.md) |
+| Your own network | Connects a custom PyTorch model | | [Guide](docs/custom-models.md) |
+| Copy code | Gives you the Python for what you set up on screen | ✓ | |
+
+The [features guide](docs/features.md) shows how to use them. To choose a merge method, read [Combine models, passes, and tiles](docs/combining-models.md).
+
 ## Built-in models
 
 These models find the 80 everyday object types in the COCO dataset, such as people, cars, and dogs. ODII downloads RF-DETR and D-FINE for you. For the others, download the weights and pass the path of the file.
@@ -144,3 +186,13 @@ The [test notes](tests/README.md) explain the baselines.
 ## License
 
 ODII is licensed under [Apache-2.0](LICENSE). Earlier versions published under GPL-3.0 keep that license. Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) keep their licenses alongside the source in `src/odii/_vendor`.
+
+## Video credits
+
+The ODII Studio video uses:
+
+- **Footage:** [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), edited.
+- **Music:** "Deliberate Thought" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and faded.
+- **Sound effects:** [Kenney](https://kenney.nl) and artisticdude's [Swishes Sound Pack](https://opengameart.org/content/swishes-sound-pack), CC0.
+
+The video is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), separately from ODII's code.

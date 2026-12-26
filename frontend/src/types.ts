@@ -163,6 +163,8 @@ export interface TiledConfig {
   full_image: boolean;
   drop_cut_boxes: boolean;
   merge: MergeMethod;
+  /** Undefined until the user sets it */
+  merge_iou?: number;
 }
 
 export interface TTAConfig {
@@ -170,9 +172,23 @@ export interface TTAConfig {
   flips: string[];
   scales: number[];
   merge: MergeMethod;
+  /** Undefined until the user sets it */
+  merge_iou?: number;
+}
+
+export interface EnsembleConfig {
+  enabled: boolean;
+  /** Loaded models to combine with the active model */
+  model_ids: string[];
+  merge: MergeMethod;
+  /** Overlap at which two models' boxes are the same object */
+  merge_iou: number;
+  /** By model id. A model that isn't listed gets 1. Only wbf uses them. */
+  weights?: Record<string, number>;
 }
 
 export interface EnhancersConfig {
+  ensemble?: EnsembleConfig;
   tiled?: TiledConfig;
   tta?: TTAConfig;
 }
@@ -184,6 +200,7 @@ export interface PredictRequest {
   conf_floor: number;
   iou?: number;
   enhancers?: {
+    ensemble?: EnsembleConfig;
     tiled?: {
       enabled: boolean;
       tile_size: number;
@@ -191,12 +208,14 @@ export interface PredictRequest {
       full_image: boolean;
       drop_cut_boxes: boolean;
       merge: MergeMethod;
+      merge_iou?: number;
     };
     tta?: {
       enabled: boolean;
       flips: string[];
       scales: number[];
       merge: MergeMethod;
+      merge_iou?: number;
     };
   };
   pre?: {

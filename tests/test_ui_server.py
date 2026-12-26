@@ -1248,3 +1248,434 @@ def test_non_loopback_serve_forever_warns_stderr(tmp_path: Path, capsys):
     err = capsys.readouterr().err
     assert "WARNING" in err
     assert "non-loopback" in err
+
+
+# -- model ensembles ----------------------------------------------------------
+
+_BOX_A = [20, 30, 120, 150]
+_BOX_B = [160, 40, 240, 140]
+_BOX_C = [200, 160, 280, 220]
+
+
+def _register_pair(server, **kwargs):
+    """Two models that share one box, with class lists that only partly overlap."""
+    first = _make_fake_pipeline(
+        boxes=[_BOX_A, _BOX_B], scores=[0.9, 0.8], class_ids=[0, 1], names=["person", "car"],
+        **kwargs,
+    )
+    second = _make_fake_pipeline(
+        boxes=[_BOX_A, _BOX_C], scores=[0.7, 0.6], class_ids=[1, 0], names=["dog", "person"],
+        **kwargs,
+    )
+    return (
+        server.state.register_model(first, target="first"),
+        server.state.register_model(second, target="second"),
+    )
+
+
+def _sample_id(client) -> str:
+    samples = client.get("/api/samples").json()["samples"]
+    return next(s for s in samples if s["kind"] == "image")["id"]
+
+
+def _predict(client, model_id, ensemble_ids=None, **extra):
+    payload = {
+        "model_id": model_id,
+        "source_kind": "sample",
+        "source_id": _sample_id(client),
+        "conf_floor": 0.05,
+        **extra,
+    }
+    if ensemble_ids is not None:
+        enhancers = payload.setdefault("enhancers", {})
+        enhancers["ensemble"] = {"enabled": True, "model_ids": ensemble_ids, "merge": "wbf"}
+    return client.post("/api/predict", json=payload)
+
+
+def _by_class(data) -> dict[str, list[list[int]]]:
+    out: dict[str, list[list[int]]] = {}
+    for name, box in zip(data["class_names"], data["boxes"]):
+        out.setdefault(name, []).append([round(v) for v in box])
+    return out
+
+
+def _assert_unmodified(*entries):
+    for entry in entries:
+        det = entry.detector
+        assert len(det.pre_hooks.hooks) == 0
+        assert det.post_filters == ()
+        assert det.classes is None
+
+
+@pytest.mark.parametrize("merge", ["wbf", "nms", "soft_nms", "diou_nms"])
+def test_predict_ensemble_merges_classes_by_name(studio, merge):
+    server, _ = studio
+    a, b = _register_pair(server)
+    with _client(server.url) as client:
+        res = _predict(
+            client,
+            a.id,
+            enhancers={"ensemble": {"enabled": True, "model_ids": [b.id], "merge": merge}},
+        )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["model_id"] == a.id
+    found = _by_class(data)
+    # the shared box is one "person", although the models number that class differently
+    shared = [_BOX_A, _BOX_A] if merge == "soft_nms" else [_BOX_A]  # soft-NMS only lowers it
+    assert found == {"person": shared, "car": [_BOX_B], "dog": [_BOX_C]}
+    # ids index the merged names (person, car, dog), not either model's own list
+    ids = dict(zip(data["class_names"], data["class_ids"]))
+    assert ids == {"person": 0, "car": 1, "dog": 2}
+    if merge == "wbf":
+        assert data["disagreement"] is not None
+
+
+def test_predict_ensemble_ids_follow_merged_names(studio):
+    server, _ = studio
+    a, b = _register_pair(server)
+    with _client(server.url) as client:
+        data = _predict(client, b.id, [a.id]).json()  # second model is now first
+    merged = ["dog", "person", "car"]
+    assert data["boxes"]
+    assert [merged[i] for i in data["class_ids"]] == data["class_names"]
+
+
+def test_predict_ensemble_ignores_repeats_and_active_model(studio):
+    server, _ = studio
+    a, b = _register_pair(server)
+    with _client(server.url) as client:
+        once = _predict(client, a.id, [b.id]).json()
+        repeated = _predict(client, a.id, [a.id, b.id, b.id]).json()
+        disabled = _predict(
+            client,
+            a.id,
+            enhancers={"ensemble": {"enabled": False, "model_ids": ["nope"], "merge": "bad"}},
+        ).json()
+        alone = _predict(client, a.id).json()
+    for key in ("boxes", "scores", "class_ids", "class_names"):
+        assert repeated[key] == once[key]
+        assert disabled[key] == alone[key]
+
+
+@pytest.mark.parametrize(
+    ("block", "message"),
+    [
+        ({"model_ids": "abc"}, "must be a list"),
+        ({}, "must be a list"),
+        ({"model_ids": [3]}, "must be a list"),
+        ({"model_ids": ["not-loaded"]}, "not loaded"),
+        ({"model_ids": []}, "at least one other"),
+        ({"model_ids": ["SELF"]}, "at least one other"),
+        ({"model_ids": ["OTHER"], "merge": "average"}, "Invalid merge method"),
+    ],
+)
+def test_predict_ensemble_validation(studio, block, message):
+    server, _ = studio
+    a, b = _register_pair(server)
+    ids = block.get("model_ids")
+    if isinstance(ids, list):
+        block = {**block, "model_ids": [{"SELF": a.id, "OTHER": b.id}.get(i, i) for i in ids]}
+    with _client(server.url) as client:
+        res = _predict(client, a.id, enhancers={"ensemble": {"enabled": True, **block}})
+    assert res.status_code == 400
+    assert res.json()["code"] == "BAD_REQUEST"
+    assert message in res.json()["error"]
+
+
+@pytest.mark.parametrize("wrapper", [None, "tiled", "tta", "both"])
+def test_predict_ensemble_filters_every_member(studio, wrapper):
+    server, _ = studio
+    a, b = _register_pair(server)
+    enhancers = {}
+    if wrapper in ("tiled", "both"):
+        # one tile covers the whole image, so the fake boxes stay where they are
+        enhancers["tiled"] = {"enabled": True, "tile_size": 640}
+    if wrapper in ("tta", "both"):
+        enhancers["tta"] = {"enabled": True, "flips": [], "scales": [1.0]}
+    zone = {"polygons": [[[0, 0], [150, 0], [150, 240], [0, 240]]]}
+    with _client(server.url) as client:
+        # only the shared box is inside the zone
+        zoned = _predict(
+            client, a.id, [b.id], enhancers=dict(enhancers), post={"zone": zone}
+        ).json()
+        # drops the two smallest boxes, one from each model
+        sized = _predict(
+            client, a.id, [b.id], enhancers=dict(enhancers), post={"size": {"min_area": 9000}}
+        ).json()
+        # the fakes ignore the pixels, so every member's boxes shift by the ROI offset,
+        # once, however many wrappers there are
+        cropped = _predict(
+            client, a.id, [b.id], enhancers=dict(enhancers), pre={"roi": [10, 5, 320, 240]}
+        ).json()
+    assert [[round(v) for v in box] for box in zoned["boxes"]] == [_BOX_A]
+    assert _by_class(sized) == {"person": [_BOX_A]}
+    shifted = sorted([x1 + 10, y1 + 5, x2 + 10, y2 + 5] for x1, y1, x2, y2 in
+                     (_BOX_A, _BOX_B, _BOX_C))
+    assert sorted([round(v) for v in box] for box in cropped["boxes"]) == shifted
+    _assert_unmodified(a, b)
+
+
+def test_predict_ensemble_with_tiling(studio):
+    server, _ = studio
+    a, b = _register_pair(server)
+    tiled = {"tiled": {"enabled": True, "tile_size": 180, "full_image": True}}
+    with _client(server.url, timeout=15.0) as client:
+        res = _predict(client, a.id, [b.id], enhancers=tiled)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["tile_grid"]) > 1
+    assert set(data["class_names"]) == {"person", "car", "dog"}
+    assert len(data["boxes"]) > 3
+    _assert_unmodified(a, b)
+
+
+def test_ensemble_class_filter_across_class_lists(studio):
+    from odii.ui.api import _build_wrapped_detector
+    from odii.ui.state import APIError
+
+    server, _ = studio
+    a, b = _register_pair(server)
+    img = np.zeros((240, 320, 3), dtype=np.uint8)
+
+    def run(classes):
+        det, _, _ = _build_wrapped_detector(
+            a.detector, members=(b.detector,), classes=classes
+        )
+        return det(img, conf=0.05)
+
+    # "car" is unknown to the second model, "dog" to the first
+    cars = run(["car"])
+    assert cars.labels() == ["car"]
+    assert cars.scores.tolist() == pytest.approx([0.8])  # not halved by the model without it
+    assert run(["dog"]).labels() == ["dog"]
+    assert sorted(run(["person", "car"]).labels()) == ["car", "person"]
+    assert run([]).labels() == []
+    with pytest.raises(APIError, match="No combined model has these classes"):
+        run(["car", "zebra"])
+    _assert_unmodified(a, b)
+
+
+def test_ensemble_filters_need_pipelines(studio):
+    from odii.ui.api import _build_wrapped_detector
+    from odii.ui.state import APIError
+
+    server, _ = studio
+    a, _ = _register_pair(server)
+
+    def opaque(image, conf=0.5, iou=0.45):
+        return Detections.empty(["person"])
+
+    with pytest.raises(APIError, match="ODII pipeline"):
+        _build_wrapped_detector(
+            a.detector, members=(opaque,), post={"size": {"min_area": 10}}
+        )
+    det, _, _ = _build_wrapped_detector(a.detector, members=(opaque,))
+    assert det.detectors == [a.detector, opaque]
+
+
+def test_ensemble_locks_every_member_without_deadlock(studio):
+    server, _ = studio
+    a, b = _register_pair(server, is_torch=True, delay_s=0.02)
+    results: list[int] = []
+
+    with _client(server.url, timeout=30.0) as client:
+        sample = _sample_id(client)
+
+        def _call(first, second):
+            r = client.post(
+                "/api/predict",
+                json={
+                    "model_id": first,
+                    "source_kind": "sample",
+                    "source_id": sample,
+                    "enhancers": {"ensemble": {"enabled": True, "model_ids": [second]}},
+                },
+            )
+            results.append(r.status_code)
+
+        def _alone(model_id):
+            r = client.post(
+                "/api/predict",
+                json={"model_id": model_id, "source_kind": "sample", "source_id": sample},
+            )
+            results.append(r.status_code)
+
+        # opposite model order, plus single-model requests competing for the same locks
+        pairs = [(a.id, b.id), (b.id, a.id)] * 6
+        threads = [threading.Thread(target=_call, args=p, daemon=True) for p in pairs]
+        threads += [threading.Thread(target=_alone, args=(i,), daemon=True) for i in (a.id, b.id)]
+        for t in threads:
+            t.start()
+        deadline = time.monotonic() + 20.0
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()))
+        assert not any(t.is_alive() for t in threads), "requests deadlocked"
+
+    assert results == [200] * 14
+    assert a.detector.model.max_active == 1
+    assert b.detector.model.max_active == 1
+
+
+def test_run_locked_takes_locks_in_id_order(studio):
+    from odii.ui.api import _run_locked
+
+    server, _ = studio
+    entries = sorted(_register_pair(server, is_torch=True), key=lambda e: e.id)
+    taken: list[str] = []
+
+    class _Spy:
+        def __init__(self, name):
+            self.name = name
+
+        def __enter__(self):
+            taken.append(self.name)
+
+        def __exit__(self, *exc):
+            taken.append(f"-{self.name}")
+
+    for entry in entries:
+        entry.lock = _Spy(entry.id)
+    first, second = (e.id for e in entries)
+    for order in (entries, entries[::-1]):
+        taken.clear()
+        _run_locked(order[0], lambda: taken.append("run"), order[1])
+        assert taken == [first, second, "run", f"-{second}", f"-{first}"]
+
+
+def test_compare_track_and_bench_reject_ensemble(studio):
+    server, _ = studio
+    a, b = _register_pair(server)
+    block = {"ensemble": {"enabled": True, "model_ids": [b.id]}}
+    with _client(server.url) as client:
+        sample = _sample_id(client)
+        source = {"source_kind": "sample", "source_id": sample}
+        requests = [
+            ("/api/diff", {**source, "baseline": {"model_id": a.id, "enhancers": block},
+                           "candidate": {"model_id": b.id}}),
+            ("/api/diff", {**source, "baseline": {"model_id": a.id},
+                           "candidate": {"model_id": b.id, "enhancers": block}}),
+            ("/api/track/start", {**source, "model_id": a.id, "enhancers": block}),
+            ("/api/bench", {"model_id": a.id, "enhancers": block}),
+        ]
+        for path, payload in requests:
+            res = client.post(path, json=payload)
+            assert res.status_code == 400, path
+            assert res.json() == {
+                "error": "Combining models is only supported in Inspect",
+                "code": "BAD_REQUEST",
+            }
+
+
+def _scores(data) -> dict[str, float]:
+    return {n: round(s, 3) for n, s in zip(data["class_names"], data["scores"])}
+
+
+def test_predict_ensemble_weights_follow_their_models(studio):
+    server, _ = studio
+    a, b = _register_pair(server)
+
+    def run(client, ids, weights):
+        block = {"enabled": True, "model_ids": ids, "weights": weights}
+        res = _predict(client, a.id, enhancers={"ensemble": block})
+        assert res.status_code == 200, res.text
+        return _scores(res.json())
+
+    with _client(server.url) as client:
+        plain = run(client, [b.id], None)
+        assert run(client, [b.id], {}) == plain
+        assert run(client, [b.id], {a.id: 1, b.id: 1}) == plain
+        # "car" is only the first model's and "dog" only the second's
+        first = run(client, [b.id], {a.id: 3})
+        second = run(client, [b.id], {b.id: 3})
+        # the active model and repeats in model_ids don't move the weights along
+        assert run(client, [a.id, b.id, b.id], {b.id: 3}) == second
+        assert run(client, [b.id, a.id], {a.id: 3}) == first
+    # the shared box is (0.9 * w1 + 0.7 * w2) / (w1 + w2)
+    assert first["person"] == pytest.approx(0.85)
+    assert second["person"] == pytest.approx(0.75)
+
+
+@pytest.mark.parametrize(
+    ("weights", "message"),
+    [
+        ([1, 2], "must map model ids"),
+        ({"nope": 1}, "aren't being combined"),
+        ({"A": -1}, "finite and >= 0"),
+        ({"A": "nan"}, "finite"),
+        ({"A": float("inf")}, "finite"),
+        ({"A": True}, "Invalid ensemble.weights"),
+        ({"A": None}, "must be numbers"),
+        ({"A": 0, "B": 0}, "sum must be > 0"),
+    ],
+)
+def test_predict_ensemble_weights_validation(studio, weights, message):
+    server, _ = studio
+    a, b = _register_pair(server)
+    if isinstance(weights, dict):
+        weights = {{"A": a.id, "B": b.id}.get(k, k): v for k, v in weights.items()}
+    block = {"enabled": True, "model_ids": [b.id], "weights": weights}
+    with _client(server.url) as client:
+        # written by hand, because httpx won't send Infinity
+        body = json.dumps({
+            "model_id": a.id, "source_kind": "sample", "source_id": _sample_id(client),
+            "enhancers": {"ensemble": block},
+        })
+        res = client.post(
+            "/api/predict", content=body, headers={"Content-Type": "application/json"}
+        )
+    assert res.status_code == 400, res.text
+    assert res.json()["code"] == "BAD_REQUEST"
+    assert message in res.json()["error"]
+
+
+@pytest.mark.parametrize("block", ["ensemble", "tiled", "tta"])
+def test_predict_merge_iou(studio, block):
+    server, _ = studio
+    a, b = _register_pair(server)
+
+    def request(client, value):
+        enhancers = {block: {"enabled": True, "tile_size": 640, "model_ids": [b.id]}}
+        if value != "missing":
+            enhancers[block]["merge_iou"] = value
+        if block != "ensemble":
+            # both models' "person" boxes overlap fully, so merge boxes that don't
+            enhancers["ensemble"] = {"enabled": True, "model_ids": [b.id]}
+        return _predict(client, a.id, enhancers=enhancers)
+
+    from odii.ui import api as ui_api
+
+    built = []
+    original = ui_api._build_wrapped_detector
+
+    def spy(*args, **kwargs):
+        out = original(*args, **kwargs)
+        built.append(out[0])
+        return out
+
+    with patch.object(ui_api, "_build_wrapped_detector", spy), _client(server.url) as client:
+        old = request(client, "missing").json()
+        explicit_null = request(client, None).json()
+        assert request(client, 0.8).status_code == 200
+        for bad in (1.5, -0.1, "x", True):
+            res = request(client, bad)
+            assert res.status_code == 400, bad
+            assert f"{block}.merge_iou" in res.json()["error"]
+    assert explicit_null["boxes"] == old["boxes"]
+    assert [d.merge_iou for d in built[:3]] == [None, None, 0.8]
+
+
+def test_diff_accepts_merge_iou(studio):
+    server, _ = studio
+    a, _ = _register_pair(server)
+    with _client(server.url) as client:
+        source = {"source_kind": "sample", "source_id": _sample_id(client)}
+
+        def diff(value):
+            side = {"model_id": a.id, "enhancers": {"tta": {"enabled": True, "merge_iou": value}}}
+            return client.post(
+                "/api/diff", json={**source, "baseline": side, "candidate": {"model_id": a.id}}
+            )
+
+        assert diff(0.6).status_code == 200
+        assert diff(2).status_code == 400

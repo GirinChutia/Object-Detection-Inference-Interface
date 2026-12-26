@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from email import policy as email_policy
 from email.message import Message
 from email.parser import BytesParser
@@ -55,9 +55,17 @@ _SENSITIVE_PREFIXES = (
 )
 
 
-def _run_locked(entry: LoadedModelEntry, fn):
-    lock = nullcontext() if _concurrency_safe(entry.detector) else entry.lock
-    with lock:
+def _run_locked(entry: LoadedModelEntry, fn, *others: LoadedModelEntry):
+    """Call ``fn`` holding the lock of every model it runs.
+
+    Locks are taken in model id order, so that two requests that share models
+    can't each hold one and wait for the other.
+    """
+    entries = {e.id: e for e in (entry, *others)}
+    with ExitStack() as locks:
+        for model_id in sorted(entries):
+            if not _concurrency_safe(entries[model_id].detector):
+                locks.enter_context(entries[model_id].lock)
         return fn()
 
 
@@ -176,23 +184,17 @@ def _as_optional_int(value: Any, name: str) -> int | None:
         raise APIError(400, f"Invalid {name}: {value!r}", code="BAD_REQUEST") from exc
 
 
-def _build_wrapped_detector(
-    base_detector: Any,
-    *,
-    enhancers: dict[str, Any] | None = None,
-    pre: dict[str, Any] | None = None,
-    post: dict[str, Any] | None = None,
-    classes: list[str] | None = None,
-) -> tuple[Any, tuple[int, int, int, int] | None, dict[str, Any] | None]:
-    """Return ``(wrapped_detector, roi_xyxy, tiled_cfg)`` without mutating ``base_detector``."""
-    det = base_detector
+def _apply_frame_options(
+    det: Any,
+    pre: dict[str, Any],
+    post: dict[str, Any],
+    classes: list[str] | None,
+) -> tuple[Any, tuple[int, int, int, int] | None]:
+    """Return ``(detector, roi_xyxy)`` with the ROI, filters and classes on a shallow copy.
+
+    Only a ``Pipeline`` takes these options. Anything else is returned unchanged.
+    """
     roi_xyxy: tuple[int, int, int, int] | None = None
-    tiled_cfg: dict[str, Any] | None = None
-
-    pre = pre or {}
-    post = post or {}
-    enhancers = enhancers or {}
-
     need_pipe_copy = False
     new_pre_hooks = None
     new_post_filters = None
@@ -258,6 +260,88 @@ def _build_wrapped_detector(
             if classes is not None:
                 det.classes = list(classes)
 
+    return det, roi_xyxy
+
+
+def _wants_frame_options(
+    pre: dict[str, Any], post: dict[str, Any], classes: list[str] | None
+) -> bool:
+    zone = post.get("zone")
+    size = post.get("size")
+    return (
+        pre.get("roi") is not None
+        or classes is not None
+        or (isinstance(zone, dict) and bool(zone.get("polygons")))
+        or (
+            isinstance(size, dict)
+            and any(size.get(k) not in (None, "") for k in ("min_area", "max_area"))
+        )
+    )
+
+
+def _build_wrapped_detector(
+    base_detector: Any,
+    *,
+    members: tuple[Any, ...] = (),
+    weights: list[float] | None = None,
+    enhancers: dict[str, Any] | None = None,
+    pre: dict[str, Any] | None = None,
+    post: dict[str, Any] | None = None,
+    classes: list[str] | None = None,
+) -> tuple[Any, tuple[int, int, int, int] | None, dict[str, Any] | None]:
+    """Return ``(wrapped_detector, roi_xyxy, tiled_cfg)`` without mutating any detector.
+
+    ``members`` are the detectors to ensemble with ``base_detector``, which stays first.
+    ``weights`` has one number for each of them, in the same order.
+    """
+    tiled_cfg: dict[str, Any] | None = None
+
+    pre = pre or {}
+    post = post or {}
+    enhancers = enhancers or {}
+
+    if not members:
+        det, roi_xyxy = _apply_frame_options(base_detector, pre, post, classes)
+    else:
+        detectors = (base_detector, *members)
+        if _wants_frame_options(pre, post, classes) and not all(
+            isinstance(d, Pipeline) for d in detectors
+        ):
+            raise APIError(
+                400,
+                "ROI, zone, size and class filters need every combined model to be an "
+                "ODII pipeline",
+                code="BAD_REQUEST",
+            )
+        if classes is not None:
+            known = {n for d in detectors for n in getattr(d, "class_names", ())}
+            unknown = [c for c in classes if c not in known]
+            if unknown:
+                raise APIError(
+                    400, f"No combined model has these classes: {unknown}", code="BAD_REQUEST"
+                )
+        applied = []
+        for d in detectors:
+            # A member keeps only the classes it knows. With none of them it returns no
+            # boxes, and the ensemble doesn't count it against classes it doesn't have.
+            own = None
+            if classes is not None:
+                own = [c for c in classes if c in getattr(d, "class_names", ())]
+            applied.append(_apply_frame_options(d, pre, post, own))
+        roi_xyxy = applied[0][1]
+
+        from ..enhancers.ensemble import ensemble
+
+        ens_raw = enhancers.get("ensemble") or {}
+        merge = str(ens_raw.get("merge", "wbf"))
+        merge_iou = _as_unit_float(ens_raw.get("merge_iou"), "ensemble.merge_iou")
+        try:
+            det = ensemble(
+                [d for d, _ in applied], weights=weights, merge=merge, merge_iou=merge_iou
+            )
+        except (TypeError, ValueError) as exc:
+            raise APIError(400, str(exc), code="BAD_REQUEST") from exc
+
     tiled_raw = enhancers.get("tiled")
     if isinstance(tiled_raw, dict) and tiled_raw.get("enabled"):
         from ..enhancers.tiled import tiled
@@ -268,6 +352,7 @@ def _build_wrapped_detector(
         full_image = bool(tiled_raw.get("full_image", True))
         drop_cut_boxes = bool(tiled_raw.get("drop_cut_boxes", True))
         merge = str(tiled_raw.get("merge", "wbf"))
+        merge_iou = _as_unit_float(tiled_raw.get("merge_iou"), "tiled.merge_iou")
         try:
             det = tiled(
                 det,
@@ -276,6 +361,7 @@ def _build_wrapped_detector(
                 full_image=full_image,
                 drop_cut_boxes=drop_cut_boxes,
                 merge=merge,
+                merge_iou=merge_iou,
             )
         except (TypeError, ValueError) as exc:
             raise APIError(400, str(exc), code="BAD_REQUEST") from exc
@@ -300,12 +386,79 @@ def _build_wrapped_detector(
             parsed_scales.append(fs)
         scales = tuple(parsed_scales)
         merge = str(tta_raw.get("merge", "wbf"))
+        merge_iou = _as_unit_float(tta_raw.get("merge_iou"), "tta.merge_iou")
         try:
-            det = tta(det, flips=flips, scales=scales, merge=merge)
+            det = tta(det, flips=flips, scales=scales, merge=merge, merge_iou=merge_iou)
         except (TypeError, ValueError) as exc:
             raise APIError(400, str(exc), code="BAD_REQUEST") from exc
 
     return det, roi_xyxy, tiled_cfg
+
+
+def _ensemble_members(
+    state: StudioState, entry: LoadedModelEntry, enhancers: dict[str, Any]
+) -> list[LoadedModelEntry]:
+    """The loaded models to combine with ``entry``, or ``[]`` when not ensembling.
+
+    Repeated ids and the id of ``entry`` itself are ignored.
+    """
+    raw = enhancers.get("ensemble")
+    if not isinstance(raw, dict) or not raw.get("enabled"):
+        return []
+    ids = raw.get("model_ids")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise APIError(400, "ensemble.model_ids must be a list of model ids", code="BAD_REQUEST")
+    members: list[LoadedModelEntry] = []
+    for model_id in dict.fromkeys(ids):
+        if model_id == entry.id:
+            continue
+        try:
+            members.append(state.get_model(model_id))
+        except APIError as exc:
+            raise APIError(400, str(exc), code="BAD_REQUEST") from exc
+    if not members:
+        raise APIError(
+            400, "ensemble.model_ids needs at least one other loaded model", code="BAD_REQUEST"
+        )
+    return members
+
+
+def _ensemble_weights(
+    enhancers: dict[str, Any], combined: list[LoadedModelEntry]
+) -> list[float] | None:
+    """``ensemble.weights`` (model id to number) as a list in the order of ``combined``.
+
+    A model that isn't listed gets 1. ``odii.ensemble`` checks the range of the numbers.
+    """
+    raw = (enhancers.get("ensemble") or {}).get("weights")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise APIError(
+            400, "ensemble.weights must map model ids to numbers", code="BAD_REQUEST"
+        )
+    unknown = sorted(set(raw) - {e.id for e in combined})
+    if unknown:
+        raise APIError(
+            400,
+            f"ensemble.weights has ids that aren't being combined: {unknown}",
+            code="BAD_REQUEST",
+        )
+    weights = []
+    for e in combined:
+        value = _as_optional_float(raw.get(e.id, 1.0), "ensemble.weights")
+        if value is None:
+            raise APIError(400, "ensemble.weights values must be numbers", code="BAD_REQUEST")
+        weights.append(value)
+    return weights
+
+
+def _reject_ensemble(enhancers: Any) -> None:
+    """Refuse an ensemble block where only the Inspect prediction supports one."""
+    if isinstance(enhancers, dict) and enhancers.get("ensemble") is not None:
+        raise APIError(
+            400, "Combining models is only supported in Inspect", code="BAD_REQUEST"
+        )
 
 
 def _tile_grid_coords(
@@ -655,18 +808,23 @@ def handle_predict(state: StudioState, payload: dict[str, Any]) -> dict[str, Any
     pre = payload.get("pre") or {}
     post = payload.get("post") or {}
 
-    try:
-        img = _load_for(entry.detector, media.path)
-    except (ValueError, FileNotFoundError) as exc:
-        raise APIError(400, str(exc), code="BAD_REQUEST") from exc
-
-    h, w = img.shape[:2]
+    members = _ensemble_members(state, entry, enhancers)
+    weights = _ensemble_weights(enhancers, [entry, *members]) if members else None
     det, roi_xyxy, tiled_cfg = _build_wrapped_detector(
         entry.detector,
+        members=tuple(m.detector for m in members),
+        weights=weights,
         enhancers=enhancers,
         pre=pre,
         post=post,
     )
+
+    try:
+        img = _load_for(det if members else entry.detector, media.path)
+    except (ValueError, FileNotFoundError) as exc:
+        raise APIError(400, str(exc), code="BAD_REQUEST") from exc
+
+    h, w = img.shape[:2]
     quality = _compute_quality(img, pre)
     tile_grid = _tile_grid_coords(img, tiled_cfg, roi_xyxy)
 
@@ -676,7 +834,7 @@ def handle_predict(state: StudioState, payload: dict[str, Any]) -> dict[str, Any
 
     t0 = time.perf_counter()
     try:
-        dets: Detections = _run_locked(entry, lambda: det(img, **call_kwargs))
+        dets: Detections = _run_locked(entry, lambda: det(img, **call_kwargs), *members)
     except ValueError as exc:
         raise APIError(400, str(exc), code="BAD_REQUEST") from exc
     latency_ms = (time.perf_counter() - t0) * 1000.0
@@ -783,6 +941,9 @@ def handle_diff(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
             "source_kind, source_id, baseline, and candidate are required",
             code="BAD_REQUEST",
         )
+
+    for cfg in (payload, baseline_cfg, candidate_cfg):
+        _reject_ensemble(cfg.get("enhancers"))
 
     iou_match = _as_unit_float(payload.get("iou_match"), "iou_match")
     iou_match = 0.5 if iou_match is None else iou_match
@@ -1055,6 +1216,7 @@ def handle_track_start(state: StudioState, payload: dict[str, Any]) -> dict[str,
             code="BAD_REQUEST",
         )
 
+    _reject_ensemble(payload.get("enhancers"))
     entry = state.get_model(str(model_id))
     media = state.resolve_media(str(source_kind), str(source_id))
     tracker_kind = str(payload.get("tracker", "bytetrack"))
@@ -1237,6 +1399,7 @@ def handle_bench(state: StudioState, payload: dict[str, Any]) -> dict[str, Any]:
     model_id = payload.get("model_id")
     if not model_id:
         raise APIError(400, "model_id is required", code="BAD_REQUEST")
+    _reject_ensemble(payload.get("enhancers"))
     entry = state.get_model(str(model_id))
 
     source_kind = payload.get("source_kind")

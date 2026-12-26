@@ -8,7 +8,13 @@ import numpy as np
 
 from odii._kernels import wbf
 from odii.detections import Detections
-from odii.enhancers._chain import finish_frame, lift_spatial, prepare_frame, rejected_result
+from odii.enhancers._chain import (
+    check_merge_iou,
+    finish_frame,
+    lift_spatial,
+    prepare_frame,
+    rejected_result,
+)
 from odii.pipeline import _load_for
 from odii.post import apply_per_class_conf, merge_boxes, resolve_per_class_conf
 
@@ -202,6 +208,9 @@ class TiledPipeline:
 
     With ``drop_cut_boxes`` on (the default), a tile box cut by an interior tile
     border is dropped when another pass sees the whole object.
+
+    ``merge_iou`` is the overlap at which boxes from different passes are merged. By
+    default it is the call's ``iou``, which the detector also uses for its own NMS.
     """
 
     def __init__(
@@ -214,6 +223,7 @@ class TiledPipeline:
         inner_conf: float | None = None,
         batch_size: int = 8,
         drop_cut_boxes: bool = True,
+        merge_iou: float | None = None,
     ) -> None:
         self.tile_size = _normalize_tile_size(tile_size)
         if isinstance(overlap, bool) or not isinstance(
@@ -243,6 +253,7 @@ class TiledPipeline:
         self.overlap = overlap_f
         self.full_image = bool(full_image)
         self.merge = merge
+        self.merge_iou = check_merge_iou(merge_iou)
         self.batch_size = _validate_batch_size(batch_size)
         if not isinstance(drop_cut_boxes, bool):
             raise TypeError(
@@ -392,7 +403,8 @@ class TiledPipeline:
                 passes, rects, (h, w), self.tile_size, names, eff_conf, default_scalar_conf
             )
 
-        fused = self._fuse(passes, names, iou_threshold=eff_iou)
+        merge_iou = eff_iou if self.merge_iou is None else self.merge_iou
+        fused = self._fuse(passes, names, iou_threshold=merge_iou)
         if quality is None:
             quality = _merge_quality_meta(passes)
         if quality is not None:

@@ -34,6 +34,7 @@ import type {
   CanvasTool,
   CatalogModel,
   DetectionItem,
+  EnsembleConfig,
   LoadedModel,
   LocalFile,
   MediaItem,
@@ -78,6 +79,49 @@ interface InspectWorkspaceProps {
 }
 
 type SortKey = 'index' | 'className' | 'score' | 'area' | 'disagreement';
+
+function MatchOverlap({
+  id,
+  value,
+  merge,
+  disabled,
+  tip,
+  onChange,
+}: {
+  id: string;
+  value: number;
+  merge: MergeMethod;
+  disabled: boolean;
+  tip: string;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <div>
+      <div className="flex justify-between text-[11px] text-[var(--ink-muted)] mb-0.5">
+        <span className="inline-flex items-center gap-1.5">
+          <label htmlFor={id}>Match overlap</label>
+          <InfoTip label="About match overlap" text={tip} />
+        </span>
+        <span className="font-mono tabular-nums">{value.toFixed(2)}</span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        min={0.1}
+        max={0.95}
+        step={0.01}
+        // soft-NMS lowers scores by how much boxes overlap, with no threshold
+        disabled={disabled || merge === 'soft_nms'}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="odii-slider"
+      />
+      {merge === 'soft_nms' && (
+        <p className="text-[11px] text-[var(--ink-muted)]">soft_nms doesn't use it.</p>
+      )}
+    </div>
+  );
+}
 
 export function InspectWorkspace({
   loadedModels,
@@ -150,6 +194,52 @@ export function InspectWorkspace({
   });
   const [ttaScalesPreset, setTtaScalesPreset] = useState('1.0');
   const [showTileGrid, setShowTileGrid] = useState(true);
+  const [ensembleOpen, setEnsembleOpen] = useState(false);
+  const [ensemble, setEnsemble] = useState<EnsembleConfig>({
+    enabled: false,
+    model_ids: [],
+    merge: 'wbf',
+    merge_iou: 0.55,
+  });
+  // by model id, as typed; empty or missing means 1
+  const [weightText, setWeightText] = useState<Record<string, string>>({});
+  const weightOf = (id: string) => (weightText[id] ? Number(weightText[id]) : 1);
+
+  // The selection can name a model that has since been unloaded or become the active one,
+  // so what is sent and shown is worked out from the models that are loaded now.
+  const otherModels = loadedModels.filter((m) => m.id !== activeModel?.id);
+  const members = ensemble.enabled
+    ? otherModels.filter((m) => ensemble.model_ids.includes(m.id))
+    : [];
+  const combined = members.length > 0 && activeModel ? [activeModel, ...members] : [];
+  const weighted = ensemble.merge === 'wbf' && combined.some((m) => weightOf(m.id) !== 1);
+  const ensembleKey =
+    members.length > 0
+      ? JSON.stringify({
+          enabled: true,
+          model_ids: members.map((m) => m.id),
+          merge: ensemble.merge,
+          merge_iou: ensemble.merge_iou,
+          weights: weighted
+            ? Object.fromEntries(combined.map((m) => [m.id, weightOf(m.id)]))
+            : undefined,
+        })
+      : '';
+  const ensembleRequest = useMemo<EnsembleConfig | undefined>(
+    () => (ensembleKey ? JSON.parse(ensembleKey) : undefined),
+    [ensembleKey],
+  );
+
+  // The IoU slider matters when any model that runs has NMS, not only the active one.
+  const nmsFree = (combined.length > 0 ? combined : [activeModel]).every((m) => m?.nms === 'none');
+
+  // An untouched Match overlap on tiling or TTA merges as Studio did before it had one:
+  // at the model's own IoU, which is sent when a model has NMS. When all are NMS-free,
+  // nothing is sent, and a wrapper around another wrapper falls back to 0.45.
+  const ownIou = Math.min(0.95, Math.max(0.1, Number(activeModel?.default_iou || 0.45)));
+  const tiledIouDefault = nmsFree && members.length > 0 ? 0.45 : ownIou;
+  const ttaIouDefault = nmsFree && (members.length > 0 || tiled.enabled) ? 0.45 : ownIou;
+  const sentIou = (chosen: number | undefined) => chosen ?? (nmsFree ? undefined : ownIou);
 
   // Pre / Post controls
   const [prePostOpen, setPrePostOpen] = useState(false);
@@ -259,7 +349,8 @@ export function InspectWorkspace({
         nms: activeModel?.nms ?? null,
         sourceKind: activeMedia?.source_kind ?? null,
         sourceId: activeMedia?.id ?? null,
-        iou: activeModel?.nms === 'none' ? null : iou,
+        iou: nmsFree ? null : iou,
+        ensemble: ensembleKey,
         tiled,
         tta,
         roi,
@@ -275,6 +366,8 @@ export function InspectWorkspace({
       activeMedia?.source_kind,
       activeMedia?.id,
       iou,
+      nmsFree,
+      ensembleKey,
       tiled,
       tta,
       roi,
@@ -310,10 +403,11 @@ export function InspectWorkspace({
         source_kind: activeMedia.source_kind,
         source_id: activeMedia.id,
         conf_floor: 0.05,
-        iou: activeModel.nms === 'none' ? undefined : iouVal,
+        iou: nmsFree ? undefined : iouVal,
         enhancers: {
-          tiled: tiled.enabled ? tiled : undefined,
-          tta: tta.enabled ? tta : undefined,
+          ensemble: ensembleRequest,
+          tiled: tiled.enabled ? { ...tiled, merge_iou: sentIou(tiled.merge_iou) } : undefined,
+          tta: tta.enabled ? { ...tta, merge_iou: sentIou(tta.merge_iou) } : undefined,
         },
         pre: {
           roi: roi || undefined,
@@ -345,6 +439,8 @@ export function InspectWorkspace({
       activeModel,
       activeMedia,
       iou,
+      nmsFree,
+      ensembleRequest,
       tiled,
       tta,
       roi,
@@ -376,6 +472,7 @@ export function InspectWorkspace({
     activeMedia?.source_kind,
     activeMedia?.id,
     appliedIou,
+    ensembleKey,
     tiled,
     tta,
     roi,
@@ -707,13 +804,33 @@ export function InspectWorkspace({
   const qualityDark =
     quality == null ? null : (quality.dark_ratio ?? null);
 
+  // Copy code passes merge_iou only where it differs from what the call would merge at
+  const codeIou = (merge: MergeMethod, value: number, nmsFreeDefault: number) =>
+    merge === 'soft_nms' || value === (nmsFree ? nmsFreeDefault : appliedIou) ? undefined : value;
+
   const codeState = {
     model: activeModel,
     imageName: activeMedia?.name || 'image.jpg',
     conf,
     iou: appliedIou,
-    tiled,
-    tta,
+    ensemble:
+      members.length > 0
+        ? {
+            members,
+            merge: ensemble.merge,
+            mergeIou: codeIou(
+              ensemble.merge,
+              ensemble.merge_iou,
+              tiled.enabled || tta.enabled ? 0.45 : ownIou,
+            ),
+            weights: weighted ? combined.map((m) => weightOf(m.id)) : undefined,
+          }
+        : null,
+    tiled: {
+      ...tiled,
+      merge_iou: codeIou(tiled.merge, tiled.merge_iou ?? tiledIouDefault, tiledIouDefault),
+    },
+    tta: { ...tta, merge_iou: codeIou(tta.merge, tta.merge_iou ?? ttaIouDefault, ttaIouDefault) },
     roi,
     zone,
     zoneMode,
@@ -954,16 +1071,16 @@ export function InspectWorkspace({
                     </label>
                     <InfoTip
                       label="About IoU threshold"
-                      text="Overlap limit used by non-maximum suppression to merge duplicate boxes. Unused on NMS-free architectures like RF-DETR and D-FINE."
+                      text="Overlap limit for a model's own non-maximum suppression, which removes duplicate boxes. NMS-free architectures like RF-DETR and D-FINE don't use it. Tiling, TTA and combined models have their own Match overlap."
                     />
-                    {activeModel?.nms === 'none' && (
+                    {nmsFree && (
                       <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--bg-well)] text-[var(--ink-muted)] border border-[var(--border-subtle)]">
                         NMS-free
                       </span>
                     )}
                   </span>
                   <span className="font-mono text-[12px] tabular-nums text-[var(--ink)]">
-                    {activeModel?.nms === 'none' ? 'n/a' : iou.toFixed(2)}
+                    {nmsFree ? 'n/a' : iou.toFixed(2)}
                   </span>
                 </div>
                 <input
@@ -973,7 +1090,7 @@ export function InspectWorkspace({
                   max={0.95}
                   step={0.01}
                   value={iou}
-                  disabled={activeModel?.nms === 'none'}
+                  disabled={nmsFree}
                   onChange={(e) => setIou(Number(e.target.value))}
                   onPointerUp={() => setAppliedIou(iou)}
                   onKeyUp={() => setAppliedIou(iou)}
@@ -1078,6 +1195,15 @@ export function InspectWorkspace({
                       className="odii-slider"
                     />
                   </div>
+
+                  <MatchOverlap
+                    id="inspect-tiled-match"
+                    merge={tiled.merge}
+                    value={tiled.merge_iou ?? tiledIouDefault}
+                    disabled={!tiled.enabled}
+                    tip="Match overlap is how much boxes from two tiles must overlap to count as the same object."
+                    onChange={(merge_iou) => setTiled((t) => ({ ...t, merge_iou }))}
+                  />
 
                   <label className="flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
                     <input
@@ -1230,6 +1356,160 @@ export function InspectWorkspace({
                       </select>
                     </div>
                   </div>
+
+                  <MatchOverlap
+                    id="inspect-tta-match"
+                    merge={tta.merge}
+                    value={tta.merge_iou ?? ttaIouDefault}
+                    disabled={!tta.enabled}
+                    tip="Match overlap is how much boxes from two passes must overlap to count as the same object."
+                    onChange={(merge_iou) => setTta((t) => ({ ...t, merge_iou }))}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Ensemble Accordion */}
+            <div className="border-b border-[var(--border-subtle)]">
+              <div className="flex items-center hover:bg-[var(--bg-hover)] transition-colors pr-3">
+                <button
+                  type="button"
+                  onClick={() => setEnsembleOpen((v) => !v)}
+                  className="flex-1 min-w-0 flex items-center gap-1.5 pl-3 pr-1.5 py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] text-left"
+                  aria-expanded={ensembleOpen}
+                >
+                  <span>Combine models</span>
+                  {members.length > 0 && (
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-[3px] bg-[var(--optic-soft)] text-[var(--optic)]">
+                      {members.length + 1} models
+                    </span>
+                  )}
+                </button>
+                <InfoTip
+                  label="About combining models"
+                  text="Runs several loaded models on the image and merges their boxes, matching classes by name. Each added model adds its own run time."
+                />
+                <button
+                  type="button"
+                  onClick={() => setEnsembleOpen((v) => !v)}
+                  className="ml-1.5 text-[var(--ink-secondary)]"
+                  aria-label={ensembleOpen ? 'Collapse model options' : 'Expand model options'}
+                >
+                  <ChevronDown
+                    size={14}
+                    strokeWidth={1.7}
+                    className={`transition-transform ${ensembleOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
+              {ensembleOpen && (
+                <div className="px-3 pb-3 space-y-2.5">
+                  <label className="flex items-center gap-2 text-[12px] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="odii-check"
+                      disabled={otherModels.length === 0}
+                      checked={ensemble.enabled && otherModels.length > 0}
+                      onChange={(e) => setEnsemble((c) => ({ ...c, enabled: e.target.checked }))}
+                    />
+                    <span>Enable ensemble (odii.ensemble)</span>
+                  </label>
+
+                  {otherModels.length === 0 ? (
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Load another model to combine.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5">
+                        <div className="flex justify-end text-[11px] text-[var(--ink-muted)]">
+                          <span className="w-[54px]">Weight</span>
+                        </div>
+                        {(activeModel ? [activeModel, ...otherModels] : otherModels).map((m) => {
+                          const isActive = m.id === activeModel?.id;
+                          const included = isActive || ensemble.model_ids.includes(m.id);
+                          return (
+                            <div key={m.id} className="flex items-center gap-2 min-h-8">
+                              <label className="flex-1 min-w-0 flex items-center gap-2 text-[11.5px] text-[var(--ink-secondary)] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  className="odii-check"
+                                  disabled={isActive || !ensemble.enabled}
+                                  checked={included}
+                                  onChange={(e) =>
+                                    setEnsemble((c) => ({
+                                      ...c,
+                                      model_ids: e.target.checked
+                                        ? [...c.model_ids, m.id]
+                                        : c.model_ids.filter((id) => id !== m.id),
+                                    }))
+                                  }
+                                />
+                                <span className="min-w-0 truncate font-mono">
+                                  {m.label} ({m.device})
+                                </span>
+                                {isActive && (
+                                  <span className="shrink-0 text-[var(--ink-muted)]">active</span>
+                                )}
+                              </label>
+                              {included && (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={0.5}
+                                  disabled={!ensemble.enabled || ensemble.merge !== 'wbf'}
+                                  value={weightText[m.id] ?? '1'}
+                                  onChange={(e) =>
+                                    setWeightText((w) => ({ ...w, [m.id]: e.target.value }))
+                                  }
+                                  className="odii-input h-8 rounded-[6px] w-[54px] px-1.5 text-[11.5px] font-mono tabular-nums"
+                                  aria-label={`Weight for ${m.label} (${m.device})`}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {ensemble.merge !== 'wbf' && (
+                        <p className="text-[11px] text-[var(--ink-muted)]">Only wbf uses weights.</p>
+                      )}
+                      {ensemble.enabled && members.length === 0 && (
+                        <p className="text-[11px] text-[var(--ink-muted)]">
+                          Select at least one more model.
+                        </p>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] text-[var(--ink-muted)] mb-1">
+                            Merge
+                          </label>
+                          <select
+                            value={ensemble.merge}
+                            disabled={!ensemble.enabled}
+                            onChange={(e) =>
+                              setEnsemble((c) => ({ ...c, merge: e.target.value as MergeMethod }))
+                            }
+                            className="odii-select h-8 w-full px-2 text-[11.5px] font-mono"
+                          >
+                            <option value="wbf">wbf</option>
+                            <option value="nms">nms</option>
+                            <option value="soft_nms">soft_nms</option>
+                            <option value="diou_nms">diou_nms</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <MatchOverlap
+                        id="inspect-ensemble-match"
+                        merge={ensemble.merge}
+                        value={ensemble.merge_iou}
+                        disabled={!ensemble.enabled}
+                        tip="Match overlap is how much two models' boxes must overlap to count as the same object."
+                        onChange={(merge_iou) => setEnsemble((c) => ({ ...c, merge_iou }))}
+                      />
+                    </>
+                  )}
                 </div>
               )}
             </div>
