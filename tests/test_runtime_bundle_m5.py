@@ -461,3 +461,30 @@ def test_bundle_device_selects_providers(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="doesn't apply to an ODII bundle"):
         odii.load(bundle, device="tpu")
+
+
+def test_fasterrcnn_manifest_roundtrip(tmp_path):
+    from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
+
+    pre = ShortestEdgeResize(800, 1333)
+    pre.size = 400
+    post = FasterRCNNPostprocessor(2, class_ids=[1, 3], max_dets=7)
+    session = _FakeSession([np.zeros((1, 0, 4)), np.zeros((1, 0, 4, 4))])
+    stage = bundle_mod.OnnxStage(None, session=session, input_format=pre.output_format,
+                                 output_format=post.input_format, num_classes=2)
+    manifest = bundle_mod.serialize_pipeline_manifest(
+        Pipeline(pre, stage, post, class_names=["a", "b"]))
+    assert manifest["default_providers"] == ["CPUExecutionProvider"]
+    bundle_mod.write_manifest(manifest, tmp_path)
+    loaded = bundle_mod.load_bundle(tmp_path, _session=session)
+
+    assert (loaded.pre.size, loaded.pre.max_size, loaded.pre.stride) == (400, 666.5, 32)
+    assert (loaded.post.num_classes, loaded.post.class_ids, loaded.post.max_dets) == (
+        2, [1, 3], 7)
+    image = np.random.default_rng(0).integers(0, 256, (301, 977, 3), np.uint8)
+    (x, meta), (y, other) = pre(image), loaded.pre(image)
+    assert np.array_equal(x, y) and meta == other
+    # max_size keeps following size, exactly as before the round trip
+    for size in (333, 800, 1001):
+        pre.size = loaded.pre.size = size
+        assert loaded.pre.max_size == pre.max_size == 1333 * size / 800

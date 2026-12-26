@@ -274,6 +274,57 @@ def test_catalog_merges_voc_scores_and_local_files(studio):
         assert "damaged" in files["damaged.pt"]["problem"]
 
 
+FASTERRCNN_MODELS = {
+    "fasterrcnn-r50": 800,
+    "fasterrcnn-r50v2": 800,
+    "fasterrcnn-mobilenet": 800,
+    "fasterrcnn-mobilenet-320": 320,
+}
+
+
+def test_catalog_describes_faster_rcnn(studio):
+    server, _ = studio
+    with _client(server.url) as client:
+        data = client.get("/api/catalog").json()
+    models = {m["name"]: m for m in data["models"]}
+    for name, size in FASTERRCNN_MODELS.items():
+        model = models[name]
+        assert model["family"] == "fasterrcnn"
+        assert model["input_size"] == size
+        assert model["nms"] == "per-class"
+        assert model["supports_half"] is False
+        assert model["auto_download"] is False
+        assert model["default_weights"] is None
+        assert model["weights_url"].startswith("https://download.pytorch.org/models/")
+        for key in ("voc_ap", "voc_ap50", "voc_aps", "voc_apm", "voc_apl"):
+            assert 0 < model[key] < 100
+        assert model["voc_export_ap"] is None  # not measured
+
+
+@pytest.mark.parametrize(
+    "target", ["fasterrcnn-r50", "faster-rcnn-r50v2", "fasterrcnn_resnet50_fpn", "my_run.pth"]
+)
+def test_loaded_faster_rcnn_has_no_half(studio, target):
+    class FasterRCNNPostprocessor:
+        pass
+
+    class Pre:
+        size = 800
+
+    class Model:
+        is_torch = True
+
+    class Detector:
+        pre, post, model = Pre(), FasterRCNNPostprocessor(), Model()
+        device = "cpu"
+
+    server, _ = studio
+    entry = server.state.register_model(Detector(), target=target, weights="w.pth")
+    assert entry.supports_half is False
+    assert entry.nms == "per-class"
+    assert entry.input_size == 800
+
+
 def test_models_load_list_delete_and_error_codes(studio):
     server, _ = studio
     fake = _make_fake_pipeline()

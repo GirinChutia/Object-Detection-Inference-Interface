@@ -18,11 +18,13 @@ The bundle contains `model.onnx` and `odii.json`. Load it with `odii.load("bundl
 
 ONNX is the only export format. Export works for all the built-in models, and for your own PyTorch model if it uses ODII's pre- and postprocessors, such as `Letterbox` and `YoloNMS`. You can't export a model that you loaded from an `.onnx` file.
 
-`--half` writes FP16 weights, which halves the file size. Skip it unless you need the smaller file. ODII refuses it for D-FINE, and RF-DETR large fails the accuracy check. For RF-DETR nano, small, and medium, the check can pass or fail depending on the verification photo, because half precision shifts low-scoring detections.
+`--half` writes FP16 weights, which halves the file size. Skip it unless you need the smaller file. ODII refuses it for D-FINE and Faster R-CNN, and RF-DETR large fails the accuracy check. For RF-DETR nano, small, and medium, the check can pass or fail depending on the verification photo, because half precision shifts low-scoring detections.
+
+A Faster R-CNN bundle accepts any image size and batch size, like the PyTorch model.
 
 ### CoreML on macOS
 
-On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. Half-precision RF-DETR always defaults to the CPU, where it's faster. If CoreML can't load or run a model, ODII warns you and switches to the CPU.
+On macOS, bundles use CoreML when it's available, which can shift results slightly. To match PyTorch more closely, load the bundle with `providers=["CPUExecutionProvider"]`. Half-precision RF-DETR always defaults to the CPU, where it's faster. Faster R-CNN bundles also default to the CPU, because CoreML fails on their graphs or shifts the results. If CoreML can't load or run a model, ODII warns you and switches to the CPU.
 
 CoreML has to compile a model before running it, which takes from a few seconds to about 20 for large models, and 30 seconds or more for RF-DETR. ODII saves the compiled RF-DETR, D-FINE, YOLOX-s, and YOLOX-m models, so they load quickly after the first time. They're in `~/.cache/odii/coreml`, or in `coreml` under `ODII_CACHE_DIR` if you set it.
 
@@ -39,7 +41,7 @@ The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a
 
 ## Exported models compared with PyTorch
 
-Exported models keep PyTorch's accuracy. On the full VOC2007 test set, all 20 built-in models stayed within 0.1 AP after export, as FP32 bundles on CoreML. The [accuracy table](models.md#accuracy) has the scores and the device details.
+Exported models keep PyTorch's accuracy. On the full VOC2007 test set, the 20 built-in RF-DETR, D-FINE, and YOLO models stayed within 0.1 AP after export, as FP32 bundles on CoreML. We haven't run this test on Faster R-CNN. The [accuracy table](models.md#accuracy) has the scores and the device details.
 
 Speed depends on the model, your hardware, and what else is running, so we don't publish times. To measure your models before and after export, use `odii compare`:
 

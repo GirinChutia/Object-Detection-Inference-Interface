@@ -16,6 +16,7 @@ from odii import _kernels
 from odii.detections import Detections
 from odii.pre import Letterbox
 from odii.post import YoloNMS
+from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
 from odii.models.yolox import YoloxPreprocessor, YoloxPostprocessor
 from odii.models.yolov4 import StretchResize
 
@@ -29,6 +30,7 @@ for name, pre in (
     ("letterbox", Letterbox(640)),
     ("yolox", YoloxPreprocessor(640)),
     ("yolov4", StretchResize(416, 416)),
+    ("fasterrcnn", ShortestEdgeResize(320, 640)),
 ):
     x, meta = pre(img)
     assert isinstance(x, np.ndarray), f"{name} returned {type(x)}"
@@ -41,10 +43,15 @@ yolo_raw[0, 0, 5] = 0.85
 yolo_raw[0, 1, :5] = [200.0, 150.0, 60.0, 30.0, 0.8]
 yolo_raw[0, 1, 7] = 0.75
 
+frcnn_raw = (np.zeros((1, 1, 2), np.float32), np.zeros((1, 1, 2, 4), np.float32))
+frcnn_raw[0][0, 0, 1] = 0.9
+frcnn_raw[1][0, 0, 1] = [10.0, 10.0, 80.0, 90.0]
+
 # Execute every built-in postprocessor on NumPy inputs
 for name, post, raw, meta in (
     ("yolo_nms", YoloNMS(), yolo_raw, pre_results["letterbox"]),
     ("yolox", YoloxPostprocessor(), yolo_raw, pre_results["yolox"]),
+    ("fasterrcnn", FasterRCNNPostprocessor(1), frcnn_raw, pre_results["fasterrcnn"]),
 ):
     det = post(raw, meta, conf=0.25, iou=0.45)
     assert isinstance(det, Detections), f"{name} returned {type(det)}"

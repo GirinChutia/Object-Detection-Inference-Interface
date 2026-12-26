@@ -195,3 +195,41 @@ def test_tta_scales_with_real_models(weights_dir, name, weight):
         out = odii.tta(pipe, flips=(), scales=(scale,))(img)
         matched = compare_detections(base, out, 0.5)
         assert matched["matched"] >= 0.5 * len(base), (scale, matched)
+
+
+# variable-size preprocessing (Faster R-CNN) -------------------------------------
+
+
+class _PatchRCNN(ModelStage):
+    """Boxes the bright patch of each image as (scores, boxes) of one proposal."""
+
+    is_torch = False
+
+    def __init__(self):
+        super().__init__(input_format="rgb_imagenet_nchw",
+                         output_format="fasterrcnn_scores_boxes")
+        self.shapes: list[tuple] = []
+
+    def __call__(self, x):
+        self.shapes.append(x.shape)
+        scores = np.zeros((x.shape[0], 1, 2), np.float32)
+        boxes = np.zeros((x.shape[0], 1, 2, 4), np.float32)
+        for i in range(x.shape[0]):
+            ys, xs = np.where(x[i, 0] > 1.5)
+            scores[i, 0, 1] = 0.9
+            boxes[i, 0, 1] = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+        return scores, boxes
+
+
+@pytest.mark.parametrize("shape", [(200, 200), (190, 200), (130, 310)])  # padded or not
+def test_tta_flips_and_scales_shortest_edge_resize(shape):
+    from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
+
+    pipe = Pipeline(ShortestEdgeResize(192, 384), _PatchRCNN(), FasterRCNNPostprocessor(1),
+                    class_names=["obj"])
+    det = odii.tta(pipe, flips=("h", "v"), scales=(1.0, 0.5, 1.5))
+    _assert_one(det(_image(40, 60, shape=shape)), [40, 60, 60, 80])
+    assert [s[0] for s in pipe.model.shapes] == [3, 3, 3]
+    heights = [s[2] for s in pipe.model.shapes]
+    assert heights[1] < heights[0] < heights[2]
+    assert (pipe.pre.size, pipe.pre.max_size) == (192, 384)  # not mutated

@@ -1,6 +1,6 @@
 # Plug in your own model
 
-This guide is for networks that ODII doesn't know. If you trained a YOLO, RF-DETR, or D-FINE model,
+This guide is for networks that ODII doesn't know. If you trained a YOLO, RF-DETR, D-FINE, or Faster R-CNN model,
 see [Use your trained model](trained-models.md).
 
 Every detector in ODII is a `Pipeline` of three stages: preprocess, model, and postprocess. You

@@ -19,7 +19,10 @@ CHECKPOINT_EXTS = (".pt", ".pth", ".ckpt")
 WEIGHT_EXTS = (*CHECKPOINT_EXTS, ".weights")
 _COCO_COUNT = 80
 _TITLES = {"rfdetr": "RF-DETR", "dfine": "D-FINE", "yolox": "YOLOX", "yolov9": "YOLOv9",
-           "yolov7": "YOLOv7", "yolov4": "YOLOv4", "yolov3": "YOLOv3"}
+           "yolov7": "YOLOv7", "yolov4": "YOLOv4", "yolov3": "YOLOv3",
+           "fasterrcnn": "Faster R-CNN"}
+# variants whose name in upper case isn't how people write them
+_VARIANT_TITLES = {"r50v2": "R50 v2", "mobilenet": "MobileNet", "mobilenet-320": "MobileNet 320"}
 _EXPORT_ULTRALYTICS = (
     "{name} was trained with Ultralytics, whose checkpoints ODII can't open. Export it with "
     "`yolo export model={name} format=onnx`, then load the .onnx file."
@@ -118,7 +121,7 @@ def identify(path, *, config=None, exp=None) -> ModelFile:
 def _named(info: ModelFile, model: str) -> ModelFile:
     family, _, variant = model.partition("-")
     info.model = model
-    info.title = f"{_TITLES[family]} {variant.upper()}".strip()
+    info.title = f"{_TITLES[family]} {_VARIANT_TITLES.get(variant, variant.upper())}".strip()
     return info
 
 
@@ -285,6 +288,8 @@ def _checkpoint(path: Path, exp) -> ModelFile:
     for test in (_rfdetr, _dfine, _yolox, _yolov7, _yolov9):
         if test(info, shapes, args, exp):
             return info
+    if _fasterrcnn(info, doc, args, modules):
+        return info
     info.problem = (
         f"{path.name} isn't one of the models ODII has built in. Export it to ONNX, or wrap your "
         "network in odii.Pipeline."
@@ -446,4 +451,35 @@ def _yolov9(info, shapes, args, exp) -> bool:
         info.problem = f"{Path(info.path).name} is a YOLOv9 size ODII doesn't have. It loads t, s, m and c."
         return True
     _classes(info, head[0])
+    return True
+
+
+def _fasterrcnn(info, doc, args, modules) -> bool:
+    """torchvision's detectors: Faster R-CNN loads, and the others are named."""
+    from .fasterrcnn import (
+        VARIANTS,
+        class_count,
+        find_state_dict,
+        inspect_weights,
+        is_torchvision_detector,
+        variant_of,
+        whole_model_message,
+    )
+
+    name = Path(info.path).name
+    state = find_state_dict(doc)
+    if not is_torchvision_detector(state):
+        if any(m.startswith("torchvision.models.detection") for m in modules):
+            info.title, info.problem = "torchvision model", whole_model_message(name)
+            return True
+        return False
+    try:
+        found = inspect_weights(state, name)
+    except ValueError as exc:
+        info.title, info.problem = "torchvision detector", str(exc)
+        return True
+    variant = variant_of(found, args, name)
+    _named(info, f"fasterrcnn-{variant}")
+    info.input_size = VARIANTS[variant]["size"]
+    _classes(info, class_count(state["roi_heads.box_predictor.cls_score.weight"].shape[0]))
     return True

@@ -5,8 +5,8 @@
 <h3 align="center">You trained an object detector. Now put it to work.</h3>
 
 <p align="center">
-  Load your own model or one of 20 built-in ones, see what it finds, compare it with others, and serve it over HTTP.<br>
-  The same code runs RF-DETR, D-FINE, and YOLO models.
+  Load your own model or one of 24 built-in ones, see what it finds, compare it with others, and serve it over HTTP.<br>
+  The same code runs RF-DETR, D-FINE, Faster R-CNN, and YOLO models.
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ The command above installs the `detr` extra. Swap it or add others, for example 
 | Extra | Purpose |
 | :--- | :--- |
 | `detr` | Run RF-DETR and D-FINE (includes `torch`; requires PyTorch 2.6 or later) |
-| `torch` | Run YOLO models and custom PyTorch networks |
+| `torch` | Run YOLO, Faster R-CNN, and custom PyTorch networks |
 | `onnx` | Run ONNX models without PyTorch |
 | `export` | Export models with `odii export` |
 | `eval` | Measure accuracy with `odii.evaluate` or `odii eval` |
@@ -76,7 +76,7 @@ odii ui best.pth --names data.yaml                   # open it in Studio
 odii predict best.onnx photo.jpg --save out.jpg      # draw the boxes on a photo
 ```
 
-ODII opens RF-DETR, D-FINE, YOLOX, and Darknet weights, and YOLO models exported to ONNX, including those from Ultralytics. The [trained models guide](docs/trained-models.md) says which file to use for each training tool. If you designed the network yourself, [connect it as a custom model](docs/custom-models.md). ODII doesn't train models.
+ODII opens RF-DETR, D-FINE, YOLOX, Faster R-CNN, and Darknet weights, and YOLO models exported to ONNX, including those from Ultralytics. The [trained models guide](docs/trained-models.md) says which file to use for each training tool. If you designed the network yourself, [connect it as a custom model](docs/custom-models.md). ODII doesn't train models.
 
 ## Improve, measure, and compare models
 
@@ -113,13 +113,14 @@ These models find the 80 everyday object types in the COCO dataset, such as peop
 | :--- | :--- | :--- |
 | RF-DETR | `rfdetr-n` `-s` `-m` `-l` | See [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
 | D-FINE | `dfine-n` `-s` `-m` `-l` `-x` | See [Peterande/D-FINE](https://github.com/Peterande/D-FINE) |
+| Faster R-CNN | `fasterrcnn-r50` `-r50v2` `-mobilenet` `-mobilenet-320` | See [pytorch/vision](https://github.com/pytorch/vision) |
 | YOLOX | `yolox-s` `-m` `-l` `-x` | See [Megvii-BaseDetection/YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) |
 | YOLOv9 | `yolov9-t` `-s` `-m` `-c` | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
 | YOLOv7 | `yolov7` | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
 | YOLOv4 | `yolov4` | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
 | YOLOv3 | `yolov3` | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
-The [models guide](docs/models.md) has the download links and compares the accuracy of all 20. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
+The [models guide](docs/models.md) has the download links and compares the accuracy of all 24. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
 
 ## Contribute
 

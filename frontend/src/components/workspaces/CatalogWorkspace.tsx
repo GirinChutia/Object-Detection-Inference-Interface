@@ -16,7 +16,7 @@ const METRIC_LABELS: Record<SortMetric, string> = {
   voc_export_ap: 'Export AP',
 };
 
-const FAMILIES = ['All', 'RF-DETR', 'D-FINE', 'YOLOX', 'YOLOv9', 'YOLOv7', 'YOLOv4', 'YOLOv3'];
+const FAMILIES = ['All', 'RF-DETR', 'D-FINE', 'Faster R-CNN', 'YOLOX', 'YOLOv9', 'YOLOv7', 'YOLOv4', 'YOLOv3'];
 
 function getBarColor(family: string, isTop: boolean): { background: string; opacity?: number } {
   if (isTop) {
@@ -28,6 +28,9 @@ function getBarColor(family: string, isTop: boolean): { background: string; opac
   }
   if (fam.includes('dfine')) {
     return { background: 'var(--optic)', opacity: 0.62 };
+  }
+  if (fam.includes('fasterrcnn')) {
+    return { background: 'var(--warning)' };
   }
   return { background: 'var(--peer)' };
 }
@@ -59,10 +62,10 @@ export function CatalogWorkspace({
 
   const filteredModels = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const famNorm = family.toLowerCase().replace(/-/g, '');
+    const famNorm = family.toLowerCase().replace(/[^a-z0-9]/g, '');
     return catalogModels
       .filter((m) => {
-        if (family !== 'All' && !m.family.toLowerCase().replace(/-/g, '').includes(famNorm)) {
+        if (family !== 'All' && !m.family.toLowerCase().replace(/[^a-z0-9]/g, '').includes(famNorm)) {
           return false;
         }
         if (q && !`${m.name} ${m.family} ${m.nms}`.toLowerCase().includes(q)) {
@@ -360,7 +363,7 @@ export function CatalogWorkspace({
                     {METRIC_LABELS[metric]}
                   </span>
                 </div>
-                <div className="flex items-center gap-3.5 text-[11px] text-[var(--ink-muted)]">
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] text-[var(--ink-muted)]">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-[7px] h-[7px] rounded-[1px] bg-[var(--accent)]" />
                     Leader
@@ -373,6 +376,12 @@ export function CatalogWorkspace({
                     <span className="w-[7px] h-[7px] rounded-[1px] bg-[var(--peer)]" />
                     YOLO
                   </span>
+                  {chartModels.some((m) => m.family === 'fasterrcnn') && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-[7px] h-[7px] rounded-[1px] bg-[var(--warning)]" />
+                      Faster R-CNN
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -389,11 +398,12 @@ export function CatalogWorkspace({
                       key={m.name}
                       onMouseEnter={() => setHoveredModel(m.name)}
                       onMouseLeave={() => setHoveredModel(null)}
-                      className={`grid grid-cols-[96px_1fr_38px] items-center gap-2.5 px-1.5 py-0.5 -mx-1.5 rounded-[4px] transition-colors cursor-default ${
+                      className={`grid grid-cols-[170px_1fr_38px] items-center gap-2.5 px-1.5 py-0.5 -mx-1.5 rounded-[4px] transition-colors cursor-default ${
                         isHovered ? 'bg-[var(--bg-hover)]' : ''
                       }`}
                     >
                       <span
+                        title={m.name}
                         className={`font-mono text-[11.5px] truncate ${
                           isTop || isHovered ? 'text-[var(--ink)] font-semibold' : 'text-[var(--ink-secondary)]'
                         }`}

@@ -26,6 +26,7 @@ In ODII Studio, run `odii ui`, select **Load your model**, and choose the file.
 | Hugging Face `transformers` (RF-DETR or D-FINE) | The model folder | Class names |
 | YOLOX (s, m, l, x) | The `.pth` file | Class names |
 | YOLOX (nano, tiny, or a custom size) | The `.pth` file | Class names and the experiment file |
+| torchvision (Faster R-CNN) | A `.pth` file of `model.state_dict()` | Class names |
 | Darknet (YOLOv3, YOLOv4) | The `.weights` file | Class names and the `.cfg` file |
 | MultimediaTechLab/YOLO (YOLOv7, YOLOv9) | The `.pt` file | Class names |
 | Something else | An `.onnx` file in a [YOLO-style layout](models.md#yolo-style-onnx-files), or [your own pipeline](custom-models.md) | |
@@ -53,11 +54,11 @@ det = odii.load("best.pth", class_names=["helmet", "vest", "boots"])
 ODII refuses a list whose length doesn't match the model.
 
 > [!NOTE]
-> A checkpoint with 80 classes and no names gets the COCO names, and so does an RF-DETR file with 90 classes and no names. If yours is a different dataset, pass the names.
+> A checkpoint with 80 classes and no names gets the COCO names, and so does an RF-DETR or Faster R-CNN file with 90 classes and no names. If yours is a different dataset, pass the names.
 
 ## Input size
 
-ODII reads the training size from RF-DETR, D-FINE, and most `.onnx` files, from the Darknet `.cfg`, and from the YOLOX experiment file if you pass one. It can't tell for YOLOv7, YOLOv9, and standard YOLOX files, and uses 640. If you trained at another size, pass it:
+ODII reads the training size from RF-DETR, D-FINE, and most `.onnx` files, from the Darknet `.cfg`, and from the YOLOX experiment file if you pass one. It can't tell for YOLOv7, YOLOv9, and standard YOLOX files, and uses 640. For Faster R-CNN, `size` is the [length of the shorter side](models.md#faster-r-cnn), and ODII uses torchvision's default. If you trained at another size, pass it:
 
 ```bash
 odii predict best.pth photo.jpg --names data.yaml --size 512
@@ -65,6 +66,28 @@ odii predict best.pth photo.jpg --names data.yaml --size 512
 
 ```python
 det = odii.load("best.pth", class_names="data.yaml", size=512)
+```
+
+## torchvision Faster R-CNN files
+
+Save the weights of your fine-tuned model, not the model itself:
+
+```python
+torch.save(model.state_dict(), "best.pth")
+```
+
+```bash
+odii predict best.pth photo.jpg --names "helmet, vest, boots"
+```
+
+ODII reads the number of classes from the file. List your names in the order of your labels, starting with label 1, and leave out the background (label 0). If your model keeps torchvision's 91 COCO outputs, you can pass 90 names, one for each label from 1 to 90.
+
+ODII loads the ResNet-50 FPN, ResNet-50 FPN v2, and MobileNetV3-Large FPN versions with torchvision's anchors. It refuses Mask R-CNN, Keypoint R-CNN, RetinaNet, and Faster R-CNN with custom anchors.
+
+A file from `fasterrcnn_mobilenet_v3_large_320_fpn` looks the same as one from the larger MobileNet model. Pass the model name:
+
+```bash
+odii predict fasterrcnn-mobilenet-320 photo.jpg --weights best.pth --names data.yaml
 ```
 
 ## YOLOX and Darknet files

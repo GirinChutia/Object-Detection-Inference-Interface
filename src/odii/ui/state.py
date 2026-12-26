@@ -380,6 +380,10 @@ class StudioState:
         target_str = str(target)
         display_label = label or Path(target_str).name
         names = getattr(detector, "class_names", None)
+        # the target of a trained file can be its path, so the stages also say what it is
+        post_name = type(getattr(detector, "post", None)).__name__
+        supports_half = (post_name != "FasterRCNNPostprocessor"
+                         and model_supports_half(target_str, is_torch=is_torch))
         entry = LoadedModelEntry(
             id=model_id,
             label=display_label,
@@ -393,7 +397,7 @@ class StudioState:
             nms=_infer_nms(target_str, detector),
             default_conf=default_conf,
             default_iou=default_iou,
-            supports_half=model_supports_half(target_str, is_torch=is_torch),
+            supports_half=supports_half,
             loaded_at=time.time(),
             detector=detector,
             options={k: self._shown_path(v) if isinstance(v, str) else v

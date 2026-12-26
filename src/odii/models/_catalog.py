@@ -80,3 +80,27 @@ for _v, _long in (("n", "nano"), ("s", "small"), ("m", "medium"), ("l", "large")
         f"dfine-{_v}", "dfine", _v, 640, f"ustc-community/dfine-{_long}-coco",
         (f"dfine-{_long}", f"d-fine-{_v}", f"d-fine-{_long}"),
     )
+
+
+FASTERRCNN_WEIGHTS_URL = "https://download.pytorch.org/models/"
+FASTERRCNN_VARIANTS: dict[str, dict] = {
+    "r50": {"builder": "fasterrcnn_resnet50_fpn", "size": 800, "max_size": 1333,
+            "file": "fasterrcnn_resnet50_fpn_coco-258fb6c6.pth"},
+    "r50v2": {"builder": "fasterrcnn_resnet50_fpn_v2", "size": 800, "max_size": 1333,
+              "file": "fasterrcnn_resnet50_fpn_v2_coco-dd69338a.pth"},
+    "mobilenet": {"builder": "fasterrcnn_mobilenet_v3_large_fpn", "size": 800, "max_size": 1333,
+                  "file": "fasterrcnn_mobilenet_v3_large_fpn-fb6a3cc7.pth"},
+    "mobilenet-320": {"builder": "fasterrcnn_mobilenet_v3_large_320_fpn", "size": 320,
+                      "max_size": 640,
+                      "file": "fasterrcnn_mobilenet_v3_large_320_fpn-907ea3f9.pth"},
+}
+
+# No plain "faster-rcnn" or "fasterrcnn" alias: aliases win over names, so one would hide a
+# user's own model of that name.
+for _v, _spec in FASTERRCNN_VARIANTS.items():
+    _add(
+        f"fasterrcnn-{_v}", "fasterrcnn", aliases=(_spec["builder"], f"faster-rcnn-{_v}"),
+        family="fasterrcnn", variant=_v, input_size=_spec["size"], weights_ext=".pth",
+        weights_url=FASTERRCNN_WEIGHTS_URL + _spec["file"],
+        license="see https://github.com/pytorch/vision",
+    )

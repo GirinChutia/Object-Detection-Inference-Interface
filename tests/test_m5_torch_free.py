@@ -132,6 +132,33 @@ with tempfile.TemporaryDirectory() as tmp:
     )
     assert extracted == b"FAKEJPEG"
 
+# 6. a Faster R-CNN bundle: manifest, load, run and test-time augmentation
+from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
+
+
+class _FakeRCNN(_FakeSession):
+    def __init__(self):
+        self._inputs = [SimpleNamespace(name="images", shape=["batch", 3, "height", "width"])]
+        self._outputs = [SimpleNamespace(name="scores"), SimpleNamespace(name="boxes")]
+
+    def run(self, output_names, feed_dict):
+        b = next(iter(feed_dict.values())).shape[0]
+        scores = np.tile(np.array([[[0.1, 0.9]]], np.float32), (b, 1, 1))
+        boxes = np.tile(np.array([10, 10, 40, 40], np.float32), (b, 1, 2, 1))
+        return [scores, boxes]
+
+
+session = _FakeRCNN()
+pre, post = ShortestEdgeResize(64, 128), FasterRCNNPostprocessor(1)
+stage = OnnxStage(None, session=session, input_format=pre.output_format,
+                  output_format=post.input_format, num_classes=1)
+with tempfile.TemporaryDirectory() as tmp:
+    write_manifest(serialize_pipeline_manifest(Pipeline(pre, stage, post, class_names=["a"])), tmp)
+    det = odii.load(tmp, _session=session, size=64)
+    img = np.full((48, 80, 3), 114, dtype=np.uint8)
+    assert len(det(img)) == 1
+    assert len(odii.tta(det, scales=(1.0, 1.5))(img, conf=0.1)) >= 1
+
 assert "torch" not in sys.modules, f"Unexpected torch import: {sys.modules.get('torch')}"
 sys.exit(int("torch" in sys.modules))
 """

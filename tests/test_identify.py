@@ -1,5 +1,6 @@
 """Trained files are recognised from their contents, and load by path."""
 
+import argparse
 import json
 import re
 import subprocess
@@ -110,6 +111,82 @@ def test_yolov7_and_yolov9(tmp_path):
     assert (identify(v9).model, identify(v9).num_classes) == ("yolov9-s", 3)
 
 
+def _frcnn(rows, backbone="r50"):
+    """The shapes identify reads from a torchvision Faster R-CNN state dict."""
+    head = {"r50": "fc6", "r50v2": "0.0", "mobilenet": "fc6"}[backbone]
+    body = (
+        {"backbone.body.16.0.weight": (960, 160, 1, 1)} if backbone == "mobilenet" else
+        {"backbone.body.layer1.0.conv3.weight": (1,), "backbone.body.layer3.5.conv3.weight": (1,)}
+    )
+    return {
+        **body,
+        f"roi_heads.box_head.{head}.weight": (1,),
+        "roi_heads.box_predictor.cls_score.weight": (rows, 1),
+        "rpn.head.cls_logits.weight": (15 if backbone == "mobilenet" else 3, 1),
+    }
+
+
+@pytest.mark.parametrize("backbone,filename,model,size,title", [
+    ("r50", "a.pth", "fasterrcnn-r50", 800, "Faster R-CNN R50"),
+    ("r50v2", "a.pth", "fasterrcnn-r50v2", 800, "Faster R-CNN R50 v2"),
+    ("mobilenet", "a.pth", "fasterrcnn-mobilenet", 800, "Faster R-CNN MobileNet"),
+    ("mobilenet", "epoch_320.pth", "fasterrcnn-mobilenet", 800, "Faster R-CNN MobileNet"),
+    ("mobilenet", "mobilenet_v3_large_320_fpn.pth", "fasterrcnn-mobilenet-320", 320,
+     "Faster R-CNN MobileNet 320"),
+    ("mobilenet", "my-MobileNet-320.pth", "fasterrcnn-mobilenet-320", 320,
+     "Faster R-CNN MobileNet 320"),
+])
+def test_faster_rcnn_variants(tmp_path, backbone, filename, model, size, title):
+    info = identify(_save(tmp_path / filename, _frcnn(4, backbone)))
+    assert (info.model, info.input_size, info.title) == (model, size, title)
+    assert (info.num_classes, info.needs) == (3, ["names"])
+
+
+def test_faster_rcnn_coco_head_and_training_args(tmp_path):
+    args = argparse.Namespace(model="fasterrcnn_mobilenet_v3_large_320_fpn")
+    info = identify(_save(tmp_path / "a.pth", _frcnn(91, "mobilenet"), args=args))
+    assert (info.model, info.num_classes) == ("fasterrcnn-mobilenet-320", 80)
+    assert info.class_names == load_coco_names() and not info.needs
+    args.model = "fasterrcnn_mobilenet_v3_large_fpn"
+    info = identify(_save(tmp_path / "mobilenet_320.pth", _frcnn(91, "mobilenet"), args=args))
+    assert info.model == "fasterrcnn-mobilenet"
+
+
+def test_faster_rcnn_under_other_keys(tmp_path):
+    path = tmp_path / "a.pth"
+    state = {f"module.{k}": torch.zeros(v) for k, v in _frcnn(4).items()}
+    torch.save({"model_state_dict": state}, path)
+    assert identify(path).model == "fasterrcnn-r50"
+
+
+@pytest.mark.parametrize("extra,message", [
+    ({"roi_heads.mask_head.0.0.weight": (1,)}, "Mask R-CNN"),
+    ({"roi_heads.keypoint_head.0.weight": (1,)}, "Keypoint R-CNN"),
+    ({"rpn.head.cls_logits.weight": (9, 1)}, "Custom anchors"),
+])
+def test_unsupported_faster_rcnn_files_say_so(tmp_path, extra, message):
+    info = identify(_save(tmp_path / "a.pth", {**_frcnn(91), **extra}))
+    assert info.model is None and message in info.problem
+
+
+@pytest.mark.parametrize("key,message", [
+    ("head.classification_head.cls_logits.weight", "RetinaNet"),
+    ("head.classification_head.module_list.0.weight", "SSD"),
+    ("head.regression_head.bbox_ctrness.weight", "FCOS"),
+])
+def test_other_torchvision_detectors_are_named(tmp_path, key, message):
+    shapes = {key: (1,), "head.classification_head.conv.weight": (1,)}
+    info = identify(_save(tmp_path / "a.pth", shapes))
+    assert info.model is None and f"is a {message} model" in info.problem
+
+
+def test_whole_torchvision_model_asks_for_the_state_dict(tmp_path):
+    faster_rcnn = pytest.importorskip("torchvision.models.detection.faster_rcnn")
+    path = tmp_path / "a.pth"
+    torch.save({"model": faster_rcnn.FastRCNNPredictor(1, 2)}, path)
+    assert "model.state_dict()" in identify(path).problem
+
+
 @pytest.mark.parametrize("module,message", [
     ("ultralytics.nn.tasks", "yolo export"), ("models.yolo", "export.py"),
 ])
@@ -158,10 +235,13 @@ def test_reading_a_file_never_runs_its_code(tmp_path):
     assert not marker.exists()
 
 
-def test_identify_needs_no_torch(tmp_path):
-    path = _save(tmp_path / "a.pth", _dfine(2))
+@pytest.mark.parametrize("shapes,model", [
+    (_dfine(2), "dfine-s"), (_frcnn(4), "fasterrcnn-r50"),
+])
+def test_identify_needs_no_torch(tmp_path, shapes, model):
+    path = _save(tmp_path / "a.pth", shapes)
     code = ("import sys; from odii.models.identify import identify; "
-            f"assert identify({str(path)!r}).model == 'dfine-s'; "
+            f"assert identify({str(path)!r}).model == {model!r}; "
             "sys.exit(int('torch' in sys.modules or 'transformers' in sys.modules))")
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 

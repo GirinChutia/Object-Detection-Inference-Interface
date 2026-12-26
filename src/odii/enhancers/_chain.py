@@ -184,6 +184,7 @@ def rejected_result(names: list[str], quality: dict) -> Detections:
 
 def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
     from ..models.detr import DetrPreprocessor
+    from ..models.fasterrcnn import ShortestEdgeResize
     from ..models.yolov4 import StretchResize
     from ..models.yolox import YoloxPreprocessor
     from ..pre.letterbox import Letterbox
@@ -194,6 +195,7 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
         YoloxPreprocessor,
         StretchResize,
         DetrPreprocessor,
+        ShortestEdgeResize,
     )
     if not isinstance(pre, known):
         raise ValueError(  # noqa: TRY004 - a configuration error, like the ONNX case below
@@ -214,7 +216,10 @@ def _scale_pipeline(pipe: Pipeline, scale: float) -> Pipeline:
     def resized(v: int) -> int:
         return max(stride, math.floor(v * scale / stride + 0.5) * stride)
 
-    if isinstance(pre, StretchResize):
+    if isinstance(pre, ShortestEdgeResize):
+        # the short side can be any length; padding takes care of the stride
+        size = max(stride, round(pre.size * scale))
+    elif isinstance(pre, StretchResize):
         size = (resized(pre.height), resized(pre.width))
     elif isinstance(pre.size, (tuple, list)):
         size = (resized(pre.size[0]), resized(pre.size[1]))

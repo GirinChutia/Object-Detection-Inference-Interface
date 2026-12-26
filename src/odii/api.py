@@ -63,6 +63,24 @@ def _bundle_input_size(pipeline) -> tuple[int, int]:
     return int(pre.size), int(pre.size)
 
 
+def _check_bundle_size(pipeline, size) -> None:
+    from .models.fasterrcnn import ShortestEdgeResize
+
+    if isinstance(pipeline.pre, ShortestEdgeResize):  # size is the shorter side, not a shape
+        matches = not isinstance(size, (tuple, list)) and int(size) == pipeline.pre.size
+        have = f"shorter side {pipeline.pre.size}"
+    else:
+        want = tuple(int(v) for v in size) if isinstance(size, (tuple, list)) else (int(size),) * 2
+        height, width = _bundle_input_size(pipeline)
+        matches = want == (height, width)
+        have = f"input size {height}x{width}"
+    if not matches:
+        raise ValueError(
+            f"size={size} doesn't match this bundle's {have}; "
+            "the input size is set when the bundle is exported."
+        )
+
+
 def load(
     name: str | Path,
     weights=None,
@@ -117,13 +135,7 @@ def load(
             _session=_session,
         )
         if size is not None:
-            want = tuple(int(v) for v in size) if isinstance(size, (tuple, list)) else (int(size),) * 2
-            have = _bundle_input_size(pipeline)
-            if want != have:
-                raise ValueError(
-                    f"size={size} doesn't match this bundle's input size {have[0]}x{have[1]}; "
-                    "the input size is set when the bundle is exported."
-                )
+            _check_bundle_size(pipeline, size)
         if class_names is not None:
             names = _resolve_names(class_names)
             num_classes = getattr(pipeline.model, "num_classes", None)

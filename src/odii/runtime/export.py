@@ -16,6 +16,7 @@ import numpy as np
 
 from ..eval.diff import diff
 from ..models.detr import INPUT_FORMAT as DETR_FORMAT
+from ..models.fasterrcnn import INPUT_FORMAT as FASTERRCNN_FORMAT
 from ..pipeline import Pipeline
 from ..pre.hooks import ROICrop
 from ..weights import file_sha256
@@ -31,6 +32,7 @@ from .bundle import (
 _PAIR_OUTPUTS = {
     "darknet_boxes_confs": ("boxes", "confs"),
     DETR_FORMAT: ("logits", "boxes"),
+    FASTERRCNN_FORMAT: ("scores", "boxes"),
 }
 
 
@@ -48,6 +50,31 @@ def _input_hw(pre: Any) -> tuple[int, int]:
         return int(size[0]), int(size[1])
     s = int(size)
     return s, s
+
+
+def _trace_input(pipeline: Pipeline, dtype: Any) -> Any:
+    import torch
+
+    h, w = _input_hw(pipeline.pre)
+    if not _is_fasterrcnn(pipeline):
+        return torch.zeros((1, 3, h, w), dtype=dtype)
+    # the network reads each image's size from its zero padding, so zeros would be an empty image
+    stride = pipeline.pre.stride
+    shape = (1, 3, -(-h // stride) * stride, -(-w // stride) * stride)
+    noise = np.random.default_rng(0).standard_normal(shape, dtype=np.float32)
+    return torch.from_numpy(noise).to(dtype)
+
+
+def _dynamic_axes(pipeline: Pipeline, output_names: list[str], dynamic_batch: bool):
+    axes: dict[str, dict[int, str]] = {}
+    if dynamic_batch:
+        axes = {name: {0: "batch"} for name in ("images", *output_names)}
+    if _is_fasterrcnn(pipeline):
+        # any padded size goes in, and a small one can give fewer proposals
+        axes.setdefault("images", {}).update({2: "height", 3: "width"})
+        for name in output_names:
+            axes.setdefault(name, {})[1] = "proposals"
+    return axes or None
 
 
 def _default_verify_images(pipeline: Pipeline) -> list[np.ndarray]:
@@ -105,6 +132,10 @@ def _verify_batch(torch_pipe: Pipeline, onnx_pipe: Pipeline, images: Sequence[An
 
 def _is_detr(pipeline: Pipeline) -> bool:
     return getattr(pipeline.model, "output_format", None) == DETR_FORMAT
+
+
+def _is_fasterrcnn(pipeline: Pipeline) -> bool:
+    return getattr(pipeline.model, "output_format", None) == FASTERRCNN_FORMAT
 
 
 def _hf_model_type(pipeline: Pipeline) -> str | None:
@@ -191,21 +222,22 @@ def _default_onnx_export(
     if half:
         wrapped = wrapped.half()
 
-    h, w = _input_hw(pipeline.pre)
-    dummy = torch.zeros((1, 3, h, w), dtype=dtype)
+    dummy = _trace_input(pipeline, dtype)
     output_names = list(_PAIR_OUTPUTS.get(output_format, ("output",)))
-    dynamic_axes = (
-        {"images": {0: "batch"}, **{name: {0: "batch"} for name in output_names}}
-        if dynamic_batch
-        else None
-    )
+    dynamic_axes = _dynamic_axes(pipeline, output_names, dynamic_batch)
 
     # torch>=2.9 defaults to the dynamo exporter, which needs onnxscript and ignores
     # dynamic_axes; keep the TorchScript exporter this function is written for.
     legacy_kwargs = (
         {"dynamo": False} if "dynamo" in inspect.signature(torch.onnx.export).parameters else {}
     )
-    with export_patches(_hf_model_type(pipeline), wrapped, (h, w)):
+    with (
+        warnings.catch_warnings(),
+        export_patches(_hf_model_type(pipeline), wrapped, tuple(dummy.shape[2:])),
+    ):
+        if _is_fasterrcnn(pipeline):
+            # what the trace fixes, such as the feature map scales, is the same for every size
+            warnings.simplefilter("ignore", torch.jit.TracerWarning)
         torch.onnx.export(
             wrapped,
             dummy,
@@ -239,7 +271,12 @@ def export(
             "FP16 export (half=True) is not supported for D-FINE: PyTorch can crash while "
             "tracing it in half precision. Export with half=False."
         )
-    if getattr(pipeline.pre, "fixed_size", True) is False:
+    if half and _is_fasterrcnn(pipeline):
+        raise ValueError(
+            "FP16 export (half=True) is not supported for Faster R-CNN. Export with half=False."
+        )
+    # Faster R-CNN's graph takes any height and width, so its variable-size input is exported as is
+    if getattr(pipeline.pre, "fixed_size", True) is False and not _is_fasterrcnn(pipeline):
         if not force_fixed_size:
             raise ValueError(
                 "Cannot export a variable-size (fixed_size=False) pipeline without drift risk. "
@@ -295,7 +332,7 @@ def export(
             report = diff(export_pipe, onnx_pipe, imgs)
             report.assert_no_regression()
             del onnx_pipe  # release the model file before moving it
-            if dynamic_batch and _is_detr(export_pipe):
+            if dynamic_batch and (_is_detr(export_pipe) or _is_fasterrcnn(export_pipe)):
                 # CoreML runs batches one image at a time, so check the batched graph on the CPU
                 cpu_pipe = load_bundle(
                     staging, providers=["CPUExecutionProvider"], _session=_verify_session

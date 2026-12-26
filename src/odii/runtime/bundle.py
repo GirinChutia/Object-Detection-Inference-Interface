@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..models.detr import DetrPostprocessor, DetrPreprocessor
+from ..models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
 from ..models.yolov4 import StretchResize
 from ..models.yolox import YoloxPostprocessor, YoloxPreprocessor
 from ..pipeline import Pipeline
@@ -65,6 +66,15 @@ def _serialize_pre(pre: Any) -> dict[str, Any]:
             "stride": int(pre.stride),
             "min_size": None if pre.min_size is None else int(pre.min_size),
         }
+    if isinstance(pre, ShortestEdgeResize):
+        # max_size follows size, so the pair it was built with keeps the arithmetic exact
+        return {
+            "type": "ShortestEdgeResize",
+            "size": int(pre.size),
+            "base_size": int(pre._base_size),
+            "base_max_size": pre._base_max_size,
+            "stride": int(pre.stride),
+        }
     raise ValueError(f"Unsupported preprocessor for ODII bundle manifest: {type(pre).__name__}")
 
 
@@ -93,6 +103,10 @@ def _deserialize_pre(cfg: dict[str, Any]):
             stride=int(cfg.get("stride", 32)),
             min_size=cfg.get("min_size"),
         )
+    if pre_type == "ShortestEdgeResize":
+        pre = ShortestEdgeResize(cfg["base_size"], cfg["base_max_size"], cfg["stride"])
+        pre.size = cfg["size"]
+        return pre
     raise ValueError(f"Unknown preprocessor type in ODII bundle manifest: {pre_type!r}")
 
 
@@ -118,6 +132,13 @@ def _serialize_post(post: Any) -> dict[str, Any]:
             "class_ids": None if post.class_ids is None else [int(c) for c in post.class_ids],
             "max_dets": int(post.max_dets),
         }
+    if isinstance(post, FasterRCNNPostprocessor):
+        return {
+            "type": "FasterRCNNPostprocessor",
+            "num_classes": int(post.num_classes),
+            "class_ids": None if post.class_ids is None else [int(c) for c in post.class_ids],
+            "max_dets": int(post.max_dets),
+        }
     raise ValueError(f"Unsupported postprocessor for ODII bundle manifest: {type(post).__name__}")
 
 
@@ -139,6 +160,12 @@ def _deserialize_post(cfg: dict[str, Any]):
             num_classes=int(cfg["num_classes"]),
             class_ids=None if class_ids is None else [int(c) for c in class_ids],
             max_dets=int(cfg.get("max_dets", 300)),
+        )
+    if post_type == "FasterRCNNPostprocessor":
+        return FasterRCNNPostprocessor(
+            num_classes=int(cfg["num_classes"]),
+            class_ids=cfg.get("class_ids"),
+            max_dets=int(cfg["max_dets"]),
         )
     raise ValueError(f"Unknown postprocessor type in ODII bundle manifest: {post_type!r}")
 
@@ -296,8 +323,8 @@ def serialize_pipeline_manifest(
         "partial": bool(omitted_hooks),
         "omitted_hooks": omitted_hooks,
     }
-    if isinstance(pipeline.post, DetrPostprocessor):
-        # CoreML fails on these graphs at run time, so they use CPU unless providers= is given
+    if isinstance(pipeline.post, (DetrPostprocessor, FasterRCNNPostprocessor)):
+        # CoreML fails or drifts on these graphs, so they use CPU unless providers= is given
         manifest["default_providers"] = ["CPUExecutionProvider"]
     return manifest
 
@@ -437,6 +464,8 @@ def load_bundle(
             )
         ):
             providers = None
+        elif post_type == "FasterRCNNPostprocessor" and _cuda_ready():
+            providers = None  # CUDA, with the CPU as fallback; CoreML is never there beside it
     stage = OnnxStage(
         onnx_path if _session is None else None,
         providers=providers,

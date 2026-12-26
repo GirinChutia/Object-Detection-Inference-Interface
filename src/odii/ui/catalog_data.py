@@ -14,8 +14,8 @@ from typing import Any
 from ..models.identify import WEIGHT_EXTS, ModelFile, identify, is_model_folder
 
 # model_name -> metadata merged onto odii.list_models() entries.
-# Tuple order for voc: (ap, ap50, aps, apm, apl, export_ap)
-_VOC_SCORES: dict[str, tuple[float, float, float, float, float, float]] = {
+# Tuple order for voc: (ap, ap50, aps, apm, apl, export_ap); None is not measured
+_VOC_SCORES: dict[str, tuple[float, float, float, float, float, float | None]] = {
     "rfdetr-l": (76.8, 93.2, 40.0, 64.5, 84.2, 76.8),
     "rfdetr-m": (76.5, 93.1, 36.7, 62.9, 83.9, 76.5),
     "rfdetr-s": (75.9, 92.8, 39.4, 61.9, 83.4, 75.9),
@@ -32,10 +32,14 @@ _VOC_SCORES: dict[str, tuple[float, float, float, float, float, float]] = {
     "yolov9-s": (69.1, 87.2, 32.8, 53.8, 74.9, 69.1),
     "yolox-m": (67.9, 88.3, 32.8, 55.1, 73.0, 67.9),
     "dfine-n": (66.7, 86.4, 30.5, 48.4, 73.9, 66.7),
+    "fasterrcnn-r50v2": (66.5, 89.2, 31.9, 55.0, 72.0, None),
     "yolov9-t": (62.8, 82.3, 32.2, 45.9, 68.5, 62.8),
     "yolov4": (62.6, 87.0, 38.4, 55.0, 67.9, 62.6),
     "yolox-s": (60.7, 84.4, 29.2, 49.6, 65.1, 60.7),
+    "fasterrcnn-mobilenet": (56.6, 82.9, 18.3, 41.5, 62.7, None),
+    "fasterrcnn-r50": (53.8, 81.3, 25.3, 45.9, 58.4, None),
     "yolov3": (53.1, 82.5, 23.1, 39.2, 58.5, 53.1),
+    "fasterrcnn-mobilenet-320": (49.2, 75.7, 4.0, 25.9, 58.4, None),
 }
 
 _NO_HALF_MODELS = frozenset({"rfdetr-l", "dfine-n", "dfine-s", "dfine-m", "dfine-l", "dfine-x"})
@@ -70,7 +74,9 @@ def model_supports_half(name: str | None, *, is_torch: bool = True) -> bool:
     if not name:
         return True
     nm = name.lower()
-    return not (nm in _NO_HALF_MODELS or nm.startswith("dfine-"))
+    # registered names and aliases of the families without FP16 export
+    no_half = ("dfine-", "fasterrcnn-", "fasterrcnn_", "faster-rcnn-")
+    return not (nm in _NO_HALF_MODELS or nm.startswith(no_half))
 
 
 def sample_hint(name: str) -> str:
