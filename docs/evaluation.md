@@ -199,7 +199,7 @@ An AUROC of 0.5 is a coin flip, and 1.0 is perfect. If disagreement doesn't beat
 
 ## Results
 
-We ran these tests on all 4,952 images of the Pascal VOC 2007 test set with the default settings, in PyTorch on an Apple M5. The models guide has the [setup and the scores of every built-in model](models.md#accuracy). Your images can behave differently.
+We ran these tests on the VOC2007 test set with the default settings, in PyTorch on an Apple M5. The models guide has the [setup and the scores of every built-in model](models.md#accuracy). Your images can behave differently.
 
 | Detector | AP | Small objects | Medium objects | Large objects | AP change from YOLOX-s (95% interval) |
 | :--- | ---: | ---: | ---: | ---: | :--- |

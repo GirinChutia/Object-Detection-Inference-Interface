@@ -109,6 +109,14 @@ Before it writes the bundle, ODII checks that the exported model finds the same 
 
 These models find the 80 everyday object types in the COCO dataset, such as people, cars, and dogs. ODII downloads RF-DETR and D-FINE for you. For the others, download the weights and pass the path of the file.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/accuracy.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/accuracy-light.svg">
+    <img src="assets/accuracy-light.svg" alt="Accuracy (AP) of the 24 built-in models on Pascal VOC 2007 test, by family. The best of each: RF-DETR large 76.8, D-FINE extra large 75.8, YOLOv9 compact 73.0, YOLOX extra large 71.9, YOLOv7 70.7, Faster R-CNN ResNet-50 v2 66.5." width="100%">
+  </picture>
+</p>
+
 | Family | Names | Weights license |
 | :--- | :--- | :--- |
 | RF-DETR | `rfdetr-n` `-s` `-m` `-l` | See [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
@@ -120,7 +128,7 @@ These models find the 80 everyday object types in the COCO dataset, such as peop
 | YOLOv4 | `yolov4` | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
 | YOLOv3 | `yolov3` | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
-The [models guide](docs/models.md) has the download links and compares the accuracy of all 24. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
+The [models guide](docs/models.md) has the download links and the [exact scores](docs/models.md#accuracy). Parameters show a model's size, not its speed, so [time the models](docs/evaluation.md#compare-several-models) on your own computer. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
 
 ## Contribute
 

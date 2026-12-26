@@ -356,7 +356,7 @@ export function CatalogWorkspace({
                     <span>Accuracy on Pascal VOC</span>
                     <InfoTip
                       label="About Pascal VOC accuracy chart"
-                      text="Reference benchmark measured with odii eval on all 4,952 VOC2007 test images. Use the sort dropdown to compare small, medium, large, or exported ONNX AP."
+                      text="Reference benchmark measured with odii eval on the VOC2007 test set. Use the sort dropdown to compare small, medium, large, or exported ONNX AP."
                     />
                   </h2>
                   <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-[4px] bg-[var(--bg-well)] text-[var(--ink-secondary)] font-medium">
@@ -433,7 +433,7 @@ export function CatalogWorkspace({
               </div>
 
               <p className="pt-2 border-t border-[var(--border-subtle)] text-[11px] text-[var(--ink-muted)] leading-snug">
-                4,952 VOC2007 test images measured with odii eval (M5 CoreML/MPS). Higher is better.
+                VOC2007 test set, measured with odii eval (M5 CoreML/MPS). Higher is better.
               </p>
             </aside>
           )}

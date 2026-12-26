@@ -21,7 +21,7 @@ We've tested all eight model families on the CPU and on Apple silicon (MPS). Res
 
 ## Accuracy
 
-We measured every built-in model on all 4,952 images of the Pascal VOC 2007 test set, with the default settings of `odii eval`:
+We measured every built-in model on the VOC2007 test set, with the default settings of `odii eval`:
 
 <p align="center">
   <picture>
