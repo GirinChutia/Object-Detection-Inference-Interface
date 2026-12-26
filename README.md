@@ -16,11 +16,8 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-demo.webp">
-    <source media="(prefers-color-scheme: light)" srcset="assets/studio-demo-light.webp">
-    <img src="assets/studio-demo-light.webp" alt="ODII Studio product demo: launching odii ui rfdetr-s dfine-s on Apple Silicon MPS, opening the Model manager to switch between loaded detectors on Shibuya Crossing (8 vs 55 detections), sliding the label-free Compare curtain between dfine-s Single (55) and rfdetr-s Tiled (119, +64), tracking highway traffic with ByteTrack IDs and trails, profiling stage latency and exporting a verified ONNX bundle, copying reproducible CLI and tiled Python code, and ending with pip install and odii ui" width="100%">
-  </picture>
+  <a href="assets/odii-studio.mp4"><img src="assets/odii-studio-cover.jpg" alt="Watch the ODII Studio video. In the still, tiling has split a photo of Shibuya Crossing into eight pieces and detected 94 people." width="100%"></a>
+  <br><sub>Watch ODII Studio at work (1:48, with sound)</sub>
 </p>
 
 ## Get started
@@ -32,7 +29,7 @@ pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-In
 odii ui rfdetr-s
 ```
 
-The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the clip above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
+The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the video above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
 
 To do the same in Python:
 
@@ -189,7 +186,7 @@ ODII is licensed under [Apache-2.0](LICENSE). Earlier versions published under G
 
 ## Video credits
 
-The ODII Studio video uses:
+The [ODII Studio video](assets/odii-studio.mp4) uses:
 
 - **Footage:** [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), edited.
 - **Music:** "Deliberate Thought" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and faded.
