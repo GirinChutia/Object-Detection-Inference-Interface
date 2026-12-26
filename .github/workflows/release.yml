@@ -1,23 +1,49 @@
 name: Release
-on:
+
+"on":
   push:
     tags: ["v*"]
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
       - run: uv python install 3.12
       - run: uv venv --python 3.12
       - run: uv pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
       - run: uv run ruff check .
       - run: uv run pytest -m "not weights"
+
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
+      - run: uv python install 3.12
+      - name: Check tag matches version
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os, tomllib
+
+          tag = os.environ["TAG_NAME"]
+          with open("pyproject.toml", "rb") as f:
+              version = tomllib.load(f)["project"]["version"]
+          assert tag == f"v{version}", f"Tag {tag!r} does not match pyproject.toml version {version!r}"
+          print(f"Verified tag {tag} matches pyproject.toml version {version}")
+          PY
       - run: uv build
       - name: Check wheel contents
         run: |
@@ -38,6 +64,7 @@ jobs:
               "odii/ui/static/index.html",
               "odii/ui/static/favicon.svg",
               "odii/ui/static/FONTS-LICENSE.txt",
+              "odii/ui/static/THIRD-PARTY-LICENSES.txt",
           ]
           need += [f"odii/_vendor/{m}/LICENSE" for m in ("yolox", "darknet")]
           missing = [n for n in need if n not in names]
@@ -69,26 +96,227 @@ jobs:
           assert not missing, missing
           assert not bad, bad
           PY
-      - uses: actions/upload-artifact@v4
-        with: {name: dist, path: dist/}
-  publish-testpypi:
+      - name: Smoke test wheel without torch
+        run: |
+          set -euo pipefail
+          wheels=(dist/*.whl)
+          [ "${#wheels[@]}" -eq 1 ]
+          uv venv --python 3.12 /tmp/smoke-venv
+          uv pip install --python /tmp/smoke-venv/bin/python "${wheels[0]}"
+          (cd /tmp && /tmp/smoke-venv/bin/python -c 'import importlib.util, sys, odii; assert "torch" not in sys.modules, "torch was imported"; assert importlib.util.find_spec("torch") is None, "torch must not be installed"')
+          /tmp/smoke-venv/bin/odii models
+      - name: Generate Python SBOM
+        run: |
+          set -euo pipefail
+          wheels=(dist/*.whl)
+          [ "${#wheels[@]}" -eq 1 ]
+          WHEEL="${wheels[0]}"
+          uv venv --python 3.12 /tmp/sbom-venv
+          uv pip install --python /tmp/sbom-venv/bin/python "${WHEEL}[onnx]"
+          mkdir -p sbom
+          uvx --from cyclonedx-bom cyclonedx-py environment /tmp/sbom-venv/bin/python --of JSON --output-file sbom/odii-python-linux-py312-onnx.cdx.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Generate frontend SBOM
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts
+          mkdir -p ../sbom
+          npm sbom --omit=dev --sbom-format=cyclonedx > ../sbom/odii-frontend.cdx.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: sbom/
+
+  attest:
     needs: [build, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - name: Attest build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: "dist/*"
+      - name: Collect attestation bundle
+        env:
+          BUNDLE_PATH: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, shutil, sys
+
+          out_dir = pathlib.Path("attestations")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          candidates = []
+          bundle_path = os.environ.get("BUNDLE_PATH", "").strip()
+          if bundle_path:
+              for line in bundle_path.splitlines():
+                  p = line.strip()
+                  if p:
+                      candidates.append(pathlib.Path(p))
+
+          fallback = pathlib.Path(os.environ.get("RUNNER_TEMP", "")) / "created_attestation_paths.txt"
+          if not candidates and fallback.is_file():
+              for line in fallback.read_text(encoding="utf-8").splitlines():
+                  p = line.strip()
+                  if p:
+                      candidates.append(pathlib.Path(p))
+
+          copied = []
+          for idx, src in enumerate(candidates):
+              if not src.is_file():
+                  print(f"Skipping missing attestation path: {src}", file=sys.stderr)
+                  continue
+              name = src.name
+              if not name.endswith((".sigstore.json", ".intoto.jsonl")):
+                  stem = src.stem if len(candidates) == 1 else f"{src.stem}-{idx}"
+                  name = f"{stem}.sigstore.json"
+              dest = out_dir / name
+              if dest.exists():
+                  ext = ".intoto.jsonl" if name.endswith(".intoto.jsonl") else ".sigstore.json"
+                  base = name.removesuffix(ext)
+                  dest = out_dir / f"{base}-{idx}{ext}"
+              shutil.copy2(src, dest)
+              copied.append(dest)
+
+          if not copied:
+              print("No attestation bundle files found.", file=sys.stderr)
+              sys.exit(1)
+
+          for path in copied:
+              print(f"Collected attestation bundle: {path}")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: attestations
+          path: attestations/
+
+  publish-testpypi:
+    needs: [build, test, attest]
     if: contains(github.ref_name, 'rc') || contains(github.ref_name, 'dev')
     runs-on: ubuntu-latest
     environment: testpypi
-    permissions: {id-token: write}
+    permissions:
+      id-token: write
     steps:
-      - uses: actions/download-artifact@v4
-        with: {name: dist, path: dist/}
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with: {repository-url: "https://test.pypi.org/legacy/"}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: "https://test.pypi.org/legacy/"
+          attestations: true
+
   publish-pypi:
-    needs: [build, test]
+    needs: [build, test, attest]
     if: ${{ !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'dev') }}
     runs-on: ubuntu-latest
     environment: pypi
-    permissions: {id-token: write}
+    permissions:
+      id-token: write
     steps:
-      - uses: actions/download-artifact@v4
-        with: {name: dist, path: dist/}
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          attestations: true
+
+  github-release:
+    needs: [build, test, attest, publish-testpypi, publish-pypi]
+    if: always() && needs.build.result == 'success' && needs.test.result == 'success' && needs.attest.result == 'success' && (needs.publish-testpypi.result == 'success' || needs.publish-pypi.result == 'success') && needs.publish-testpypi.result != 'failure' && needs.publish-pypi.result != 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: sbom/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: attestations
+          path: attestations/
+      - name: Build release notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ["TAG_NAME"]
+          repo = os.environ["REPOSITORY"]
+          version = tag[1:] if tag.startswith("v") else tag
+          is_prerelease = "rc" in tag or "dev" in tag
+
+          def extract_section(text: str, heading: str) -> str:
+              pattern = rf"(?m)^## \[{re.escape(heading)}\](?:[^\n]*)\n"
+              match = re.search(pattern, text)
+              if not match:
+                  return ""
+              rest = text[match.end():]
+              next_heading = re.search(r"(?m)^## \[", rest)
+              body = rest[:next_heading.start()] if next_heading else rest
+              return body.strip()
+
+          notes = ""
+          changelog_path = pathlib.Path("CHANGELOG.md")
+          if changelog_path.is_file():
+              changelog = changelog_path.read_text(encoding="utf-8")
+              notes = extract_section(changelog, version)
+              if not notes and is_prerelease:
+                  notes = extract_section(changelog, "Unreleased")
+
+          verification = (
+              "### Artifacts and verification\n\n"
+              "- `odii-python-linux-py312-onnx.cdx.json`: CycloneDX SBOM for the Python wheel "
+              "resolved on Linux / Python 3.12 with the `onnx` extra at release time.\n"
+              "- `odii-frontend.cdx.json`: CycloneDX SBOM for the Studio frontend runtime "
+              "dependencies (`npm sbom --omit=dev --sbom-format=cyclonedx`).\n"
+              "- Sigstore attestation bundle (`.sigstore.json` / `.intoto.jsonl`): build provenance "
+              "generated by `actions/attest`. Verify any downloaded distribution with:\n\n"
+              "  ```bash\n"
+              f"  gh attestation verify <file> --repo {repo}\n"
+              "  ```\n"
+          )
+
+          parts = [p for p in (notes, verification) if p]
+          pathlib.Path("release-notes.md").write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+          PY
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'dev') }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/*
+            sbom/*
+            attestations/*
