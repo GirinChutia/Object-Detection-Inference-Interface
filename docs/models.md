@@ -76,6 +76,18 @@ We ran the tests on December 25 and 26, 2026, on this setup:
 
 To run the same test, use `odii compare voc2007` with the [models you choose](evaluation.md#compare-several-models).
 
+### Reproducing the accuracy table
+
+To rerun the comparison and include exported ONNX bundles, pass the model names and local weight paths to `odii compare`:
+
+```bash
+odii compare voc2007 rfdetr-s dfine-s yolox-s=weights/yolox_s.pth yolov9-s=weights/v9-s.pt --export
+```
+
+`odii eval` runs with `conf=0.001` and `iou=0.65` and calculates COCO-style AP across all 4,952 images of the Pascal VOC 2007 test set. See [Compare several models](evaluation.md#compare-several-models) for dataset setup and report options.
+
+Results vary by hardware and library version. Moving between CPU and Apple silicon (MPS) or CoreML shifts detections by roughly 1 pixel and 0.001 in score, which can change AP by up to roughly 0.1 (across the 20 exported RF-DETR, D-FINE, and YOLO models, the largest gap between PyTorch and CoreML was 0.08 AP; Faster R-CNN export AP was not measured). Different OpenCV minor versions or runtime versions can also shift scores.
+
 ## RF-DETR and D-FINE
 
 RF-DETR and D-FINE need the `detr` extra, which installs Hugging Face `transformers` and PyTorch 2.6 or later. From a clone, run `pip install -e ".[detr]"`.

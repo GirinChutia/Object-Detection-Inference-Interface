@@ -25,6 +25,14 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.urls]
+Homepage = "https://github.com/GirinChutia/Object-Detection-Inference-Interface"
+Source = "https://github.com/GirinChutia/Object-Detection-Inference-Interface"
+Documentation = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/tree/main/docs"
+Changelog = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CHANGELOG.md"
+Issues = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/issues"
+Security = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/security/advisories"
+
 [project.optional-dependencies]
 torch = ["torch>=2.1", "torchvision>=0.16"]  # needed for .pt/.pth/.weights models
 dev = [

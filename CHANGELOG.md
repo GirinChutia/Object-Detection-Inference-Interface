@@ -1,0 +1,56 @@
+# Changelog
+
+ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) format and [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Release notes are written by humans, not generated solely from raw commit logs, and explicitly name any fixed CVEs and GitHub security advisories.
+
+## [Unreleased]
+
+The `0.2.0` release is still in development. Changes below reflect the current state on the `0.2` development branch.
+
+### Added
+
+- Composable `Pipeline` architecture with lazy, torch-free core imports, native batching, shape grouping, warmup, dtype control, and `Detections` export helpers (crops, YOLO, COCO, CSV).
+- `odii.legacy` compatibility shim preserving the `0.1.x` call style with per-method thresholds.
+- Support for 24 built-in COCO models across 8 families: RF-DETR (`rfdetr-n`, `-s`, `-m`, `-l`), D-FINE (`dfine-n`, `-s`, `-m`, `-l`, `-x`), Faster R-CNN (`fasterrcnn-r50`, `-r50v2`, `-mobilenet`, `-mobilenet-320`), YOLOX (`yolox-s`, `-m`, `-l`, `-x`), YOLOv9 (`yolov9-t`, `-s`, `-m`, `-c`), YOLOv7 (`yolov7`), YOLOv4 (`yolov4`), and YOLOv3 (`yolov3`).
+- Trained-model path loading in Python (`odii.load`), the CLI, and ODII Studio for `.pth`, `.pt`, `.weights`, `.onnx`, Hugging Face `transformers` folders, and ONNX export bundles, with `--names`, `--size`, `--config`, and `--exp` options.
+- Loading for standalone YOLO-style `.onnx` files without PyTorch.
+- ONNX export bundles (`odii export` / `odii.export`) with `model.onnx`, `odii.json`, parity verification (`--verify-image`), CoreML caching on macOS, and optional `--half` FP16 export where supported.
+- Zero-dependency stdlib HTTP server (`odii serve`) with `/health`, `/info`, and `/predict`, request tracing (`trace` JSON field and `X-ODII-*` headers), `--log` JSONL request logging, input size and pixel limits, and `onnx_sha256` verification on startup.
+- ODII Studio (`odii ui`) local browser application with multi-model CLI startup, inspect/compare/track/bench/catalog tabs, Combine models in Inspect (per-model weights and a separate merge overlap control), local model manager, and reproducible code snippets.
+- Preprocessing and postprocessing tools: `ROICrop`, `Windowing`, `CLAHE`, `ComposePre`, 16-bit image loading, `InputQualityGate` (tri-state quality checks and `Detections.uncertain`), per-class confidence thresholds, class/size/zone filters, `soft_nms`, `diou_nms`, and weighted boxes fusion (`wbf`).
+- High-level pipelines: `odii.tiled`, `odii.tta`, and `odii.ensemble` (each accepting `merge_iou` to set merge overlap separately from model NMS IoU), `odii.track` / `odii track`, and `stream()` with latest-frame drop mode and RTSP reconnect.
+- Evaluation, comparison, and diagnostics: `odii.evaluate` / `odii eval`, `odii compare` with Pascal VOC support, `odii.diff` / `odii diff` with HTML reports and `--assert-no-regression`, `odii.shadow`, and `odii bench`.
+- Container images (`odii:serve` and `odii:full`) with `Dockerfile`, `docker/smoke_test.sh`, and the example inspection client `examples/docker/inspect_client.py`.
+- Model provenance metadata with load-time cached SHA-256 hashes for local weights.
+- Trust and compliance documentation and GitHub templates (`SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `CITATION.cff`, `.github/CODEOWNERS`, issue forms, and pull request template).
+- GitHub Actions CI (`ci.yml`), security scanning (`security.yml`), and release workflows (`release.yml`) with action SHA pinning, Dependabot, CodeQL (`python`, `javascript-typescript`, `actions`), OpenSSF Scorecard, `npm audit`, report-only `pip-audit`, Trivy Docker scans, workflow linting (`actionlint`, `zizmor`), a Studio bundle-vs-build check, bundled frontend JavaScript third-party notices, a release tag/version guard, a torch-free wheel smoke test, wheel-content checks for vendored licenses and `NOTICE`, CycloneDX SBOMs, `actions/attest` provenance, and GitHub Releases.
+- Nine example notebooks under `examples/` and user guides under `docs/`, including `docs/combining-models.md`.
+
+### Changed
+
+- Relicensed ODII from GPL-3.0 to Apache-2.0 (`0.1.x` releases remain under GPL-3.0).
+- Moved `torch` and `torchvision` out of base dependencies into the `odii[torch]` extra. Added `odii[detr]`, `odii[onnx]`, `odii[export]`, `odii[eval]`, `odii[supervision]`, and `odii[plot]` extras.
+- Replaced vendored Darknet layers for YOLOv3 and YOLOv4 with MIT-licensed LibreYOLO layers under `src/odii/_vendor/darknet/`, and trimmed vendored YOLOX code under `src/odii/_vendor/yolox/`.
+- Added Apple Silicon MPS support alongside CPU and untested CUDA paths.
+
+### Removed
+
+- Removed GPL-licensed YOLOv6 code and model definitions.
+- Removed tracked `build/` and `egg-info` artifacts and dropped runtime `sys.path` mutations.
+
+### Fixed
+
+- Applied `conf` and `iou` passed to `odii.load` consistently across built-in models, standalone `.onnx` files, and ONNX export bundles, and rejected values outside 0 to 1.
+
+### Security
+
+- Loaded PyTorch checkpoints in safe mode (`weights_only=True`) by default in `odii.weights.load_checkpoint`; passing `trust=True` or `--trust` is now required for checkpoints that need arbitrary unpickling.
+- Bound `odii serve` and `odii ui` to `127.0.0.1` by default, validated `Host` headers in ODII Studio (configurable via `ODII_ALLOWED_HOSTS`), and verified `onnx_sha256` against `model.onnx` on `odii serve` startup.
+
+## [0.1.0-legacy] - 2024-08-10
+
+### Added
+
+- Initial legacy release of ODII under the GPL-3.0 license. Remains under GPL-3.0 and is unsupported.
+
+[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.1.0-legacy...HEAD
+[0.1.0-legacy]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/releases/tag/v0.1.0-legacy

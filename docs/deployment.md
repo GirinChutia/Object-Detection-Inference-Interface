@@ -87,3 +87,19 @@ The [tracking guide](features.md#tracking) explains `odii track`. To see every o
 ```
 
 </details>
+
+## Verify a release
+
+These commands apply after `0.2.0` (or a prerelease) ships to PyPI and GitHub Releases. Download the distributions without installing them, then check their build provenance with the GitHub CLI:
+
+```bash
+pip download odii==<version> --no-deps -d dist
+gh attestation verify dist/odii-<version>-py3-none-any.whl -R GirinChutia/Object-Detection-Inference-Interface
+gh attestation verify dist/odii-<version>.tar.gz -R GirinChutia/Object-Detection-Inference-Interface
+```
+
+Each GitHub Release attaches the wheel, the source distribution (sdist), the Sigstore attestation bundle (`.sigstore.json` or `.intoto.jsonl`), `odii-python-linux-py312-onnx.cdx.json`, and `odii-frontend.cdx.json`. The Python CycloneDX SBOM lists the dependencies resolved on Linux with Python 3.12 and the `onnx` extra at release time; it isn't the universal dependency set of ODII. The frontend CycloneDX SBOM comes from `npm sbom --omit=dev`.
+
+GitHub artifact attestations provide SLSA v1.0 Build Level 2 provenance alongside PyPI PEP 740 attestations. Both attestations cover the wheel and sdist only; they don't cover Docker images or model weights.
+
+For exported bundles, `odii export` writes two hashes into `odii.json`. On startup, `odii serve` checks `onnx_sha256` against `model.onnx` and refuses to start if the file changed, whereas `odii.load()` doesn't run that check. `source_weights_sha256` records the hash for local weight files only and is `null` when you export from a Hugging Face ID.

@@ -172,7 +172,13 @@ These models find the 80 everyday object types in the COCO dataset, such as peop
 
 The [models guide](docs/models.md) has the download links and the [exact scores](docs/models.md#accuracy). Parameters show a model's size, not its speed, so [time the models](docs/evaluation.md#compare-several-models) on your own computer. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
 
+## Trust and verification
+
+Read [SECURITY.md](SECURITY.md) for vulnerability reporting and supported versions, and follow [Verify a release](docs/deployment.md#verify-a-release) to check build provenance after `0.2.0` (or a prerelease) ships. See [CHANGELOG.md](CHANGELOG.md) for release notes, [CITATION.cff](CITATION.cff) for citation metadata, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community rules. OpenSSF Scorecard results appear on the [Scorecard viewer](https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface) after the workflows run on `main`.
+
 ## Contribute
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ```bash
 pip install -e ".[dev]"
@@ -185,6 +191,6 @@ The [test notes](tests/README.md) explain the baselines.
 
 ## License
 
-ODII is licensed under [Apache-2.0](LICENSE). Earlier versions published under GPL-3.0 keep that license. Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) keep their licenses alongside the source in `src/odii/_vendor`.
+ODII is licensed under [Apache-2.0](LICENSE), with attribution in [NOTICE](NOTICE). Earlier versions published under GPL-3.0 keep that license. Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) keep their licenses alongside the source in `src/odii/_vendor`. Bundled Studio fonts keep the SIL Open Font License 1.1 in [`src/odii/ui/static/FONTS-LICENSE.txt`](src/odii/ui/static/FONTS-LICENSE.txt), and bundled frontend JavaScript packages keep their licenses in [`src/odii/ui/static/THIRD-PARTY-LICENSES.txt`](src/odii/ui/static/THIRD-PARTY-LICENSES.txt).
 
 <sub>The Studio clip uses footage from [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, edited. The footage and the clip are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).</sub>

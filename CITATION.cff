@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+title: "ODII: Object Detection Inference Interface"
+message: "If you use ODII in your work, please cite it using the metadata from this file."
+type: software
+authors:
+  - family-names: Chutia
+    given-names: Girin
+repository-code: "https://github.com/GirinChutia/Object-Detection-Inference-Interface"
+url: "https://github.com/GirinChutia/Object-Detection-Inference-Interface"
+license: Apache-2.0

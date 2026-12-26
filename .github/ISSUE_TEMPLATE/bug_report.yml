@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a defect in ODII
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities in public issues. Submit them through
+        [GitHub Private Vulnerability Reporting](https://github.com/GirinChutia/Object-Detection-Inference-Interface/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: ODII version or commit SHA
+      description: Output of `python -c "import odii; print(odii.__version__)"` or `git rev-parse --short HEAD`
+      placeholder: "0.2.0.dev0"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "3.12.7"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS and device
+      description: Operating system, architecture, and inference device (CPU, MPS, CUDA, CoreML)
+      placeholder: "macOS 15 arm64, MPS"
+    validations:
+      required: true
+  - type: dropdown
+    id: model_type
+    attributes:
+      label: Model or weights path type
+      options:
+        - Built-in model name (for example rfdetr-s, fasterrcnn-r50v2, yolox-s)
+        - Local .pth or .pt checkpoint
+        - Local Darknet .weights and .cfg
+        - Standalone .onnx file
+        - Exported ONNX bundle (model.onnx + odii.json)
+        - Hugging Face transformers folder
+        - Custom pipeline
+        - Not model-specific
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Command or code to reproduce
+      description: Include the model name, CLI flags, and minimal Python snippet if applicable.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual output
+      description: Paste the traceback, error message, or unexpected result.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected output
+    validations:
+      required: true
