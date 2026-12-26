@@ -152,9 +152,9 @@ Export requires the `export` extra; serving requires only `onnx`. All 20 built-i
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-inspect.webp">
-    <source media="(prefers-color-scheme: light)" srcset="assets/studio-inspect-light.webp">
-    <img src="assets/studio-inspect-light.webp" alt="ODII Studio Inspect workspace showing live object detections, confidence histogram, and detection table" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-demo.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/studio-demo-light.webp">
+    <img src="assets/studio-demo-light.webp" alt="ODII Studio product demo: launching odii ui rfdetr-s dfine-s on Apple Silicon MPS, opening the Model manager to switch between loaded detectors on Shibuya Crossing (8 vs 55 detections), sliding the label-free Compare curtain between dfine-s Single (55) and rfdetr-s Tiled (119, +64), tracking highway traffic with ByteTrack IDs and trails, profiling stage latency and exporting a verified ONNX bundle, copying reproducible CLI and tiled Python code, and ending with pip install and odii ui" width="100%">
   </picture>
   <br><sub>Inspect, compare, track, benchmark, and export detectors locally with <code>odii ui</code>.</sub>
 </p>
@@ -164,11 +164,12 @@ Start the browser workbench to inspect detections, diff two runs with a split cu
 ```bash
 odii ui
 odii ui rfdetr-s
+odii ui rfdetr-s dfine-s
 odii ui best.pth --names data.yaml
 odii ui bundle/ --port 7860 --no-open
 ```
 
-The server binds to `127.0.0.1:7860` by default and needs no extra Python packages beyond the runtime for the loaded model.
+Preload multiple models on startup, or load additional built-in and local models anytime from the **Model manager** in the top bar or the **Catalog** tab to switch detectors or compare them side by side in **Compare**. The server binds to `127.0.0.1:7860` by default and needs no extra Python packages beyond the runtime for the loaded model.
 
 ## Built-in models
 

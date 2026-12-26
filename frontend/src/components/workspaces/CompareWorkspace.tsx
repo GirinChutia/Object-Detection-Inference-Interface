@@ -8,6 +8,7 @@ import {
   Loader2,
   Maximize2,
   Play,
+  Plus,
   SplitSquareHorizontal,
   ZoomIn,
   ZoomOut,
@@ -110,19 +111,30 @@ export function CompareWorkspace({
   const leftCanvasRef = useRef<OpticalCanvasHandle | null>(null);
   const rightCanvasRef = useRef<OpticalCanvasHandle | null>(null);
   const diffAbortRef = useRef<AbortController | null>(null);
+  const prevModelCountRef = useRef(0);
 
   useEffect(() => {
     const hasA = loadedModels.some((m) => m.id === modelAId);
     const hasB = loadedModels.some((m) => m.id === modelBId);
+    const aId = hasA ? modelAId : (activeModel || loadedModels[0])?.id ?? '';
     if (!hasA) {
-      setModelAId((activeModel || loadedModels[0])?.id ?? '');
+      setModelAId(aId);
     }
-    if (!hasB) {
+    if (loadedModels.length >= 2 && prevModelCountRef.current < 2) {
+      const second = loadedModels.find((m) => m.id !== aId) || loadedModels[1];
+      if (!hasB || modelBId === aId) {
+        setModelBId(second.id);
+        if (presetA === 'none' && presetB === 'tiled') {
+          setPresetB('none');
+        }
+      }
+    } else if (!hasB) {
       setModelBId(
         loadedModels.length > 1 ? loadedModels[1].id : loadedModels[0]?.id ?? '',
       );
     }
-  }, [loadedModels, activeModel, modelAId, modelBId]);
+    prevModelCountRef.current = loadedModels.length;
+  }, [loadedModels, activeModel, modelAId, modelBId, presetA, presetB]);
 
   useEffect(() => {
     diffAbortRef.current?.abort();
@@ -399,6 +411,17 @@ export function CompareWorkspace({
               <option key={m.id} value={m.id}>{m.label}</option>
             ))}
           </select>
+          {loadedModels.length === 1 && (
+            <button
+              type="button"
+              onClick={onOpenModelManager}
+              className="odii-btn-ghost h-8 px-2 rounded-[6px] text-[11px] font-medium inline-flex items-center gap-1 text-[var(--accent-text)] shrink-0"
+              title="Load a second model to compare side by side"
+            >
+              <Plus size={12} strokeWidth={2} />
+              <span>Model</span>
+            </button>
+          )}
           <select
             value={presetB}
             onChange={(e) => setPresetB(e.target.value as EnhancerPreset)}

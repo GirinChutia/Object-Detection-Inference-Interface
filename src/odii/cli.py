@@ -243,8 +243,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="allow pickled checkpoints, which can run code; only for files you trust")
 
     u = sub.add_parser("ui", help="launch the local ODII Studio web interface")
-    u.add_argument("model", nargs="?", default=None, metavar="MODEL_OR_BUNDLE",
-                   help="optional model, bundle directory, or .onnx file to pre-load")
+    u.add_argument(
+        "models",
+        nargs="*",
+        metavar="MODEL_OR_BUNDLE",
+        help="optional model(s), bundle directory, or .onnx file to pre-load "
+             "(pass multiple names/paths to load several models; per-model options like "
+             "yolox-s=weights/yolox_s.pth or best.pth,names=data.yaml,size=512 also work)",
+    )
     u.add_argument("--weights", help=_WEIGHTS_HELP)
     u.add_argument("--config", help="darknet .cfg (yolov3/yolov4 custom models)")
     u.add_argument("--exp", help="YOLOX experiment file (custom models)")
@@ -702,39 +708,98 @@ def _track(args, stdout) -> int:
     return 130 if interrupted and kind != "live" else 0
 
 
+def _load_ui_model(spec_text: str, args, *, allow_cli_weights: bool) -> dict:
+    from .eval.compare import _split_options
+    from .registry import default_weights
+
+    model_text, inline_opts_tuple = _split_options(spec_text)
+    inline_opts = dict(inline_opts_tuple)
+    if not Path(model_text).exists() and "=" in model_text:
+        name, _, inline_weights = model_text.partition("=")
+        if not name or not inline_weights:
+            raise ValueError(
+                f"{spec_text!r}: expected NAME=WEIGHTS, such as yolox-s=weights/yolox_s.pth"
+            )
+        target, weights = name, inline_weights
+    else:
+        target = model_text
+        weights = args.weights if allow_cli_weights else None
+
+    if weights is None:
+        weights = default_weights(target)
+
+    config = inline_opts.get("config", args.config)
+    exp = inline_opts.get("exp", args.exp)
+    size = inline_opts.get("size", args.size)
+    names = inline_opts.get("class_names", args.names)
+    if isinstance(names, tuple):
+        names = list(names)
+
+    det = _load(
+        target,
+        weights=weights,
+        config=config,
+        exp=exp,
+        names=names,
+        size=size,
+        device=args.device,
+        trust=args.trust,
+    )
+    opts = {
+        k: v
+        for k, v in {"config": config, "exp": exp, "size": size, "names": names}.items()
+        if v is not None
+    }
+    return {
+        "detector": det,
+        "target": target,
+        "weights": weights,
+        "device": args.device,
+        "options": opts,
+    }
+
+
 def _cmd_ui(args) -> int:
     import importlib
 
-    from .registry import default_weights
-
     ui_mod = importlib.import_module("odii.ui.server")
-    det = None
     try:
-        if args.model is not None:
-            if args.weights is None:
-                args.weights = default_weights(args.model)
-            det = _load(
-                args.model,
-                weights=args.weights,
-                config=args.config,
-                exp=args.exp,
-                names=args.names,
-                size=args.size,
-                device=args.device,
-                trust=args.trust,
+        if len(args.models) > 1 and args.weights is not None:
+            raise ValueError(
+                "--weights applies to a single model; when loading multiple models, "
+                "attach weights per model like yolox-s=weights/yolox_s.pth"
             )
-        ui_mod.serve_ui(
-            host=args.host,
-            port=args.port,
-            open_browser=not args.no_open,
-            samples_dir=args.samples_dir,
-            weights_dir=args.weights_dir,
-            initial_detector=det,
-            initial_target=args.model,
-            initial_weights=args.weights,
-            initial_device=args.device,
-            initial_options={**_load_options(args), "names": args.names},
-        )
+        loaded = [
+            _load_ui_model(spec, args, allow_cli_weights=(len(args.models) == 1))
+            for spec in args.models
+        ]
+        serve_kwargs = {
+            "host": args.host,
+            "port": args.port,
+            "open_browser": not args.no_open,
+            "samples_dir": args.samples_dir,
+            "weights_dir": args.weights_dir,
+        }
+        if not loaded:
+            serve_kwargs.update(
+                initial_detector=None,
+                initial_target=None,
+                initial_weights=None,
+                initial_device=args.device,
+                initial_options={**_load_options(args), "names": args.names},
+            )
+        else:
+            first = loaded[0]
+            serve_kwargs.update(
+                initial_detector=first["detector"],
+                initial_target=first["target"],
+                initial_weights=first["weights"],
+                initial_device=first["device"],
+                initial_options=first["options"],
+            )
+            if len(loaded) > 1:
+                serve_kwargs["initial_models"] = loaded[1:]
+        ui_mod.serve_ui(**serve_kwargs)
     except (KeyError, FileNotFoundError, ValueError, ImportError, OSError) as e:
         print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
         return 2

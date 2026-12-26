@@ -247,6 +247,11 @@ export function ModelManagerPopover({
                     </div>
                   );
                 })}
+                {loadedModels.length === 1 && (
+                  <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
+                    Load another model below to switch models or compare them side by side.
+                  </p>
+                )}
               </div>
             )}
           </section>

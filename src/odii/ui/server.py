@@ -11,6 +11,7 @@ import re
 import sys
 import threading
 import webbrowser
+from collections.abc import Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import TracebackType
@@ -707,6 +708,7 @@ def serve_ui(
     initial_weights: str | None = None,
     initial_device: str | None = None,
     initial_options: dict[str, Any] | None = None,
+    initial_models: Iterable[dict[str, Any]] | None = None,
 ) -> None:
     """Start ODII Studio and block until interrupted."""
     server = UIServer(
@@ -722,5 +724,14 @@ def serve_ui(
             weights=initial_weights,
             device=initial_device,
             options=initial_options,
+        )
+    for spec in initial_models or ():
+        server.state.register_model(
+            spec["detector"],
+            target=spec["target"],
+            weights=spec.get("weights"),
+            device=spec.get("device"),
+            label=spec.get("label"),
+            options=spec.get("options"),
         )
     server.serve_forever(open_browser=open_browser)

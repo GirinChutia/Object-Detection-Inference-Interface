@@ -89,8 +89,12 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenModelManager}
-          className="flex items-center gap-2 px-2.5 h-8 rounded-[6px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[12px] transition-colors max-w-[244px]"
-          title="Open model manager"
+          className="flex items-center gap-2 px-2.5 h-8 rounded-[6px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-[var(--border)] hover:border-[var(--border-strong)] text-[12px] transition-colors max-w-[288px]"
+          title={
+            loadedCount > 0
+              ? `Manage & load models (${loadedCount} loaded)`
+              : 'Open model manager'
+          }
         >
           <span
             className={`w-[6px] h-[6px] rounded-full shrink-0 ${
@@ -107,7 +111,7 @@ export function TopBar({
               </span>
               {loadedCount > 1 && (
                 <span className="font-mono text-[10.5px] px-1 rounded-[3px] bg-[var(--bg-well)] border border-[var(--border-subtle)] text-[var(--ink-secondary)] tabular-nums shrink-0 leading-[1.2]">
-                  {loadedCount}
+                  {loadedCount} loaded
                 </span>
               )}
             </span>

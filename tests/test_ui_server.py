@@ -709,7 +709,7 @@ def test_torch_model_calls_are_serialized(studio):
 def test_cli_ui_parser_defaults_and_flags():
     a = cli.build_parser().parse_args(["ui"])
     assert a.cmd == "ui"
-    assert a.model is None
+    assert a.models == []
     assert a.host == "127.0.0.1"
     assert a.port == 7860
     assert a.device == "auto"
@@ -730,12 +730,15 @@ def test_cli_ui_parser_defaults_and_flags():
             "--trust",
         ]
     )
-    assert b.model == "output/domains/dental.onnx"
+    assert b.models == ["output/domains/dental.onnx"]
     assert b.port == 9000
     assert b.no_open is True
     assert b.samples_dir == "my_samples"
     assert b.weights_dir == "my_weights"
     assert b.trust is True
+
+    c = cli.build_parser().parse_args(["ui", "rfdetr-s", "dfine-s"])
+    assert c.models == ["rfdetr-s", "dfine-s"]
 
 
 @pytest.mark.parametrize("headers", [
@@ -855,6 +858,63 @@ def test_cli_ui_starts_with_a_trained_file(monkeypatch):
         assert cli.main(["ui", "best.pt", "--names", "a,b", "--size", "512"]) == 0
     assert seen["initial_target"] == "best.pt"
     assert {k: v for k, v in seen["initial_options"].items() if v} == {"names": ["a", "b"], "size": 512}
+
+
+def test_cli_ui_preloads_multiple_models(monkeypatch):
+    import odii.ui.server as ui
+
+    seen = {}
+    monkeypatch.setattr(ui, "serve_ui", lambda **kw: seen.update(kw))
+    p1, p2 = _make_fake_pipeline(), _make_fake_pipeline()
+    with patch("odii.load", side_effect=[p1, p2]) as load:
+        assert cli.main(["ui", "rfdetr-s", "dfine-s"]) == 0
+    assert load.call_args_list[0].args == ("rfdetr-s",)
+    assert load.call_args_list[1].args == ("dfine-s",)
+    assert seen["initial_target"] == "rfdetr-s"
+    assert seen["initial_detector"] is p1
+    assert len(seen["initial_models"]) == 1
+    assert seen["initial_models"][0]["target"] == "dfine-s"
+    assert seen["initial_models"][0]["detector"] is p2
+
+    seen.clear()
+    p3, p4 = _make_fake_pipeline(), _make_fake_pipeline()
+    with patch("odii.load", side_effect=[p3, p4]) as load:
+        assert cli.main(["ui", "rfdetr-s", "yolox-s=weights/yolox_s.pth,size=512"]) == 0
+    assert load.call_args_list[1].args == ("yolox-s",)
+    assert load.call_args_list[1].kwargs["weights"] == "weights/yolox_s.pth"
+    assert load.call_args_list[1].kwargs["size"] == 512
+    assert seen["initial_target"] == "rfdetr-s"
+    assert seen["initial_models"][0]["target"] == "yolox-s"
+    assert seen["initial_models"][0]["weights"] == "weights/yolox_s.pth"
+    assert seen["initial_models"][0]["options"] == {"size": 512}
+
+
+def test_cli_ui_rejects_weights_flag_with_multiple_models(capsys):
+    rc = cli.main(["ui", "rfdetr-s", "dfine-s", "--weights", "a.pth"])
+    assert rc == 2
+    assert "--weights" in capsys.readouterr().err
+
+
+def test_serve_ui_registers_initial_models(tmp_path: Path):
+    from odii.ui.server import UIServer, serve_ui
+
+    captured = {}
+
+    def _fake_serve_forever(self, *, open_browser: bool = False):
+        captured["models"] = self.state.list_models()
+        self.shutdown()
+
+    p1 = _make_fake_pipeline()
+    p2 = _make_fake_pipeline()
+    with patch.object(UIServer, "serve_forever", _fake_serve_forever):
+        serve_ui(
+            port=0,
+            open_browser=False,
+            initial_detector=p1,
+            initial_target="rfdetr-s",
+            initial_models=[{"detector": p2, "target": "dfine-s", "device": "cpu"}],
+        )
+    assert [m["target"] for m in captured["models"]] == ["rfdetr-s", "dfine-s"]
 
 
 def test_own_origin_vite_ports_and_sec_fetch_site(studio):
