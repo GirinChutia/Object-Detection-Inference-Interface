@@ -17,6 +17,92 @@ def file_sha256(path: str | Path, chunk_size: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
+def _protobuf_fields(buf: memoryview):
+    """``(number, value)`` of each length-delimited field of a protobuf message."""
+    i = 0
+
+    def varint() -> int:
+        nonlocal i
+        value = shift = 0
+        while True:
+            byte = buf[i]
+            i += 1
+            value |= (byte & 0x7F) << shift
+            if byte < 0x80:
+                return value
+            shift += 7
+
+    while i < len(buf):
+        key = varint()
+        number, wire = key >> 3, key & 7
+        if wire == 0:
+            varint()
+        elif wire == 1:
+            i += 8
+        elif wire == 5:
+            i += 4
+        elif wire == 2:
+            size = varint()
+            if i + size > len(buf):
+                raise ValueError("truncated protobuf")
+            yield number, buf[i : i + size]
+            i += size
+        else:
+            raise ValueError("not a protobuf message")
+
+
+def _onnx_external_files(data: bytes) -> list[str]:
+    """The files that an ONNX model keeps tensors in, read without the ``onnx`` package."""
+    found: set[str] = set()
+
+    def tensor(buf):
+        for number, value in _protobuf_fields(buf):
+            if number == 13:  # TensorProto.external_data, a key and a value
+                entry = {k: bytes(v).decode() for k, v in _protobuf_fields(value)}
+                if entry.get(1) == "location":
+                    found.add(entry[2])
+
+    def attribute(buf):
+        for number, value in _protobuf_fields(buf):
+            if number in (5, 10):  # t, tensors
+                tensor(value)
+            elif number in (6, 11):  # g, graphs
+                graph(value)
+
+    def graph(buf):
+        for number, value in _protobuf_fields(buf):
+            if number == 5:  # initializer
+                tensor(value)
+            elif number == 1:  # node
+                for field, inner in _protobuf_fields(value):
+                    if field == 5:  # attribute
+                        attribute(inner)
+
+    for number, value in _protobuf_fields(memoryview(data)):
+        if number == 7:  # ModelProto.graph
+            graph(value)
+    return sorted(found)
+
+
+def model_sha256(path: str | Path) -> str:
+    """The hash that identifies a model: of its file, and of any data an ONNX file keeps outside.
+
+    Without external data this is the file's own SHA-256.
+    """
+    path = Path(path)
+    sha = file_sha256(path)
+    if path.suffix.lower() != ".onnx":
+        return sha
+    try:
+        external = _onnx_external_files(path.read_bytes())
+    except (IndexError, KeyError, ValueError):  # not ONNX, so loading it fails anyway
+        return sha
+    if not external:
+        return sha
+    parts = [sha] + [f"{name}:{file_sha256(path.parent / name)}" for name in external]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
 def check_weights_path(path, expected_ext: str | tuple[str, ...], url: str | None = None) -> Path:
     exts = (expected_ext,) if isinstance(expected_ext, str) else tuple(expected_ext)
     hint = f" Download it from {url}." if url else ""

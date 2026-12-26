@@ -17,6 +17,13 @@ jobs:
       - run: uv pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
       - run: uv run ruff check .
       - run: uv run pytest -m "not weights"
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target serve --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:serve .
+      - run: docker build --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:full .
+      - run: docker/smoke_test.sh
   frontend:
     runs-on: ubuntu-latest
     defaults:

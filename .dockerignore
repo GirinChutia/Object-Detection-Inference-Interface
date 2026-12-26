@@ -1,0 +1,10 @@
+# Only what the images are built from; weights, virtualenvs and outputs stay out.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!NOTICE
+!src
+!docker
+**/__pycache__
+**/*.egg-info

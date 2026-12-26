@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -39,6 +40,47 @@ def _load_options(args) -> dict:
     if args.trust:
         options["trust"] = True
     return options
+
+
+def _default_host() -> str:
+    """``ODII_HOST``, which the Docker images set, else this computer only."""
+    return os.environ.get("ODII_HOST") or "127.0.0.1"
+
+
+def _allowed_hosts() -> list[str]:
+    return [h.strip() for h in os.environ.get("ODII_ALLOWED_HOSTS", "").split(",") if h.strip()]
+
+
+def _serve_identity(model: str, weights: str | None) -> dict:
+    """The model's name and the hash of the file being served, for ``odii serve``'s trace.
+
+    A bundle is refused when ``model.onnx`` isn't the file ``odii.json`` was written for.
+    A model without a single file, such as a Hugging Face ID, has no hash.
+    """
+    from .weights import file_sha256, model_sha256
+
+    root = Path(model)
+    if weights is None and (root / "odii.json").is_file():
+        manifest_path = root / "odii.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        onnx_path = root / manifest.get("onnx_filename", "model.onnx")
+        exists = onnx_path.is_file()
+        expected = manifest.get("onnx_sha256")
+        if exists and expected and file_sha256(onnx_path) != expected:
+            raise ValueError(
+                f"{onnx_path} doesn't match the hash in odii.json, so it was changed or "
+                "replaced after export. Export the bundle again."
+            )
+        return {
+            "model_name": manifest.get("model_name"),
+            "model_sha256": model_sha256(onnx_path) if exists else None,
+            # class names, thresholds and pre/post settings live here, not in the model
+            "manifest_sha256": file_sha256(manifest_path),
+            "onnx_sha256": expected,
+            "partial": manifest.get("partial", False),
+        }
+    path = Path(weights or model)
+    return {"model_name": root.name, "model_sha256": model_sha256(path) if path.is_file() else None}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -92,12 +134,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--exp", help="YOLOX experiment file (custom models)")
     s.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
     s.add_argument("--size", type=int, help=_SIZE_HELP)
-    s.add_argument("--host", default="127.0.0.1",
-                   help="interface to bind (default: %(default)s, local only; "
-                        "use --host 0.0.0.0 in a container or to accept remote clients)")
+    s.add_argument("--host", default=_default_host(),
+                   help="interface to bind (default: %(default)s, or ODII_HOST; "
+                        "0.0.0.0 accepts remote clients)")
     s.add_argument("--port", type=int, default=8080)
     s.add_argument("--max-concurrency", type=int, default=4)
     s.add_argument("--no-warmup", action="store_true")
+    s.add_argument("--log", metavar="FILE",
+                   help="append one JSON line per prediction request to this file")
     s.add_argument("--device", default="auto")
     s.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
@@ -259,8 +303,11 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--device", default="auto")
     u.add_argument("--trust", action="store_true",
                    help="allow pickled checkpoints, which can run code; only for files you trust")
-    u.add_argument("--host", default="127.0.0.1",
-                   help="interface to bind (default: %(default)s, local only)")
+    u.add_argument("--host", default=_default_host(),
+                   help="interface to bind (default: %(default)s, or ODII_HOST)")
+    u.add_argument("--allowed-host", action="append", metavar="NAME",
+                   help="answer only to this host name, besides localhost (repeatable; "
+                        "default: ODII_ALLOWED_HOSTS)")
     u.add_argument("--port", type=int, default=7860)
     u.add_argument("--no-open", action="store_true",
                    help="do not open the browser automatically")
@@ -779,6 +826,7 @@ def _cmd_ui(args) -> int:
             "open_browser": not args.no_open,
             "samples_dir": args.samples_dir,
             "weights_dir": args.weights_dir,
+            "allowed_hosts": args.allowed_host or _allowed_hosts(),
         }
         if not loaded:
             serve_kwargs.update(
@@ -848,6 +896,7 @@ def main(argv=None) -> int:
                     _expand_images(args.verify_image) if args.verify_image else None
                 ),
                 allow_partial=args.allow_partial,
+                model_name=Path(args.model).name,
             )
         except (KeyError, FileNotFoundError, ValueError, ImportError) as e:
             print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)
@@ -863,17 +912,11 @@ def main(argv=None) -> int:
 
         serve_mod = importlib.import_module("odii.runtime.serve")
 
-        bundle_path = Path(args.model)
-        is_bundle = bundle_path.is_dir() and (bundle_path / "odii.json").is_file()
-        serve_info = None
         try:
+            bundle_path = Path(args.model)
+            is_bundle = bundle_path.is_dir() and (bundle_path / "odii.json").is_file()
+            serve_info = _serve_identity(args.model, None if is_bundle else args.weights)
             if is_bundle:
-                m = json.loads((bundle_path / "odii.json").read_text(encoding="utf-8"))
-                serve_info = {
-                    "model_name": m.get("model_name"),
-                    "onnx_sha256": m.get("onnx_sha256"),
-                    "partial": m.get("partial", False),
-                }
                 kw = _load_options(args)
                 if args.device != "auto":
                     kw["device"] = args.device
@@ -896,6 +939,7 @@ def main(argv=None) -> int:
                 max_concurrency=args.max_concurrency,
                 warmup=not args.no_warmup,
                 info=serve_info,
+                log_path=args.log,
             )
         except (KeyError, FileNotFoundError, ValueError, ImportError, OSError) as e:
             print(f"error: {e.args[0] if isinstance(e, KeyError) else e}", file=sys.stderr)

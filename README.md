@@ -278,6 +278,7 @@ The [custom models guide](docs/custom-models.md) shows how to implement `MyPostp
 | [Custom models](docs/custom-models.md) | Connecting your own network |
 | [Evaluation](docs/evaluation.md) | Measuring accuracy and comparing two models |
 | [Deployment](docs/deployment.md) | ONNX, the HTTP server, benchmarks, and the CLI |
+| [Docker](docs/docker.md) | Running Studio and the server in containers, and tracing results to a model |
 
 Nine [example notebooks](examples/README.md) include saved outputs on GitHub, starting with the [quickstart notebook](examples/01_quickstart.ipynb).
 

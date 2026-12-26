@@ -145,6 +145,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
     state = server_wrapper.state
     static_dir = server_wrapper.static_dir
     local_only = _is_loopback(server_wrapper.host)
+    allowed = server_wrapper.allowed_hosts
 
     class _Handler(BaseHTTPRequestHandler):
         timeout = _SOCKET_TIMEOUT
@@ -164,8 +165,15 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
                 return "ODII Studio doesn't answer cross-site requests."
             host = self.headers.get("Host", "")
             origin = self.headers.get("Origin")
-            if local_only and host and not _is_loopback(_hostname(host)):
-                return f"ODII Studio only answers on this computer, not as {host}."
+            # A site can point its own name at Studio (DNS rebinding), so bound to this computer
+            # or given a list, Studio answers only to names it knows. A container has to bind
+            # 0.0.0.0, and relies on the list.
+            name = _hostname(host)
+            if host and not (_is_loopback(name) or name in allowed):
+                if local_only:
+                    return f"ODII Studio only answers on this computer, not as {host}."
+                if allowed:
+                    return f"ODII Studio isn't set up to answer as {host}."
             if origin is not None and not self._own_origin(origin, host):
                 return "ODII Studio doesn't answer requests from other websites."
             return None
@@ -608,8 +616,10 @@ class UIServer:
         static_dir: str | Path | None = None,
         root_dir: str | Path | None = None,
         state: StudioState | None = None,
+        allowed_hosts: Iterable[str] | None = None,
     ) -> None:
         self.host = host
+        self.allowed_hosts = frozenset(h.lower() for h in allowed_hosts or ())
         self.port = port
         self.static_dir = Path(static_dir) if static_dir else Path(__file__).parent / "static"
         self.state = state or StudioState(
@@ -660,9 +670,13 @@ class UIServer:
                 file=sys.stderr,
                 flush=True,
             )
-        print(f"ODII Studio running at {self.url}", flush=True)
+        # 0.0.0.0 is where it listens, not an address to open
+        url = self.url
+        if self.host in ("0.0.0.0", "::", ""):
+            url = f"http://localhost:{self.server_address[1]}"
+        print(f"ODII Studio running at {url}", flush=True)
         if open_browser:
-            threading.Timer(0.25, lambda: webbrowser.open(self.url)).start()
+            threading.Timer(0.25, lambda: webbrowser.open(url)).start()
         try:
             while not self._stop_event.wait(timeout=0.5):
                 continue
@@ -709,6 +723,7 @@ def serve_ui(
     initial_device: str | None = None,
     initial_options: dict[str, Any] | None = None,
     initial_models: Iterable[dict[str, Any]] | None = None,
+    allowed_hosts: Iterable[str] | None = None,
 ) -> None:
     """Start ODII Studio and block until interrupted."""
     server = UIServer(
@@ -716,6 +731,7 @@ def serve_ui(
         port=port,
         samples_dir=samples_dir,
         weights_dir=weights_dir,
+        allowed_hosts=allowed_hosts,
     )
     if initial_detector is not None and initial_target:
         server.state.register_model(

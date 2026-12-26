@@ -2,6 +2,8 @@
 
 This guide covers exporting a model to ONNX, serving it, comparing models, and the command line. To see these steps with their output, open [notebook 6](../examples/06_deploy_onnx_and_serve.ipynb) and [notebook 7](../examples/07_compare_and_monitor.ipynb).
 
+To run these in containers, see [Run ODII with Docker](docker.md).
+
 ## ONNX export and serving
 
 ```bash
@@ -27,6 +29,8 @@ CoreML has to compile a model before running it, which takes from a few seconds 
 You can still pass a list of images, but with CoreML, ODII runs them one at a time.
 
 ### HTTP server
+
+Each `/predict` answer includes a `trace` with the model file's hash, and `--log FILE` records every request. See [Trace a result to its model](docker.md#trace-a-result-to-its-model), which applies without Docker too.
 
 The server also responds to `GET /health` and `GET /info`. Add `annotate=1` to a `/predict` request to get a JPEG with the boxes drawn. An ONNX bundle handles up to `--max-concurrency` requests at once, and a PyTorch model handles one.
 

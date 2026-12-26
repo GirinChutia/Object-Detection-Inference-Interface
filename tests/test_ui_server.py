@@ -778,6 +778,33 @@ def test_a_server_opened_to_the_network_accepts_its_own_name(tmp_path):
         assert client.get("/api/health", headers=other).status_code == 403
 
 
+def test_allowed_hosts_limit_a_server_bound_to_the_network(tmp_path):
+    # as in a container: bound to 0.0.0.0, reached through a port published on this computer
+    with (
+        UIServer(host="0.0.0.0", port=0, root_dir=tmp_path,
+                 allowed_hosts=["Studio.lan"]) as server,
+        _client(f"http://127.0.0.1:{server.server_address[1]}") as client,
+    ):
+        for host in ("localhost:7860", "127.0.0.1:7860", "[::1]:7860", "studio.lan:7860"):
+            own = {"Host": host, "Origin": f"http://{host}"}
+            assert client.get("/api/health", headers=own).status_code == 200, host
+        rebound = {"Host": "evil.example:7860", "Origin": "http://evil.example:7860",
+                   "Sec-Fetch-Site": "same-origin"}
+        assert client.get("/api/health", headers=rebound).status_code == 403
+        assert client.post("/api/models/load", json={}, headers=rebound).status_code == 403
+
+
+def test_allowed_hosts_also_apply_to_a_server_bound_to_this_computer(tmp_path):
+    # as behind a proxy on the same computer that keeps the public name
+    with (
+        UIServer(host="127.0.0.1", port=0, root_dir=tmp_path,
+                 allowed_hosts=["studio.lan"]) as server,
+        _client(server.url) as client,
+    ):
+        assert client.get("/api/health", headers={"Host": "studio.lan"}).status_code == 200
+        assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 403
+
+
 def test_inspect_says_what_is_missing(studio):
     server, tmp_path = studio
     path = str(tmp_path / "weights" / "helmets.pt")

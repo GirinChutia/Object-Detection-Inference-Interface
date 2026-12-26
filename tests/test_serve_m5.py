@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 import sys
 import threading
@@ -261,3 +263,225 @@ def test_concurrency_is_bounded_by_semaphore() -> None:
 
     assert state["peak"] <= 2
     assert state["peak"] >= 1
+
+
+def _post(server, content: bytes, query: str = "", **headers):
+    return httpx.post(f"{server.url}/predict{query}", content=content, headers=headers,
+                      timeout=5.0)
+
+
+def test_predict_says_which_model_answered(monkeypatch) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    monkeypatch.setenv("ODII_BUILD", "abc1234")
+    jpg = _make_jpeg_bytes()
+    info = {"model_name": "helmets", "model_sha256": "f" * 64}
+    with InferenceServer(_FakeDetector(), port=0, info=info) as server:
+        first = _post(server, jpg, **{"X-Request-ID": "part-0042"})
+        trace = first.json()["trace"]
+        assert trace["request_id"] == "part-0042"
+        assert trace["model_name"] == "helmets"
+        assert trace["model_sha256"] == "f" * 64
+        assert trace["build"] == "abc1234"
+        assert "odii_version" in trace
+        assert first.headers["x-odii-request-id"] == "part-0042"
+
+        # an ID that could forge a log line or a header is replaced
+        for bad in ("a b", "x" * 129, ""):
+            made = _post(server, jpg, **{"X-Request-ID": bad}).json()["trace"]["request_id"]
+            assert made != bad and len(made) == 32
+
+        annotated = _post(server, jpg, "?annotate=1", **{"X-Request-ID": "part-0043"})
+        assert annotated.headers["content-type"] == "image/jpeg"
+        assert annotated.headers["x-odii-request-id"] == "part-0043"
+        assert annotated.headers["x-odii-model-sha256"] == "f" * 64
+
+        served = httpx.get(f"{server.url}/info", timeout=2.0).json()
+        assert served["model_sha256"] == "f" * 64 and served["build"] == "abc1234"
+
+
+def test_request_log_has_one_line_per_prediction(tmp_path) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    log = tmp_path / "requests.jsonl"
+    log.write_text('{"earlier": true}\n')
+    jpg = _make_jpeg_bytes()
+    with InferenceServer(_FakeDetector(), port=0, log_path=log) as server:
+        _post(server, jpg, "?conf=0.9", **{"X-Request-ID": "part-1"})
+        assert _post(server, b"not-an-image", **{"X-Request-ID": "part-2"}).status_code == 400
+
+    earlier, ok, bad = (json.loads(line) for line in log.read_text().splitlines())
+    assert earlier == {"earlier": True}
+    assert ok["request_id"] == "part-1" and ok["status"] == 200 and ok["error"] is None
+    assert ok["conf"] == 0.9 and ok["iou"] == 0.45
+    assert ok["image_sha256"] == hashlib.sha256(jpg).hexdigest()
+    assert ok["detections"]["class_names"] == ["person"]
+    assert ok["latency_ms"] >= 0 and ok["time"].endswith("+00:00")
+    assert bad["request_id"] == "part-2" and bad["status"] == 400
+    assert bad["detections"] is None and bad["error"]
+
+
+def test_a_log_that_cannot_be_opened_stops_the_server(tmp_path) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    server = InferenceServer(_FakeDetector(), port=0, log_path=tmp_path / "no" / "log.jsonl")
+    with pytest.raises(OSError):
+        server.start()
+    assert not server.ready
+
+
+def test_a_failed_log_write_still_answers(tmp_path) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    with InferenceServer(_FakeDetector(), port=0, log_path=tmp_path / "log.jsonl") as server:
+        server._log_file.close()  # the disk went away
+        assert _post(server, _make_jpeg_bytes()).status_code == 200
+
+
+def _photo_jpeg() -> bytes:
+    rng = np.random.default_rng(0)
+    ok, buf = cv2.imencode(".jpg", rng.integers(0, 255, (240, 320, 3), dtype=np.uint8))
+    assert ok
+    return buf.tobytes()
+
+
+def test_a_truncated_image_is_refused_not_answered() -> None:
+    from odii.runtime.serve import InferenceServer
+
+    jpg = _photo_jpeg()
+    det = _FakeDetector()
+    with InferenceServer(det, port=0, warmup=False) as server:
+        assert _post(server, jpg).status_code == 200
+        calls = len(det.calls)
+        for fraction in (0.02, 0.1, 0.5, 0.9):
+            cut = jpg[: int(len(jpg) * fraction)]
+            assert _post(server, cut).status_code == 400, fraction
+        assert len(det.calls) == calls  # the model never saw them
+
+
+def test_info_lists_only_the_classes_that_can_be_returned() -> None:
+    from odii.post.filters import ClassFilter
+    from odii.runtime.serve import InferenceServer
+
+    for attrs in ({"classes": ["car"]}, {"exclude_classes": [0]},
+                  {"post_filters": (ClassFilter(exclude_classes=["person"]),)}):
+        det = _FakeDetector()
+        for name, value in attrs.items():
+            setattr(det, name, value)
+        with InferenceServer(det, port=0, warmup=False) as server:
+            info = httpx.get(f"{server.url}/info", timeout=2.0).json()
+        assert info["class_names"] == ["person", "car"]
+        assert info["detectable_classes"] == ["car"], attrs
+
+
+def test_shutdown_waits_to_log_and_answer_a_request_in_progress(tmp_path) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    started, finish = threading.Event(), threading.Event()
+
+    class _Slow(_FakeDetector):
+        def __call__(self, source, conf=None, iou=None):
+            started.set()
+            finish.wait(timeout=5.0)
+            return super().__call__(source, conf=conf, iou=iou)
+
+    log = tmp_path / "log.jsonl"
+    server = InferenceServer(_Slow(), port=0, warmup=False, log_path=log).start()
+    answers: list[int] = []
+    client = threading.Thread(
+        target=lambda: answers.append(_post(server, _make_jpeg_bytes()).status_code))
+    client.start()
+    assert started.wait(timeout=5.0)
+    stopper = threading.Thread(target=server.shutdown)
+    stopper.start()
+    time.sleep(1.0)
+    assert stopper.is_alive()  # still waiting for the request
+    finish.set()
+    stopper.join(timeout=10.0)
+    client.join(timeout=5.0)
+    assert answers == [200]
+    assert json.loads(log.read_text())["status"] == 200
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_model_hash_covers_data_kept_outside_an_onnx_file(tmp_path, external) -> None:
+    onnx = pytest.importorskip("onnx")
+    from onnx import TensorProto, helper
+
+    from odii.weights import file_sha256, model_sha256
+
+    weight = helper.make_tensor("w", TensorProto.FLOAT, [512], np.ones(512).tolist())
+    graph = helper.make_graph(
+        [helper.make_node("Add", ["x", "w"], ["y"])], "g",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [512])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [512])],
+        initializer=[weight],
+    )
+    path = tmp_path / "m.onnx"
+    model = helper.make_model(graph)
+    # convert_to_raw_data fills raw_data, which is what gets moved out of the file
+    weight = model.graph.initializer[0]
+    weight.raw_data = np.ones(512, dtype=np.float32).tobytes()
+    del weight.float_data[:]
+    onnx.save_model(model, str(path), save_as_external_data=external, location="m.data",
+                    size_threshold=0)
+    before = model_sha256(path)
+    if not external:
+        assert before == file_sha256(path)
+        return
+    (tmp_path / "m.data").write_bytes(np.zeros(512, dtype=np.float32).tobytes())
+    assert model_sha256(path) != before and before != file_sha256(path)
+
+
+@pytest.mark.parametrize("size", [(7, 7), (5, 2000), (2000, 6), (1, 1)])
+def test_a_very_small_image_is_not_taken_for_a_truncated_one(size) -> None:
+    from odii.runtime.serve import InferenceServer
+
+    with InferenceServer(_FakeDetector(), port=0, warmup=False) as server:
+        assert _post(server, _make_jpeg_bytes(*size)).status_code == 200
+
+
+def _onnx_pipeline(output: np.ndarray, names: list[str], **kwargs):
+    from types import SimpleNamespace
+
+    from odii.pipeline import Pipeline
+    from odii.post.yolo_nms import YoloNMS
+    from odii.pre.letterbox import Letterbox
+    from odii.runtime.onnx import OnnxStage
+
+    class _Session:
+        def get_inputs(self):
+            return [SimpleNamespace(name="images", type="tensor(float)")]
+
+        def get_outputs(self):
+            return [SimpleNamespace(name="output")]
+
+        def run(self, names, feed):
+            return [output]
+
+    stage = OnnxStage(session=_Session(), input_format="rgb_float01_nchw",
+                      output_format="yolo_xywh_obj_cls", num_classes=2)
+    return Pipeline(Letterbox(64), stage, YoloNMS(), class_names=names, **kwargs)
+
+
+def test_a_model_that_returns_nan_is_an_error_not_an_empty_result() -> None:
+    from odii.runtime.serve import InferenceServer
+
+    for value, status in ((0.0, 200), (np.nan, 500)):
+        det = _onnx_pipeline(np.full((1, 3, 7), value, dtype=np.float32), ["a", "b"])
+        with InferenceServer(det, port=0, warmup=False) as server:
+            assert _post(server, _make_jpeg_bytes()).status_code == status, value
+
+
+def test_detectable_classes_looks_through_enhancers_and_stops_at_the_model() -> None:
+    from odii.enhancers.tiled import tiled
+    from odii.enhancers.tta import tta
+    from odii.runtime.serve import _detectable_classes
+
+    empty = np.zeros((1, 0, 7), dtype=np.float32)
+    names = ["a", "b", "c"]  # one more than the model has
+    plain = _onnx_pipeline(empty, names)
+    assert _detectable_classes(plain, names) == ["a", "b"]
+    filtered = _onnx_pipeline(empty, names, exclude_classes=["b"])
+    for det in (filtered, tiled(filtered), tta(filtered)):
+        assert _detectable_classes(det, names) == ["a"]

@@ -20,6 +20,7 @@ from odii.post.filters import ClassFilter
 from odii.pre.hooks import CLAHE
 from odii.pre.quality import InputQualityGate
 from odii.runtime import bundle as bundle_mod
+from odii.weights import file_sha256
 
 serve_mod = importlib.import_module("odii.runtime.serve")
 
@@ -81,6 +82,14 @@ def _make_bundle(tmp_path: Path, *, name: str = "yolov7-tiny") -> Path:
     (bundle_dir / "odii.json").write_text(json.dumps(manifest), encoding="utf-8")
     return bundle_dir
 
+
+def _stamp_hash(bundle_dir):
+    """Give the fake bundle the hash of its model file, which `odii serve` checks."""
+    manifest_path = bundle_dir / "odii.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["onnx_sha256"] = file_sha256(bundle_dir / "model.onnx")
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest["onnx_sha256"]
 
 def test_odii_load_bundle_delegates_without_registry(tmp_path, monkeypatch):
     bundle_dir = _make_bundle(tmp_path)
@@ -361,6 +370,7 @@ def test_cli_export_error_handling(exc, monkeypatch, capsys):
 
 def test_cli_serve_bundle_and_model(tmp_path, monkeypatch):
     bundle_dir = _make_bundle(tmp_path)
+    sha = _stamp_hash(bundle_dir)
     calls = []
     sentinel = object()
 
@@ -400,25 +410,57 @@ def test_cli_serve_bundle_and_model(tmp_path, monkeypatch):
             "warmup": False,
             "info": {
                 "model_name": "yolov7-tiny",
-                "onnx_sha256": "deadbeef",
+                "model_sha256": sha,
+                "manifest_sha256": file_sha256(bundle_dir / "odii.json"),
+                "onnx_sha256": sha,
                 "partial": False,
             },
+            "log_path": None,
         },
     )
 
     calls.clear()
-    rc = cli.main(["serve", "yolov7-tiny", "--weights", "w.pt", "--device", "cpu"])
+    weights = tmp_path / "w.pt"
+    weights.write_bytes(b"weights")
+    rc = cli.main(["serve", "yolov7-tiny", "--weights", str(weights), "--device", "cpu",
+                   "--log", "requests.jsonl"])
     assert rc == 0
     assert calls[0] == (
         "load",
         "yolov7-tiny",
-        {"weights": "w.pt", "device": "cpu", "class_names": None},
+        {"weights": str(weights), "device": "cpu", "class_names": None},
     )
     assert calls[1] == (
         "serve",
         sentinel,
-        {"host": "127.0.0.1", "port": 8080, "max_concurrency": 4, "warmup": True, "info": None},
+        {
+            "host": "127.0.0.1",
+            "port": 8080,
+            "max_concurrency": 4,
+            "warmup": True,
+            "info": {"model_name": "yolov7-tiny", "model_sha256": file_sha256(weights)},
+            "log_path": "requests.jsonl",
+        },
     )
+
+
+def test_cli_serve_refuses_a_bundle_whose_model_changed(tmp_path, monkeypatch, capsys):
+    bundle_dir = _make_bundle(tmp_path)
+    _stamp_hash(bundle_dir)
+    (bundle_dir / "model.onnx").write_bytes(b"another model")
+    monkeypatch.setattr(odii, "load", lambda *_a, **_kw: pytest.fail("must not load"))
+
+    assert cli.main(["serve", str(bundle_dir)]) == 2
+    assert "doesn't match the hash in odii.json" in capsys.readouterr().err
+
+
+def test_cli_hosts_default_to_the_environment(monkeypatch):
+    parse = lambda *a: cli.build_parser().parse_args(list(a))
+    monkeypatch.delenv("ODII_HOST", raising=False)
+    assert parse("serve", "m").host == parse("ui").host == "127.0.0.1"
+    monkeypatch.setenv("ODII_HOST", "0.0.0.0")
+    assert parse("serve", "m").host == parse("ui").host == "0.0.0.0"
+    assert parse("ui", "--host", "127.0.0.1").host == "127.0.0.1"
 
 
 def test_cli_models_and_predict_intact(capsys):

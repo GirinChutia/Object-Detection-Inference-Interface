@@ -192,13 +192,23 @@ class OnnxStage(ModelStage):
             for k in range(len(self._output_names))
         ]
 
+    def _checked_run(self, arr: np.ndarray) -> list[np.ndarray]:
+        """A NaN score passes no threshold, so it would read as "nothing found"."""
+        outputs = self._run(arr)
+        if any(o.dtype.kind == "f" and np.isnan(o).any() for o in outputs):
+            raise RuntimeError(
+                "The model returned NaN, so its detections can't be trusted. The weights may "
+                "be damaged, or half precision or the accelerator may be at fault."
+            )
+        return outputs
+
     def __call__(self, x: Any):
         arr = np.asarray(x, dtype=self._input_dtype)
         if not arr.flags.c_contiguous:
             arr = np.ascontiguousarray(arr)
         failed_session = self.session
         try:
-            outputs = self._run(arr)
+            outputs = self._checked_run(arr)
         except Exception as exc:
             if self._cpu_fallback is None and self.session is failed_session:
                 raise
@@ -210,7 +220,7 @@ class OnnxStage(ModelStage):
                     RuntimeWarning,
                     stacklevel=2,
                 )
-            outputs = self._run(arr)
+            outputs = self._checked_run(arr)
         if len(outputs) == 1:
             return outputs[0]
         return list(outputs)
