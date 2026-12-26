@@ -1,0 +1,127 @@
+name: Security
+
+"on":
+  schedule:
+    - cron: "37 7 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "Dockerfile"
+      - "docker/**"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - ".github/workflows/security.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  npm-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Run npm audit
+        run: |
+          npm ci --ignore-scripts
+          npm audit
+
+  pip-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3.2.4
+      - run: uv python install 3.12
+      - name: Compile dependency sets against PyPI
+        run: |
+          set -euo pipefail
+          uv pip compile pyproject.toml --extra onnx --python-version 3.12 --python-platform linux -o /tmp/req-onnx.txt
+          uv pip compile pyproject.toml --extra torch --extra detr --extra eval --extra export --python-version 3.12 --python-platform linux -o /tmp/req-full.txt
+      - name: Audit onnx dependencies (report-only)
+        continue-on-error: true
+        run: |
+          set +e
+          uvx pip-audit -r /tmp/req-onnx.txt --no-deps --desc on > /tmp/pip-audit-onnx.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/pip-audit-onnx.log
+          if grep -qi 'skipped' /tmp/pip-audit-onnx.log; then
+            echo "::warning::pip-audit skipped one or more packages in the onnx dependency set; review log output above."
+          fi
+          exit "$rc"
+      - name: Audit full dependencies (report-only)
+        continue-on-error: true
+        run: |
+          set +e
+          uvx pip-audit -r /tmp/req-full.txt --no-deps --desc on > /tmp/pip-audit-full.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/pip-audit-full.log
+          if grep -qi 'skipped' /tmp/pip-audit-full.log; then
+            echo "::warning::pip-audit skipped one or more packages in the full dependency set; review log output above."
+          fi
+          exit "$rc"
+
+  trivy-docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build Docker images
+        run: |
+          docker build --target serve --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:serve .
+          docker build --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:full .
+      - name: Scan odii:serve with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "odii:serve"
+          format: "sarif"
+          output: "trivy-serve.sarif"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: "true"
+          limit-severities-for-sarif: "true"
+          exit-code: "0"
+      - name: Upload Trivy SARIF for odii:serve
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-serve.sarif
+          category: "trivy-serve"
+      - name: Scan odii:full with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: "image"
+          image-ref: "odii:full"
+          format: "sarif"
+          output: "trivy-full.sarif"
+          severity: "HIGH,CRITICAL"
+          ignore-unfixed: "true"
+          limit-severities-for-sarif: "true"
+          exit-code: "0"
+      - name: Upload Trivy SARIF for odii:full
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-full.sarif
+          category: "trivy-full"
