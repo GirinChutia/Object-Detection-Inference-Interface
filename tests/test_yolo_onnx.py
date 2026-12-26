@@ -103,6 +103,11 @@ def test_conf_filters(model):
     assert len(det(IMAGE, conf=0.95)) == 0
 
 
+def test_load_sets_conf_and_iou(model):
+    det = model(Session(v8()), conf=0.2, iou=0.7)
+    assert (det.conf, det.iou) == (0.2, 0.7)
+
+
 def test_fixed_batch_model_runs_once_per_image(model):
     session = Session(v8(), meta=NAMES)
     det = model(session)

@@ -222,3 +222,17 @@ def test_module_aliases_restores_sys_modules(tmp_path, monkeypatch):
     assert "models" not in sys.modules and "models.sub.mod" not in sys.modules
     assert not any(k.startswith("models.") for k in sys.modules)
     assert snapshot <= set(sys.modules)
+
+
+def test_load_sets_conf_and_iou():
+    odii.register("my-tiny", lambda weights=None, device="auto", class_names=None: _tiny_pipe())
+    try:
+        default = odii.load("my-tiny")
+        det = odii.load("my-tiny", conf=0.2, iou=0.7)
+        assert (det.conf, det.iou) == (0.2, 0.7) != (default.conf, default.iou)
+        assert odii.load("my-tiny", conf={"a": 0.3}).conf == {"a": 0.3}
+        for bad in ({"conf": 1.5}, {"conf": "0.3"}, {"iou": 45}, {"iou": True}):
+            with pytest.raises(ValueError, match=f"{next(iter(bad))} must be"):
+                odii.load("my-tiny", **bad)
+    finally:
+        registry.unregister("my-tiny")

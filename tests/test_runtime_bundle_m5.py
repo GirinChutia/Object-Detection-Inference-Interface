@@ -405,6 +405,13 @@ def test_bundle_conf_must_be_a_score(tmp_path):
             odii.load(bundle, _session=_bundle_session(), conf=bad)
 
 
+def test_bundle_iou_replaces_manifest_value(tmp_path):
+    bundle = _write_bundle(tmp_path)
+    assert odii.load(bundle, _session=_bundle_session(), iou=0.7).iou == 0.7
+    with pytest.raises(ValueError, match="iou must be"):
+        odii.load(bundle, _session=_bundle_session(), iou=45)
+
+
 def test_bundle_class_names_replace_manifest_names(tmp_path):
     bundle = _write_bundle(tmp_path)
     det = odii.load(bundle, _session=_bundle_session(), class_names=["fox", "owl"])

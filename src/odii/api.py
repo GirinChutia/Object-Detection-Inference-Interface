@@ -35,6 +35,17 @@ def _check_conf(conf) -> None:
             )
 
 
+def _pop_thresholds(kwargs: dict) -> dict:
+    """The conf= and iou= given to `load`, checked, to set on the loaded pipeline."""
+    given = {k: v for k in ("conf", "iou") if (v := kwargs.pop(k, None)) is not None}
+    if "conf" in given:
+        _check_conf(given["conf"])
+    iou = given.get("iou", 0)
+    if isinstance(iou, bool) or not isinstance(iou, numbers.Real) or not 0 <= iou <= 1:
+        raise ValueError(f"iou must be a number from 0 to 1, got {iou!r}")
+    return given
+
+
 def _refuse_training_files(kwargs: dict, what: str) -> None:
     for option in ("config", "exp"):
         if kwargs.pop(option, None) is not None:
@@ -109,10 +120,14 @@ def load(
     objects needs ``trust=True``, which lets the file run code. Use it only for
     files whose source you trust. Bundles ignore ``trust``.
 
-    For a bundle, ``device`` ("auto", "cpu", "cuda" or "mps"), ``class_names`` and
-    ``conf`` replace the bundle's own values. ``size`` must match the bundle's input
+    ``conf`` (a number, or a dict per class) and ``iou`` set the thresholds that the
+    detector uses when a call doesn't pass its own.
+
+    For a bundle, ``device`` ("auto", "cpu", "cuda" or "mps"), ``class_names``, ``conf``
+    and ``iou`` replace the bundle's own values. ``size`` must match the bundle's input
     size, and ``dtype`` and ``fixed_size`` raise, because the bundle fixes them at export.
     """
+    thresholds = _pop_thresholds(kwargs)
     bundle_path = Path(name)
     # bundles carry their own weights, so weights= means the model, even next to a same-named folder
     if weights is None and (bundle_path / "odii.json").is_file():
@@ -125,9 +140,6 @@ def load(
             )
         _refuse_training_files(kwargs, "an ODII bundle")
         size = kwargs.pop("size", None)
-        conf = kwargs.pop("conf", None)
-        if conf is not None:
-            _check_conf(conf)
         pipeline = load_bundle(
             bundle_path,
             providers=_bundle_providers(device, providers),
@@ -144,8 +156,8 @@ def load(
                     f"class_names has {len(names)} names, but this bundle has {num_classes} classes."
                 )
             pipeline.class_names = names
-        if conf is not None:
-            pipeline.conf = conf
+        for key, value in thresholds.items():
+            setattr(pipeline, key, value)
         if pre_hooks is not None:
             pipeline.pre_hooks = pre_hooks
         if quality_gate is not None:
@@ -205,6 +217,8 @@ def load(
                 f"{name!r} needs PyTorch; install it with `pip install \"odii[torch]\"` "
                 "(exported ONNX bundles only need `odii[onnx]`)"
             ) from exc
+    for key, value in thresholds.items():
+        setattr(pipeline, key, value)
     if pre_hooks is not None:
         pipeline.pre_hooks = pre_hooks
     if quality_gate is not None:
