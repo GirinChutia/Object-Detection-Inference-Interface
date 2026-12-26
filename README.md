@@ -2,7 +2,12 @@
   <img src="assets/hero.svg" alt="ODII: Object Detection Inference Interface. The emblem is a set of fine lines that turn from a circle at the center into a square at the edge." width="100%">
 </p>
 
-<h3 align="center">Run, track, evaluate, and deploy any object detector from one Python object.</h3>
+<h3 align="center">You trained an object detector. Now put it to work.</h3>
+
+<p align="center">
+  Load your own model or one of 20 built-in ones, see what it finds, compare it with others, and serve it over HTTP.<br>
+  The same code runs RF-DETR, D-FINE, and YOLO models.
+</p>
 
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
@@ -10,32 +15,44 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-12573f?style=flat-square&labelColor=0f2a22" alt="License Apache-2.0"></a>
 </p>
 
-```python
-import odii
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-demo.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/studio-demo-light.webp">
+    <img src="assets/studio-demo-light.webp" alt="ODII Studio product demo: launching odii ui rfdetr-s dfine-s on Apple Silicon MPS, opening the Model manager to switch between loaded detectors on Shibuya Crossing (8 vs 55 detections), sliding the label-free Compare curtain between dfine-s Single (55) and rfdetr-s Tiled (119, +64), tracking highway traffic with ByteTrack IDs and trails, profiling stage latency and exporting a verified ONNX bundle, copying reproducible CLI and tiled Python code, and ending with pip install and odii ui" width="100%">
+  </picture>
+</p>
 
-det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
-
-det("photo.jpg")                    # find objects
-odii.tiled(det)("aerial.jpg")       # find small objects in a large image
-odii.track(det, "sleigh.mp4")       # follow each object through a video
-odii.evaluate(det, "data.yaml")     # measure accuracy on your own images
-odii.export(det, "bundle/")         # run without PyTorch
-```
-
-## Install
+## Get started
 
 You need Python 3.10 or later.
 
 ```bash
 pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
+odii ui rfdetr-s
 ```
 
-The first `odii.load` in the example downloads the RF-DETR small weights (129 MB). ODII uses CUDA (untested), Apple silicon (MPS), or the CPU, in that order.
+The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the clip above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
+
+To do the same in Python:
+
+```python
+import odii
+
+det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
+found = det("photo.jpg")
+
+found.labels()    # ['person', 'car', 'dog', 'suitcase']
+found.scores      # how sure the model is of each one
+found.xyxy        # where each one is, in pixels
+```
+
+ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
 
 <details>
 <summary>Other install extras</summary>
 
-Replace or combine extras, for example `odii[detr,export]`:
+The command above installs the `detr` extra. Swap it or add others, for example `odii[detr,export]`:
 
 | Extra | Purpose |
 | :--- | :--- |
@@ -50,38 +67,35 @@ To use a specific CUDA or CPU build of PyTorch, install it from [pytorch.org](ht
 
 </details>
 
-## ODII Studio
+## Bring the model you trained
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/studio-demo.webp">
-    <source media="(prefers-color-scheme: light)" srcset="assets/studio-demo-light.webp">
-    <img src="assets/studio-demo-light.webp" alt="ODII Studio product demo: launching odii ui rfdetr-s dfine-s on Apple Silicon MPS, opening the Model manager to switch between loaded detectors on Shibuya Crossing (8 vs 55 detections), sliding the label-free Compare curtain between dfine-s Single (55) and rfdetr-s Tiled (119, +64), tracking highway traffic with ByteTrack IDs and trails, profiling stage latency and exporting a verified ONNX bundle, copying reproducible CLI and tiled Python code, and ending with pip install and odii ui" width="100%">
-  </picture>
-</p>
-
-Studio is a browser workbench that runs on your computer. Use it to inspect detections, compare two runs, track video, benchmark, and export.
+Pass the file your training produced. ODII reads the model type from it, so you don't write any loading code.
 
 ```bash
-odii ui                                 # choose a model in the browser
-odii ui rfdetr-s dfine-s                # start with two models to compare
-odii ui best.pth --names data.yaml      # start with your own model
+odii ui best.pth --names data.yaml                   # open it in Studio
+odii predict best.onnx photo.jpg --save out.jpg      # draw the boxes on a photo
 ```
 
-## Use your own model
+ODII opens RF-DETR, D-FINE, YOLOX, and Darknet weights, and YOLO models exported to ONNX, including those from Ultralytics. The [trained models guide](docs/trained-models.md) says which file to use for each training tool. If you designed the network yourself, [connect it as a custom model](docs/custom-models.md). ODII doesn't train models.
 
-Give ODII the file your training produced, and it works out which model it is:
+## Improve, measure, and compare models
 
-```bash
-odii predict best.onnx photo.jpg                       # YOLO-style ONNX, such as an Ultralytics export
-odii predict best.pth photo.jpg --names data.yaml      # RF-DETR, D-FINE, or YOLOX checkpoint
-```
+| Task | Code | Guide |
+| :--- | :--- | :--- |
+| Find small objects in large photos | `odii.tiled(det)` | [Tiling](docs/features.md#tiling-test-time-augmentation-and-ensembles) |
+| Follow each object through a video | `odii.track(det, "clip.mp4")` | [Tracking](docs/features.md#tracking) |
+| Measure accuracy on your labeled photos | `odii.evaluate(det, "data.yaml")` | [Evaluation](docs/evaluation.md) |
+| Choose between several models | `odii compare data.yaml a.onnx b.onnx` | [Comparing models](docs/evaluation.md#compare-several-models) |
+| See what a new model changes, without labels | `odii.diff(old, new, photos)` | [Comparing on unlabeled photos](docs/deployment.md#compare-and-benchmark-models) |
+| Run a model without PyTorch | `odii.export(det, "bundle/")` | [Export](docs/deployment.md#onnx-export-and-serving) |
 
-The [trained models guide](docs/trained-models.md) lists which file to use for each training tool. To plug in a network of your own, see [custom models](docs/custom-models.md).
+Measuring accuracy needs the `eval` extra. The [features guide](docs/features.md) also covers zones, filters, and combining models.
 
-## Serve over HTTP
+The [example notebooks](examples/README.md) work through these tasks on real photos and videos. Their output is saved, so you can read them without running anything.
 
-Export a model to an ONNX bundle and serve it without PyTorch. Export needs the `export` extra.
+## Serve a model over HTTP
+
+Export the model once, then send photos to it over HTTP. The server doesn't need PyTorch.
 
 ```bash
 odii export rfdetr-s --weights Roboflow/rf-detr-small --out bundle/ --verify-image photo.jpg
@@ -89,11 +103,11 @@ odii serve bundle/
 curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 ```
 
-The [deployment guide](docs/deployment.md) covers export checks, and the [Docker guide](docs/docker.md) runs the server and Studio in containers.
+Before it writes the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each answer names the model that gave it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](docs/deployment.md), or [run the server in Docker](docs/docker.md).
 
 ## Built-in models
 
-The built-in models detect the 80 COCO classes. RF-DETR and D-FINE download weights from Hugging Face. For the YOLO models, download the file and pass its path as `weights`.
+These models find the 80 everyday object types in the COCO dataset, such as people, cars, and dogs. ODII downloads RF-DETR and D-FINE for you. For the others, download the weights and pass the path of the file.
 
 | Family | Names | Weights license |
 | :--- | :--- | :--- |
@@ -105,32 +119,18 @@ The built-in models detect the 80 COCO classes. RF-DETR and D-FINE download weig
 | YOLOv4 | `yolov4` | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
 | YOLOv3 | `yolov3` | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
-Model weights have their own licenses, separate from ODII's. The [models guide](docs/models.md) has download links, license notes, and accuracy for all 20 models.
+The [models guide](docs/models.md) has the download links and compares the accuracy of all 20. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
 
-## Documentation
-
-| Guide | Covers |
-| :--- | :--- |
-| [Features](docs/features.md) | Results, filters, zones, tiling, ensembles, video, and tracking |
-| [Trained models](docs/trained-models.md) | Loading a model you trained |
-| [Built-in models](docs/models.md) | Weights, input sizes, accuracy, and ONNX layouts |
-| [Custom models](docs/custom-models.md) | Connecting your own network |
-| [Evaluation](docs/evaluation.md) | Measuring accuracy and comparing models |
-| [Deployment](docs/deployment.md) | ONNX export, the HTTP server, benchmarks, and the command line |
-| [Docker](docs/docker.md) | Running Studio and the server in containers |
-
-The [example notebooks](examples/README.md) show these features with saved outputs. Start with the [quickstart](examples/01_quickstart.ipynb).
-
-## Development
+## Contribute
 
 ```bash
 pip install -e ".[dev]"
 pytest                                        # fast tests, no weights needed
-ODII_WEIGHTS_DIR=~/weights pytest             # adds parity tests
+ODII_WEIGHTS_DIR=~/weights pytest             # also checks results against saved baselines
 cd frontend && npm install && npm run build   # rebuilds Studio
 ```
 
-See the [test notes](tests/README.md) for parity baselines.
+The [test notes](tests/README.md) explain the baselines.
 
 ## License
 
