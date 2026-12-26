@@ -10,3 +10,7 @@ Includes code from:
   All rights reserved., and IBM Plex Mono (`@fontsource/ibm-plex-mono`),
   Copyright 2017 IBM Corp. All rights reserved., SIL Open Font License 1.1,
   bundled in src/odii/ui/static/assets/ (see src/odii/ui/static/FONTS-LICENSE.txt)
+- React (`react`), React DOM (`react-dom`), and Scheduler (`scheduler`),
+  MIT License, and Lucide React (`lucide-react`), ISC License,
+  bundled in src/odii/ui/static/assets/
+  (see src/odii/ui/static/THIRD-PARTY-LICENSES.txt)
