@@ -119,9 +119,10 @@ jobs:
           uv pip install --python /tmp/sbom-venv/bin/python "${WHEEL}[onnx]"
           mkdir -p sbom
           uvx --from cyclonedx-bom cyclonedx-py environment /tmp/sbom-venv/bin/python --of JSON --output-file sbom/odii-python-linux-py312-onnx.cdx.json
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20"
+          package-manager-cache: false
       - name: Generate frontend SBOM
         working-directory: frontend
         run: |
@@ -312,13 +313,27 @@ jobs:
           parts = [p for p in (notes, verification) if p]
           pathlib.Path("release-notes.md").write_text("\n\n".join(parts) + "\n", encoding="utf-8")
           PY
-      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          prerelease: ${{ contains(github.ref_name, 'rc') || contains(github.ref_name, 'dev') }}
-          body_path: release-notes.md
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/*
-            sbom/*
-            attestations/*
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dist_files=(dist/*)
+          sbom_files=(sbom/*)
+          att_files=(attestations/*)
+          [ "${#dist_files[@]}" -gt 0 ]
+          [ "${#sbom_files[@]}" -gt 0 ]
+          [ "${#att_files[@]}" -gt 0 ]
+          files=("${dist_files[@]}" "${sbom_files[@]}" "${att_files[@]}")
+          args=(--notes-file release-notes.md --generate-notes --title "$TAG_NAME")
+          if [[ "$TAG_NAME" == *rc* || "$TAG_NAME" == *dev* ]]; then
+            args+=(--prerelease)
+          fi
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --notes-file release-notes.md
+            gh release upload "$TAG_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$TAG_NAME" "${files[@]}" "${args[@]}"
+          fi

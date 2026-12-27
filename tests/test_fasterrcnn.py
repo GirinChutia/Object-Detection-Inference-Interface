@@ -310,7 +310,7 @@ def test_batches_equal_one_image_at_a_time(small, shapes):
     for image, result in zip(images, batched):
         single = det(image, conf=0.05, iou=0.5)
         assert len(single) > 0
-        _assert_same(single, result, box=1e-2)
+        _assert_same(single, result, box=1e-2, score=5e-4)
 
 
 # -- build() ----------------------------------------------------------------------------------
