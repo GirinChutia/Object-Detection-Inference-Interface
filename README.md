@@ -41,8 +41,8 @@ odii setup
 The PyPI package is `pyodii`, while the Python module and CLI command are `odii`. `odii setup` lets you select which model runtimes and tools to install (ONNX, PyTorch, RF-DETR and D-FINE, export, evaluation, supervision, or none) and installs only those dependencies.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/cli-demo.gif" alt="Terminal demo installing pyodii, selecting ONNX, RF-DETR/D-FINE, and export runtimes with odii setup checkboxes, then running odii predict, odii export, and odii setup --check." width="100%">
-  <br><sub>Installing ODII, picking runtimes with <code>odii setup</code>, and running detections and export from the CLI</sub>
+  <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/cli-demo.gif" alt="Terminal demo installing pyodii, selecting ONNX, RF-DETR/D-FINE, and export runtimes with odii setup checkboxes, then running odii predict, odii export, and odii ui." width="100%">
+  <br><sub>Installing <code>pyodii</code>, picking runtimes with <code>odii setup</code>, and running detection, export, and the bundled <code>odii ui</code> workbench</sub>
 </p>
 
 Run a built-in detector in Python, where the first `odii.load` call downloads RF-DETR small (129 MB). This example needs the RF-DETR and D-FINE option.

@@ -426,11 +426,6 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
     header_panel = capture_rich_header()
     installed_three = [(c, "installed") for c in CHOICES if c.extra in ("onnx", "detr", "export")]
     post_install_table = capture_rich_table(installed_three)
-    check_rows = [
-        (c, "installed" if c.extra in ("onnx", "torch", "detr", "export") else "not installed")
-        for c in CHOICES
-    ]
-    check_table = capture_rich_table(check_rows)
     choice_items = [(c.extra, c.label, "not installed") for c in CHOICES]
 
     segments: list[tuple[list[Line], str, int]] = []
@@ -480,7 +475,10 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
             )
         ),
         blank(),
-        plain("  Base install stays lightweight (no PyTorch or ONNX Runtime yet).", FG_DIM),
+        plain(
+            "  Includes the CLI and bundled ODII Studio UI (no PyTorch, ONNX, or Node.js required).",
+            FG_DIM,
+        ),
     ]
     for out_line in install_output:
         s1_lines = [*s1_lines, out_line]
@@ -564,8 +562,8 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
         keyframe="03_setup_installed",
     )
 
-    # ── Scene 3: CLI usage ────────────────────────────────────────────────────────
-    s3_badge = "3/3 CLI usage"
+    # ── Scene 3: CLI & Studio ─────────────────────────────────────────────────────
+    s3_badge = "3/3 CLI & Studio"
     predict_cmd = "odii predict yolox-s photo.jpg --weights weights/yolox_s.pth --save out.jpg"
     type_cmd([], predict_cmd, s3_badge, step=5, char_s=0.04, hold_s=0.25)
 
@@ -591,9 +589,19 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
     ]
     add(s3_lines, s3_badge, 0.7)
 
-    type_cmd(s3_lines, "odii setup --check", s3_badge, step=3, char_s=0.045, hold_s=0.25)
-    s3_final = [*s3_lines, prompt_line("odii setup --check"), *check_table]
-    add(s3_final, s3_badge, 2.8, keyframe="04_cli_usage")
+    type_cmd(s3_lines, "odii ui rfdetr-s", s3_badge, step=3, char_s=0.045, hold_s=0.25)
+    s3_final = [
+        *s3_lines,
+        prompt_line("odii ui rfdetr-s"),
+        Line(
+            (
+                Span("ODII Studio running at ", FG_TEXT),
+                Span("http://127.0.0.1:7860", FG_CYAN, bold=True),
+            )
+        ),
+        plain("  Local browser UI is bundled in the wheel (no Node.js needed).", FG_DIM),
+    ]
+    add(s3_final, s3_badge, 2.6, keyframe="04_cli_usage")
 
     return segments, keyframes
 
