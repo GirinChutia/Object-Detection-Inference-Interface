@@ -18,6 +18,8 @@ dependencies = [
     "loguru>=0.7",
     "pillow>=9.1",
     "packaging>=21",
+    "rich>=13",
+    "questionary>=2",
 ]
 authors = [{ name = "Girin Chutia", email = "girin.iitm@gmail.com" }]
 classifiers = [
@@ -46,6 +48,7 @@ export = ["onnx>=1.15", "onnxruntime>=1.16"]
 detr = ["odii[torch]", "transformers>=5.20,<6", "torch>=2.6"]  # RF-DETR and D-FINE
 serve = []  # stdlib HTTP worker works with zero extra deps
 ui = []  # local web studio works with zero extra deps
+all = ["odii[onnx]", "odii[torch]", "odii[detr]", "odii[export]", "odii[eval]", "odii[supervision]"]
 
 [project.scripts]
 odii = "odii.cli:main"
