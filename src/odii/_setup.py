@@ -24,7 +24,6 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 _DIST_NAME = "pyodii"
-_REINSTALL_URL = "git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 
 
 class SetupMetadataError(RuntimeError):
@@ -77,7 +76,7 @@ def load_odii_metadata() -> tuple[list[str], set[str]]:
     except md.PackageNotFoundError as exc:
         raise SetupMetadataError(
             f"Could not find installed package metadata for {_DIST_NAME!r}. "
-            f'Reinstall ODII with: pip install "{_DIST_NAME} @ {_REINSTALL_URL}"'
+            f"Reinstall ODII with: pip install {_DIST_NAME}"
         ) from exc
 
     raw_requires = list(dist.requires or [])
@@ -148,8 +147,7 @@ def resolve_extra_requirements(
         if canon not in known_extras:
             raise SetupMetadataError(
                 f"Unknown or stale extra {extra_name!r} in installed {_DIST_NAME!r} metadata. "
-                f'Reinstall ODII with: pip install --force-reinstall "{_DIST_NAME} @ '
-                f'{_REINSTALL_URL}"'
+                f"Reinstall ODII with: pip install --force-reinstall {_DIST_NAME}"
             )
         return canon
 

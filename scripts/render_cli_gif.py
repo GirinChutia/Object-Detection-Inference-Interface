@@ -459,19 +459,15 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
 
     # ── Scene 1: Install ──────────────────────────────────────────────────────────
     s1_badge = "1/3 Install"
-    install_cmd = (
-        'pip install "pyodii @ git+https://github.com/GirinChutia/'
-        'Object-Detection-Inference-Interface.git"'
-    )
+    install_cmd = "pip install pyodii"
     add([prompt_line("", cursor=True)], s1_badge, 0.35)
-    type_cmd([], install_cmd, s1_badge, step=5, char_s=0.04, hold_s=0.25)
+    type_cmd([], install_cmd, s1_badge, step=2, char_s=0.055, hold_s=0.25)
 
     s1_lines = [prompt_line(install_cmd)]
     install_output = [
-        plain("Collecting pyodii @ git+https://github.com/GirinChutia/", FG_DIM),
-        plain("  Object-Detection-Inference-Interface.git", FG_DIM),
-        plain("  Installing build dependencies ... done", FG_DIM),
-        plain("  Building wheel for pyodii (pyproject.toml) ... done", FG_DIM),
+        plain("Collecting pyodii", FG_DIM),
+        plain("  Downloading pyodii-0.2.0-py3-none-any.whl", FG_DIM),
+        plain("  Installing collected packages: pyyaml, rich, questionary, pyodii ...", FG_DIM),
         blank(),
         Line(
             (

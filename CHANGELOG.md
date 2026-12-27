@@ -4,7 +4,7 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
-The `0.2.0` release is still in development. Changes below reflect the current state on the `0.2` development branch.
+## [0.2.0] - 2026-12-27
 
 ### Added
 
@@ -28,6 +28,7 @@ The `0.2.0` release is still in development. Changes below reflect the current s
 
 ### Changed
 
+- Published the PyPI package under the name `pyodii` (the Python import name and CLI command remain `odii`).
 - Relicensed ODII from GPL-3.0 to Apache-2.0 (`0.1.x` releases remain under GPL-3.0).
 - Moved `torch` and `torchvision` out of base dependencies into the `pyodii[torch]` extra. Added `pyodii[detr]`, `pyodii[onnx]`, `pyodii[export]`, `pyodii[eval]`, `pyodii[supervision]`, and `pyodii[plot]` extras.
 - Added the `pyodii[all]` extra and moved `rich` and `questionary` into core dependencies for `odii setup`.
@@ -54,5 +55,6 @@ The `0.2.0` release is still in development. Changes below reflect the current s
 
 - Initial legacy release of ODII under the GPL-3.0 license. Remains under GPL-3.0 and is unsupported.
 
-[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.1.0-legacy...HEAD
+[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.1.0-legacy...v0.2.0
 [0.1.0-legacy]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/releases/tag/v0.1.0-legacy
