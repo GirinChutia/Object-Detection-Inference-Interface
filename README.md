@@ -5,25 +5,29 @@
 <h3 align="center">You trained an object detector. Now put it to work.</h3>
 
 <p align="center">
-  Load your own model or one of 24 built-in ones, see what it finds, compare it with others, and serve it over HTTP.<br>
-  The same code runs RF-DETR, D-FINE, Faster R-CNN, and YOLO models.
+  Load your own model or one of 24 built-in ones, run and filter detections, track video, measure accuracy, and serve over HTTP.<br>
+  One Python library, a command-line tool, and an optional local UI for RF-DETR, D-FINE, Faster R-CNN, and YOLO models.
 </p>
 
 <p align="center">
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GirinChutia/Object-Detection-Inference-Interface/ci.yml?branch=main&style=flat-square&logo=github&logoColor=a5e6be&label=CI&labelColor=0f2a22" alt="CI"></a>
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/GirinChutia/Object-Detection-Inference-Interface/codeql.yml?branch=main&style=flat-square&logo=github&logoColor=a5e6be&label=CodeQL&labelColor=0f2a22" alt="CodeQL"></a>
-  <a href="https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface"><img src="https://img.shields.io/ossf-scorecard/github.com/GirinChutia/Object-Detection-Inference-Interface?style=flat-square&label=OpenSSF%20Scorecard&labelColor=0f2a22" alt="OpenSSF Scorecard"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface"><img src="https://img.shields.io/ossf-scorecard/github/GirinChutia/Object-Detection-Inference-Interface?style=flat-square&label=OpenSSF%20Scorecard&labelColor=0f2a22" alt="OpenSSF Scorecard"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-12573f?style=flat-square&logo=python&logoColor=a5e6be&labelColor=0f2a22" alt="Python 3.10+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-12573f?style=flat-square&labelColor=0f2a22" alt="License Apache-2.0"></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source type="image/avif" srcset="assets/odii-studio.avif">
-    <img src="assets/odii-studio.jpg" alt="ODII Studio on a photo of Shibuya Crossing. One model finds no people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
-  </picture>
-  <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
-</p>
+```python
+import odii
+
+det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
+
+det("photo.jpg")                    # find objects
+odii.tiled(det)("aerial.jpg")       # catch small objects in large photos
+odii.track(det, "clip.mp4")         # follow each object through a video
+odii.evaluate(det, "data.yaml")     # measure mAP on labeled photos
+odii.export(det, "bundle/")         # run without PyTorch
+```
 
 ## Get started
 
@@ -31,12 +35,9 @@ You need Python 3.10 or later.
 
 ```bash
 pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
-odii ui rfdetr-s
 ```
 
-The second command downloads RF-DETR small (129 MB) and opens ODII Studio, the app in the clip above. Studio runs in your browser, on your own computer. Drop in a photo or video to see what the model finds.
-
-To do the same in Python:
+Run a built-in detector in Python. The first `odii.load` call downloads RF-DETR small (129 MB):
 
 ```python
 import odii
@@ -49,12 +50,18 @@ found.scores      # how sure the model is of each one
 found.xyxy        # where each one is, in pixels
 ```
 
+To draw the boxes from the command line instead:
+
+```bash
+odii predict rfdetr-s photo.jpg --weights Roboflow/rf-detr-small --save out.jpg
+```
+
 ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
 
 <details>
 <summary>Other install extras</summary>
 
-The command above installs the `detr` extra. Swap it or add others, for example `odii[detr,export]`:
+The install command uses the `detr` extra. Swap it or combine extras, for example `odii[detr,export]`:
 
 | Extra | Purpose |
 | :--- | :--- |
@@ -71,29 +78,101 @@ To use a specific CUDA or CPU build of PyTorch, install it from [pytorch.org](ht
 
 ## Bring the model you trained
 
-Pass the file your training produced. ODII reads the model type from it, so you don't write any loading code.
+Pass the file your training produced. ODII reads the model type from the file, so you don't write any loading code.
 
 ```bash
-odii ui best.pth --names data.yaml                   # open it in Studio
 odii predict best.onnx photo.jpg --save out.jpg      # draw the boxes on a photo
+odii predict best.pth photo.jpg --names data.yaml    # run a PyTorch checkpoint
+```
+
+```python
+import odii
+
+det = odii.load("best.pth", class_names="data.yaml")
+found = det("photo.jpg")
 ```
 
 ODII opens RF-DETR, D-FINE, YOLOX, Faster R-CNN, and Darknet weights, and YOLO models exported to ONNX, including those from Ultralytics. The [trained models guide](docs/trained-models.md) says which file to use for each training tool. If you designed the network yourself, [connect it as a custom model](docs/custom-models.md). ODII doesn't train models.
 
-## Improve, measure, and compare models
+## Features
 
-| Task | Code | Guide |
-| :--- | :--- | :--- |
-| Find small objects in large photos | `odii.tiled(det)` | [Tiling](docs/features.md#tiling-test-time-augmentation-and-ensembles) |
-| Follow each object through a video | `odii.track(det, "clip.mp4")` | [Tracking](docs/features.md#tracking) |
-| Measure accuracy on your labeled photos | `odii.evaluate(det, "data.yaml")` | [Evaluation](docs/evaluation.md) |
-| Choose between several models | `odii compare data.yaml a.onnx b.onnx` | [Comparing models](docs/evaluation.md#compare-several-models) |
-| See what a new model changes, without labels | `odii.diff(old, new, photos)` | [Comparing on unlabeled photos](docs/deployment.md#compare-and-benchmark-models) |
-| Run a model without PyTorch | `odii.export(det, "bundle/")` | [Export](docs/deployment.md#onnx-export-and-serving) |
+Every detector is a three-stage `Pipeline` (`Preprocess`, `Model`, `Postprocess`) that returns a `Detections` object, so wrappers, trackers, evaluators, and exporters work with any built-in, trained, or custom model.
 
-Measuring accuracy needs the `eval` extra. The [features guide](docs/features.md) also covers zones, filters, and combining models.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/how-it-works-light.svg">
+    <img src="assets/how-it-works-light.svg" alt="A photo, video, or stream passes through preprocess, model, and postprocess stages to return detections. Tiling, test-time augmentation, and ensembles wrap those three stages. One detector supports track, evaluate, diff, export, and shadow." width="100%">
+  </picture>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Preprocess and filter</strong><br><br>
+      Crop to a region (<code>ROICrop</code>), mark blurry or blank frames (<code>InputQualityGate</code>), boost contrast (<code>CLAHE</code>), and run 16-bit images (<code>Windowing</code>). Filter outputs with per-class <code>conf</code>, <code>ZoneFilter</code>, <code>SizeFilter</code>, and <code>ClassFilter</code>, and save to JSON, CSV, YOLO, or COCO via <code>odii.io</code>.<br><br>
+      <a href="docs/features.md#hooks-and-filters">Hooks and filters</a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Multi-pass and box fusion</strong><br><br>
+      Catch small objects in large photos with <code>odii.tiled</code>, add flipped or resized passes with <code>odii.tta</code>, and combine detectors with <code>odii.ensemble</code>. Merge overlapping boxes using <code>wbf</code>, <code>nms</code>, <code>soft_nms</code>, or <code>diou_nms</code>.<br><br>
+      <a href="docs/features.md#tiling-test-time-augmentation-and-ensembles">Tiling, TTA, and ensembles</a> &middot; <a href="docs/combining-models.md">Combining models</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Video, cameras, and tracking</strong><br><br>
+      Read video files, image folders, webcams, RTSP, and HTTP feeds with <code>odii.io.stream</code>. Assign persistent object IDs across frames with <code>odii.track</code> using ByteTrack, C-BIoU, or BoT-SORT.<br><br>
+      <a href="docs/features.md#video-and-streams">Video and streams</a> &middot; <a href="docs/features.md#tracking">Tracking</a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Measure and compare</strong><br><br>
+      Score mAP on labeled datasets (<code>odii.evaluate</code>, needs the <code>eval</code> extra), rank several models on accuracy and speed (<code>odii compare</code>), diff two models without labels (<code>odii.diff</code>), time each stage (<code>odii.bench</code>), and shadow-test on live traffic (<code>odii.shadow</code>).<br><br>
+      <a href="docs/evaluation.md">Evaluation</a> &middot; <a href="docs/deployment.md#compare-and-benchmark-models">Diff and benchmark</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Export and serve</strong><br><br>
+      Export self-contained ONNX bundles that check parity against PyTorch (<code>odii.export</code>), run inference without PyTorch, serve predictions over HTTP (<code>odii serve</code>), and run in containers.<br><br>
+      <a href="docs/deployment.md">Deployment</a> &middot; <a href="docs/docker.md">Docker</a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Extend and inspect</strong><br><br>
+      Plug in your own PyTorch <code>nn.Module</code> or add-on package through format-checked <code>Pipeline</code> stages, or launch <a href="#odii-studio">ODII Studio</a> to test settings visually and copy the matching Python or CLI command.<br><br>
+      <a href="docs/custom-models.md">Custom models</a> &middot; <a href="#odii-studio">ODII Studio</a>
+    </td>
+  </tr>
+</table>
 
 The [example notebooks](examples/README.md) work through these tasks on real photos and videos. Their output is saved, so you can read them without running anything.
+
+<details>
+<summary>Compare Python, CLI, and Studio support</summary>
+
+| Feature | Python | CLI | Studio |
+| :--- | :--- | :--- | :---: |
+| Region crop (ROI) and quality check | `ROICrop`, `InputQualityGate` | | ✓ |
+| Contrast boost and 16-bit images | `CLAHE`, `Windowing` | | |
+| Tiling | `odii.tiled` | `odii eval` / `bench --enhancer tiled` | ✓ |
+| Test-time augmentation (TTA) | `odii.tta` | `odii eval` / `bench --enhancer tta` | ✓ |
+| Ensembles | `odii.ensemble` | | ✓ |
+| Box fusion (WBF, NMS, Soft-NMS, DIoU-NMS) | `merge=` | | ✓ |
+| Confidence threshold | `conf=` (global or per-class) | `--conf` | ✓ |
+| Zone, size, and class filters | `ZoneFilter`, `SizeFilter`, `ClassFilter` | `odii track --classes` | ✓ |
+| Save results (image, JSON, CSV, YOLO, COCO) | `odii.io`, `Detections.save` | `--save`, `--json` | ✓ |
+| Object tracking (ByteTrack, C-BIoU, BoT-SORT) | `odii.track`, `odii.Tracker` | `odii track` | ✓ |
+| Video files, webcams, RTSP, and HTTP streams | `odii.io.stream` | `odii track` | ✓ (files, webcams) |
+| Compare two models without labels | `odii.diff` | `odii diff` | ✓ |
+| Speed and memory benchmark | `odii.bench` | `odii bench` | ✓ |
+| Accuracy on labeled photos (mAP) | `odii.evaluate` | `odii eval` | |
+| Rank several models by accuracy and speed | | `odii compare` | |
+| Shadow testing on live traffic | `odii.shadow` | | |
+| Verified ONNX export | `odii.export` | `odii export` | ✓ |
+| HTTP prediction server | | `odii serve` | |
+| Custom PyTorch networks | `Pipeline`, `odii.register` | | |
+
+</details>
 
 ## Serve a model over HTTP
 
@@ -105,49 +184,24 @@ odii serve bundle/
 curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 ```
 
-Before it writes the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each answer names the model that gave it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](docs/deployment.md), or [run the server in Docker](docs/docker.md).
+Before writing the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each answer names the model that gave it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](docs/deployment.md), or [run the server in Docker](docs/docker.md).
 
-## All features
+## ODII Studio
 
-A check mark means you can use the feature in ODII Studio. The rest work from Python or the command line.
+If you want a visual workbench alongside the library, ODII includes a local browser UI built on the same pipeline. Drop in a photo, video, or webcam feed to inspect detections, draw ROI crops and zones, combine models, compare two runs, track objects, profile stage latency, export an ONNX bundle, and copy the matching Python or command-line snippet into your project.
 
-| Feature | What it does | Studio | Code |
-| :--- | :--- | :---: | :--- |
-| **Before the model** | | | |
-| Region crop (ROI) | Searches one part of the photo | ✓ | `ROICrop` |
-| Image quality check | Flags blurry, badly exposed, or blank photos | ✓ | `InputQualityGate` |
-| Contrast boost (CLAHE) | Brings out detail in low-contrast photos | | `CLAHE` |
-| 16-bit images | Runs X-rays, depth maps, and other high-bit-depth images | | `Windowing` |
-| **More than one pass** | | | |
-| Tiling | Searches a large photo piece by piece for small objects | ✓ | `odii.tiled` |
-| Test-time augmentation (TTA) | Searches flipped and resized copies too | ✓ | `odii.tta` |
-| Ensembles | Combines the results of several models | ✓ | `odii.ensemble` |
-| **Merging overlapping boxes** | | | |
-| Weighted Boxes Fusion (WBF) | Averages them | ✓ | `merge="wbf"` |
-| Non-maximum suppression (NMS) | Keeps the box with the best score | ✓ | `merge="nms"` |
-| Soft-NMS | Lowers the scores of overlapping boxes | ✓ | `merge="soft_nms"` |
-| DIoU-NMS | Works like NMS, but spares objects that sit side by side | ✓ | `merge="diou_nms"` |
-| **After the model** | | | |
-| Confidence threshold | Hides boxes with low scores. Python can set one per class | ✓ | `conf=` |
-| Zone, size, and class filters | Keep only the boxes you want | ✓ | `ZoneFilter`, `SizeFilter`, `ClassFilter` |
-| Save results | Writes an annotated image, JSON, CSV, YOLO, or COCO file | ✓ | `odii.io` |
-| **Video** | | | |
-| Object tracking | Gives each object an ID with ByteTrack, C-BIoU, or BoT-SORT | ✓ | `odii.track` |
-| Cameras and streams | Reads video files, webcams, RTSP, and HTTP. Studio takes files and webcams | ✓ | `odii.io.stream` |
-| **Measure and compare** | | | |
-| Compare two models | Shows where they disagree, without labels | ✓ | `odii.diff` |
-| Speed and memory | Times each stage of a model | ✓ | `odii.bench` |
-| Accuracy | Scores a model on your labeled photos (mAP) | | `odii.evaluate` |
-| Rank several models | Measures accuracy and speed in one table | | `odii compare` |
-| Shadow testing | Tries a new model on live traffic without changing the results | | `odii.shadow` |
-| **Put it to use** | | | |
-| ONNX export | Saves a model that runs without PyTorch, and checks it against the original | ✓ | `odii.export` |
-| HTTP server | Takes a photo and returns the objects | | `odii serve` |
-| Docker | Runs the server and Studio in containers | | [Guide](docs/docker.md) |
-| Your own network | Connects a custom PyTorch model | | [Guide](docs/custom-models.md) |
-| Copy code | Gives you the Python for what you set up on screen | ✓ | |
+```bash
+odii ui rfdetr-s                       # download RF-DETR small and open Studio
+odii ui best.pth --names data.yaml     # inspect a model you trained
+```
 
-The [features guide](docs/features.md) shows how to use them. To choose a merge method, read [Combine models, passes, and tiles](docs/combining-models.md).
+<p align="center">
+  <picture>
+    <source type="image/avif" srcset="assets/odii-studio.avif">
+    <img src="assets/odii-studio.jpg" alt="ODII Studio on a photo of Shibuya Crossing. One model doesn't find any people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
+  </picture>
+  <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
+</p>
 
 ## Built-in models
 
