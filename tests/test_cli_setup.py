@@ -675,10 +675,13 @@ def _no_runner(*args, **kwargs):
 
 
 class _FakeQuestion:
-    def __init__(self, value):
+    def __init__(self, value, seen_kbi_msgs=None):
         self._value = value
+        self._seen_kbi_msgs = seen_kbi_msgs
 
-    def ask(self):
+    def ask(self, *, kbi_msg: str = "\nCancelled by user\n"):
+        if self._seen_kbi_msgs is not None:
+            self._seen_kbi_msgs.append(kbi_msg)
         if isinstance(self._value, BaseException):
             raise self._value
         return self._value
@@ -982,7 +985,11 @@ def test_run_setup_interactive_invalid_then_decline_and_accept_recheck():
         "onnxruntime>=1.16",
     ]
     assert "capture_output" not in calls[0][1]
-    assert "installed" in out_ok.getvalue()
+    post_install = out_ok.getvalue().split("Will run:", 1)[1]
+    assert "installed" in post_install
+    assert "not installed" not in post_install
+    assert "onnx" in post_install
+    assert "export" in post_install
 
 
 @pytest.mark.parametrize("raw_input", ["", "1\n"])
@@ -1012,17 +1019,19 @@ def test_run_setup_questionary_adapters_and_fallback(monkeypatch):
     from odii._setup import run_setup
 
     captured_confirm = {}
+    seen_kbi_msgs = []
 
     def _run_with_q(select_res, confirm_res, *, in_conda=False, runner=_no_runner):
         captured_confirm.clear()
+        seen_kbi_msgs.clear()
 
         def _fake_checkbox(*args, **kwargs):
-            return _FakeQuestion(select_res)
+            return _FakeQuestion(select_res, seen_kbi_msgs)
 
         def _fake_confirm(message, default=True, **kwargs):
             captured_confirm["message"] = message
             captured_confirm["default"] = default
-            return _FakeQuestion(confirm_res)
+            return _FakeQuestion(confirm_res, seen_kbi_msgs)
 
         monkeypatch.setattr(questionary, "checkbox", _fake_checkbox)
         monkeypatch.setattr(questionary, "confirm", _fake_confirm)
@@ -1051,6 +1060,7 @@ def test_run_setup_questionary_adapters_and_fallback(monkeypatch):
     rc, _, _ = _run_with_q(["onnx"], True, in_conda=False, runner=_ok_runner)
     assert rc == 0
     assert captured_confirm["default"] is True
+    assert seen_kbi_msgs == ["", ""]
     assert calls == [["/venv/bin/python", "-m", "pip", "install", "onnxruntime>=1.16"]]
 
     rc_empty, out_empty, _ = _run_with_q([], True)
@@ -1095,6 +1105,55 @@ def test_run_setup_questionary_adapters_and_fallback(monkeypatch):
     )
     assert rc_fb == 0
     assert "cancelled" in fb_out.getvalue().lower()
+
+
+def test_run_setup_questionary_skipped_for_interactive_print_and_piped_stdout(monkeypatch):
+    import questionary
+
+    from odii._setup import run_setup
+
+    def _fail_if_called(*args, **kwargs):
+        raise AssertionError("questionary must not be called when --print or stdout is non-TTY")
+
+    monkeypatch.setattr(questionary, "checkbox", _fail_if_called)
+    monkeypatch.setattr(questionary, "confirm", _fail_if_called)
+
+    # Interactive --print with real TTY stdin/stdout: questionary skipped, stdout is raw command.
+    monkeypatch.setattr(sys, "stdin", _TtyStringIO("1\n"))
+    print_out = _TtyStringIO()
+    print_err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", print_out)
+    rc_print = run_setup(
+        _make_args(print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stderr=print_err,
+        platform_name="linux",
+    )
+    assert rc_print == 0
+    assert print_out.getvalue() == "/venv/bin/python -m pip install 'onnxruntime>=1.16'\n"
+    assert "Select options" in print_err.getvalue()
+
+    # Piped (non-TTY) stdout with TTY stdin: questionary skipped, falls back to text prompts.
+    monkeypatch.setattr(sys, "stdin", _TtyStringIO("1\nn\n"))
+    piped_out = io.StringIO()
+    piped_err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", piped_out)
+    rc_piped = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stderr=piped_err,
+        platform_name="linux",
+    )
+    assert rc_piped == 0
+    assert "cancelled" in piped_out.getvalue().lower()
 
 
 def test_run_setup_non_tty_paths():

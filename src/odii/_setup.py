@@ -539,7 +539,7 @@ def _questionary_select(rows: Sequence[tuple[Choice, str]]) -> list[str]:
     result = questionary.checkbox(
         "Select optional groups to install (Space to toggle, Enter to confirm):",
         choices=q_choices,
-    ).ask()
+    ).ask(kbi_msg="")
     if result is None:
         raise KeyboardInterrupt
     selected = set(result)
@@ -549,7 +549,7 @@ def _questionary_select(rows: Sequence[tuple[Choice, str]]) -> list[str]:
 def _questionary_confirm(question: str, default: bool) -> bool:
     import questionary
 
-    result = questionary.confirm(question, default=default).ask()
+    result = questionary.confirm(question, default=default).ask(kbi_msg="")
     if result is None:
         raise KeyboardInterrupt
     return bool(result)
@@ -678,7 +678,6 @@ def run_setup(
     prompt_confirm: Callable[[str, bool], bool] | None = None,
 ) -> int:
     """Run the `odii setup` command and return a process exit code."""
-    use_questionary = stdin is None and stdout is None
     in_stream = sys.stdin if stdin is None else stdin
     out_stream = sys.stdout if stdout is None else stdout
     err_stream = sys.stderr if stderr is None else stderr
@@ -687,6 +686,9 @@ def run_setup(
     flag_check = bool(getattr(args, "check", False))
     flag_print = bool(getattr(args, "print", False))
     flag_yes = bool(getattr(args, "yes", False))
+    use_questionary = (
+        stdin is None and stdout is None and not flag_print and _is_tty(out_stream)
+    )
     flagged_extras = [choice.extra for choice in CHOICES if bool(getattr(args, choice.extra, False))]
     has_selection_flags = flag_all or bool(flagged_extras)
 
