@@ -5,8 +5,8 @@
 <h3 align="center">You trained an object detector. Now put it to work.</h3>
 
 <p align="center">
-  Load your own model or one of 24 built-in ones, run and filter detections, track video, measure accuracy, and serve over HTTP.<br>
-  One Python library, a command-line tool, and an optional local UI for RF-DETR, D-FINE, Faster R-CNN, and YOLO models.
+  A Python library, CLI, and local UI for running, evaluating, tracking, and serving object detectors.<br>
+  Use your own PyTorch, ONNX, or custom model, or pick from 24 built-ins.
 </p>
 
 <p align="center">
