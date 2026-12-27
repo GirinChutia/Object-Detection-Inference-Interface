@@ -20,6 +20,7 @@ from odii.detections import Detections
 from odii.pipeline import Pipeline
 from odii.stages import ModelStage, Postprocessor, PreprocessMeta, Preprocessor
 from odii.ui import UIServer
+from odii.ui.server import _safe_header_filename, _sanitize_origin
 
 
 class _DummyPre(Preprocessor):
@@ -1679,3 +1680,46 @@ def test_diff_accepts_merge_iou(studio):
 
         assert diff(0.6).status_code == 200
         assert diff(2).status_code == 400
+
+
+def test_safe_header_filename():
+    assert _safe_header_filename("../dir/a.jpg") == "a.jpg"
+    assert _safe_header_filename("C:\\tmp\\b.jpg") == "b.jpg"
+
+    cleaned = _safe_header_filename('../a\r\nX-Test: "1"\x00\x1f\x7f.jpg')
+    assert "\r" not in cleaned
+    assert "\n" not in cleaned
+    assert '"' not in cleaned
+    assert "\\" not in cleaned
+    assert "/" not in cleaned
+    assert all(32 <= ord(c) != 127 for c in cleaned)
+    assert cleaned == "aX-Test: 1.jpg"
+    assert _safe_header_filename('../dir\\a\r\nX-Test: "1".jpg') == "aX-Test: 1.jpg"
+
+    assert _safe_header_filename("") == "download"
+    assert _safe_header_filename("\r\n\x00\x1f\x7f") == "download"
+    assert _safe_header_filename('""') == "download"
+
+
+def test_sanitize_origin():
+    assert _sanitize_origin("http://127.0.0.1:8000", "127.0.0.1:8000") == "http://127.0.0.1:8000"
+    assert _sanitize_origin("https://studio.example", "studio.example") == "https://studio.example"
+    assert _sanitize_origin("http://localhost:5173", "127.0.0.1:8000") == "http://localhost:5173"
+    assert _sanitize_origin("http://127.0.0.1:4173", "localhost:8000") == "http://127.0.0.1:4173"
+
+    # CR/LF in origin or host
+    assert _sanitize_origin("http://127.0.0.1:8000\r\nX-Bad: 1", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://127.0.0.1:8000", "127.0.0.1:8000\r\nX-Bad: 1") is None
+    assert _sanitize_origin("http://127.0.0.1:8000\n", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://127.0.0.1:8000", "127.0.0.1:8000\n") is None
+
+    # Path, query, fragment, userinfo
+    assert _sanitize_origin("http://127.0.0.1:8000/path", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://127.0.0.1:8000?a=1", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://127.0.0.1:8000#frag", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://user@127.0.0.1:8000", "127.0.0.1:8000") is None
+
+    # Foreign origins / non-dev ports
+    assert _sanitize_origin("https://evil.example", "127.0.0.1:8000") is None
+    assert _sanitize_origin("http://127.0.0.1:9999", "127.0.0.1:8000") is None
+    assert _sanitize_origin("ftp://127.0.0.1:8000", "127.0.0.1:8000") is None

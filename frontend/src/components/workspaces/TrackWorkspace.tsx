@@ -43,6 +43,12 @@ interface TrackWorkspaceProps {
   onToast: (kind: 'info' | 'success' | 'error', message: string) => void;
 }
 
+function makeCameraSessionId(): string {
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  return `cam-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
 export function TrackWorkspace({
   loadedModels,
   activeModel,
@@ -104,7 +110,7 @@ export function TrackWorkspace({
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const sessionIdRef = useRef(`cam-${Math.random().toString(36).slice(2, 10)}`);
+  const sessionIdRef = useRef(makeCameraSessionId());
 
   useEffect(() => {
     const valid = loadedModels.some((m) => m.id === modelId);

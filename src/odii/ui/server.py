@@ -136,6 +136,42 @@ def _hostname(netloc: str) -> str | None:
         return None
 
 
+def _safe_header_filename(filename: str) -> str:
+    name = Path(filename.replace("\\", "/")).name
+    cleaned = name.replace("\r", "").replace("\n", "").replace('"', "").replace("\\", "")
+    cleaned = "".join(c for c in cleaned if 32 <= ord(c) != 127)
+    return cleaned or "download"
+
+
+def _sanitize_origin(origin: str, host: str) -> str | None:
+    if "\r" in origin or "\n" in origin or "\r" in host or "\n" in host:
+        return None
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.netloc
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or "@" in parsed.netloc
+    ):
+        return None
+    if not (
+        parsed.netloc == host
+        or (
+            port in _DEV_ORIGINS_PORTS
+            and _is_loopback(parsed.hostname)
+            and _is_loopback(_hostname(host))
+        )
+    ):
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}".replace("\r", "").replace("\n", "")
+
+
 class _ThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -188,27 +224,16 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
 
         @staticmethod
         def _own_origin(origin: str, host: str) -> bool:
-            try:
-                parsed = urlsplit(origin)
-                port = parsed.port
-            except ValueError:
-                return False
-            if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                return False
-            if parsed.netloc == host:
-                return True
-            # the Vite dev/preview server runs on explicit loopback ports
-            return (
-                port in _DEV_ORIGINS_PORTS
-                and _is_loopback(parsed.hostname)
-                and _is_loopback(_hostname(host))
-            )
+            return _sanitize_origin(origin, host) is not None
 
         def _add_cors(self) -> None:
             origin = self.headers.get("Origin")
             if origin is None or self._refusal() is not None:
                 return
-            self.send_header("Access-Control-Allow-Origin", origin)
+            clean_origin = _sanitize_origin(origin, self.headers.get("Host", ""))
+            if clean_origin is None:
+                return
+            self.send_header("Access-Control-Allow-Origin", clean_origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
             self.send_header(
@@ -244,7 +269,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
             self._add_cors()
             self.send_header("Content-Type", content_type)
             if filename:
-                safe = filename.replace('"', "")
+                safe = _safe_header_filename(filename)
                 self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -287,7 +312,7 @@ def _build_handler(server_wrapper: UIServer) -> type[BaseHTTPRequestHandler]:
             if status == 206:
                 self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             if filename:
-                safe = filename.replace('"', "")
+                safe = _safe_header_filename(filename)
                 self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
             self.send_header("Content-Length", str(length))
             self.end_headers()

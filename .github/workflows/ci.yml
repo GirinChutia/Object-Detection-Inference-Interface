@@ -31,8 +31,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: docker build --target serve --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:serve .
-      - run: docker build --build-arg BUILD_ID=${GITHUB_SHA::7} -t odii:full .
+      - run: docker build --target serve --build-arg BUILD_ID="${GITHUB_SHA::7}" -t odii:serve .
+      - run: docker build --build-arg BUILD_ID="${GITHUB_SHA::7}" -t odii:full .
       - run: docker/smoke_test.sh
 
   frontend:
