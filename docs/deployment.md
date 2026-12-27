@@ -70,10 +70,14 @@ To compare models on live traffic, use `odii.shadow(primary, candidate, log_dir=
 
 ```bash
 odii models
+odii setup
+odii setup --check
 odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --conf 0.5 --save out.jpg
 odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --json
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4
 ```
+
+Run `odii setup` to install optional model runtimes and tools interactively, or pass `--print` to show the install command without running it.
 
 For a model you trained, pass the path of its file, as in `odii predict best.pth photo.jpg --names data.yaml`. See [Use your trained model](trained-models.md).
 

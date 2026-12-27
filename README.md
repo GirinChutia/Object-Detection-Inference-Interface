@@ -34,10 +34,13 @@ odii.export(det, "bundle/")         # run without PyTorch
 You need Python 3.10 or later.
 
 ```bash
-pip install "odii[detr] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
+pip install "odii @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
+odii setup
 ```
 
-Run a built-in detector in Python. The first `odii.load` call downloads RF-DETR small (129 MB):
+`odii setup` lets you select which model runtimes and tools to install (ONNX, PyTorch, RF-DETR and D-FINE, export, evaluation, supervision, or none) and installs only those dependencies.
+
+Run a built-in detector in Python, where the first `odii.load` call downloads RF-DETR small (129 MB). This example needs the RF-DETR and D-FINE option.
 
 ```python
 import odii
@@ -59,9 +62,9 @@ odii predict rfdetr-s photo.jpg --weights Roboflow/rf-detr-small --save out.jpg
 ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
 
 <details>
-<summary>Other install extras</summary>
+<summary>Install extras directly (for scripts, Docker, and CI)</summary>
 
-The install command uses the `detr` extra. Swap it or combine extras, for example `odii[detr,export]`:
+Pass extras directly when installing instead of running `odii setup`, for example `pip install "odii[all] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` or combining specific ones like `detr,export`:
 
 | Extra | Purpose |
 | :--- | :--- |
@@ -71,8 +74,9 @@ The install command uses the `detr` extra. Swap it or combine extras, for exampl
 | `export` | Export models with `odii export` |
 | `eval` | Measure accuracy with `odii.evaluate` or `odii eval` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
+| `all` | Install all extras above (`onnx`, `torch`, `detr`, `export`, `eval`, `supervision`) |
 
-To use a specific CUDA or CPU build of PyTorch, install it from [pytorch.org](https://pytorch.org/get-started/locally/) first.
+To use a specific CUDA or CPU build of PyTorch, install `torch` and `torchvision` together from [pytorch.org](https://pytorch.org/get-started/locally/) before running `odii setup`.
 
 </details>
 

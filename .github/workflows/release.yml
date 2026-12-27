@@ -109,6 +109,7 @@ jobs:
           uv pip install --python /tmp/smoke-venv/bin/python "${wheels[0]}"
           (cd /tmp && /tmp/smoke-venv/bin/python -c 'import importlib.util, sys, odii; assert "torch" not in sys.modules, "torch was imported"; assert importlib.util.find_spec("torch") is None, "torch must not be installed"')
           /tmp/smoke-venv/bin/odii models
+          /tmp/smoke-venv/bin/odii setup --check
       - name: Generate Python SBOM
         run: |
           set -euo pipefail

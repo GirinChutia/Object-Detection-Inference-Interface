@@ -24,11 +24,13 @@ The `0.2.0` release is still in development. Changes below reflect the current s
 - Trust and compliance documentation and GitHub templates (`SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CHANGELOG.md`, `CITATION.cff`, `.github/CODEOWNERS`, issue forms, and pull request template).
 - GitHub Actions CI (`ci.yml`), security scanning (`security.yml`), and release workflows (`release.yml`) with action SHA pinning, Dependabot, CodeQL (`python`, `javascript-typescript`, `actions`), OpenSSF Scorecard, `npm audit`, report-only `pip-audit`, Trivy Docker scans, workflow linting (`actionlint`, `zizmor`), a Studio bundle-vs-build check, bundled frontend JavaScript third-party notices, a release tag/version guard, a torch-free wheel smoke test, wheel-content checks for vendored licenses and `NOTICE`, CycloneDX SBOMs, `actions/attest` provenance, and GitHub Releases.
 - Nine example notebooks under `examples/` and user guides under `docs/`, including `docs/combining-models.md`.
+- Interactive runtime selector (`odii setup`) backed by `rich` and `questionary`, with `--check`, `--print`, `-y`/`--yes`, and extra flags (`--onnx`, `--torch`, `--detr`, `--export`, `--eval`, `--supervision`, `--all`).
 
 ### Changed
 
 - Relicensed ODII from GPL-3.0 to Apache-2.0 (`0.1.x` releases remain under GPL-3.0).
 - Moved `torch` and `torchvision` out of base dependencies into the `odii[torch]` extra. Added `odii[detr]`, `odii[onnx]`, `odii[export]`, `odii[eval]`, `odii[supervision]`, and `odii[plot]` extras.
+- Added the `odii[all]` extra and moved `rich` and `questionary` into core dependencies for `odii setup`.
 - Replaced vendored Darknet layers for YOLOv3 and YOLOv4 with MIT-licensed LibreYOLO layers under `src/odii/_vendor/darknet/`, and trimmed vendored YOLOX code under `src/odii/_vendor/yolox/`.
 - Added Apple Silicon MPS support alongside CPU and untested CUDA paths.
 
