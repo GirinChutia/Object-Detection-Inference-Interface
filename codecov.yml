@@ -1,0 +1,15 @@
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+ignore:
+  - "src/odii/_vendor/**"
+  - "src/odii/data/yolox_exps/**"
+  - "tests/**"
+  - "scripts/**"
+  - "frontend/**"

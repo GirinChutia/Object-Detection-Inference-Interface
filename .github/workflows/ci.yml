@@ -11,6 +11,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
@@ -23,7 +26,20 @@ jobs:
       - run: uv venv --python ${{ matrix.python-version }}
       - run: uv pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
       - run: uv run ruff check .
-      - run: uv run pytest -m "not weights"
+      - name: Run tests
+        if: matrix.python-version != '3.12'
+        run: uv run pytest -m "not weights"
+      - name: Run tests with coverage
+        if: matrix.python-version == '3.12'
+        run: uv run pytest -m "not weights" --cov=odii --cov-report=xml --cov-report=term-missing
+      - name: Upload coverage to Codecov
+        if: matrix.python-version == '3.12'
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          files: ./coverage.xml
+          disable_search: true
+          use_oidc: true
+          fail_ci_if_error: false
 
   docker:
     runs-on: ubuntu-latest

@@ -27,6 +27,10 @@ model_configs.yaml
 .ruff_cache/
 uv.lock.bak
 .venv-legacy/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 
 # bundled darknet configs
 !src/odii/data/cfg/*.cfg

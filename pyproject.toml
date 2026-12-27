@@ -39,7 +39,7 @@ Security = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/
 torch = ["torch>=2.1", "torchvision>=0.16"]  # needed for .pt/.pth/.weights models
 dev = [
     "pyodii[torch]", "pyodii[detr]", "pyodii[eval]", "pyodii[export]",
-    "pytest>=8", "ruff>=0.5", "jupyter", "pycocotools",
+    "pytest>=8", "pytest-cov>=5", "ruff>=0.5", "jupyter", "pycocotools",
 ]
 eval = ["hotcoco>=1.7,<2"]  # odii.evaluate and `odii eval`; metrics are computed by hotcoco
 supervision = ["supervision>=0.20"]
@@ -78,3 +78,17 @@ extend-exclude = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["weights: needs real checkpoints; skipped unless ODII_WEIGHTS_DIR is set"]
+
+[tool.coverage.run]
+source = ["odii"]
+omit = [
+    "*/odii/_vendor/*",
+    "*/odii/data/yolox_exps/*",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+]
