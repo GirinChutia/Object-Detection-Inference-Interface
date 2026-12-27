@@ -74,7 +74,7 @@ apt-get install -y libgl1 libglib2.0-0 libxcb1
 On a server without a display, you can use headless OpenCV instead. A later `pip install` of a package that needs `opencv-python` brings the other build back.
 
 ```bash
-pip uninstall -y opencv-python && pip install --force-reinstall --no-deps "opencv-python-headless<5"
+pip uninstall -y opencv-python && pip install --force-reinstall --no-deps opencv-python-headless
 ```
 
 ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.

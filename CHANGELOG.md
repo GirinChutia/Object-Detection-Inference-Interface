@@ -6,7 +6,7 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ### Changed
 
-- ODII now requires OpenCV 4 (`opencv-python>=4.8,<5`). A new install of 0.2.0 picked up OpenCV 5, which ODII's saved detections don't cover.
+- On macOS, ODII now installs OpenCV 4 (`opencv-python>=4.8,<5`). OpenCV 5 has no prebuilt package below macOS 15. Other systems keep any OpenCV from 4.8 up. OpenCV 5 finds the same objects in ODII's test photos, but boxes can move by a few pixels, most with YOLOv3 and YOLOv4.
 
 ### Fixed
 
