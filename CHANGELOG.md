@@ -4,6 +4,10 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- ODII now requires OpenCV 4 (`opencv-python>=4.8,<5`). A new install of 0.2.0 picked up OpenCV 5, which ODII's saved detections don't cover.
+
 ### Fixed
 
 - The official `fasterrcnn-r50` weights load again with PyTorch versions that refuse the old checkpoint format in safe mode.

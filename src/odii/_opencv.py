@@ -9,7 +9,7 @@ _MESSAGE = (
     "`apt-get install -y libgl1 libglib2.0-0 libxcb1`. On a server without a display you "
     "can instead replace opencv-python with opencv-python-headless: "
     "`pip uninstall -y opencv-python && pip install --force-reinstall --no-deps "
-    "opencv-python-headless`."
+    '"opencv-python-headless<5"`.'
 )
 
 
