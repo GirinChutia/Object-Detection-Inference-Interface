@@ -107,7 +107,7 @@ export function CodePopover({
         </div>
 
         <div className="p-3 bg-[var(--bg-popover)]">
-          <pre className="m-0 p-4 overflow-x-auto bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-[6px] text-[12px] leading-relaxed font-mono text-[var(--ink)] whitespace-pre">
+          <pre className="m-0 p-4 max-h-[60vh] overflow-auto bg-[var(--bg-well)] border border-[var(--border-subtle)] rounded-[6px] text-[12px] leading-relaxed font-mono text-[var(--ink)] whitespace-pre-wrap [overflow-wrap:anywhere]">
             {activeCode}
           </pre>
         </div>

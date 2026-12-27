@@ -845,7 +845,7 @@ export function InspectWorkspace({
   };
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="odii-columns flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* LEFT RAIL */}
       {leftOpen && (
         <aside className="w-[296px] shrink-0 h-full overflow-hidden bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col">
@@ -1703,7 +1703,7 @@ export function InspectWorkspace({
       )}
 
       {/* CENTER OPTICAL STAGE */}
-      <div className="flex-1 min-w-0 h-full flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Optical inspection stage">
+      <div className="odii-stage flex-1 min-w-0 h-full flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Optical inspection stage">
         <div className="flex-1 min-h-0 relative">
           <OpticalCanvas
             ref={canvasRef}

@@ -743,7 +743,8 @@ def run_setup(
                 flags = ", ".join(f"--{choice.extra}" for choice in CHOICES)
                 err_stream.write(
                     "error: interactive setup requires a terminal. "
-                    f"Pass one or more flags ({flags}, --all), --check, or --print.\n"
+                    f"Pass one or more flags ({flags}, --all), with --print to only show "
+                    "the command, or use --check.\n"
                 )
                 return 2
 

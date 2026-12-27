@@ -261,6 +261,17 @@ export function LoadModelForm({ initialFile, onLoadModel, onLoaded }: LoadModelF
     (isName && !info.auto_download && !weights.path.trim()) ||
     (Boolean(trustPrompt) && !trust);
 
+  // Say why Load model is off when no message above already does
+  let blockedReason: string | null = null;
+  if (target.path.trim() && !checking && !error && !info?.problem && !info?.names_problem) {
+    if (needs.includes('config')) blockedReason = 'Add the .cfg file above to load the model.';
+    else if (needs.includes('exp'))
+      blockedReason = 'Add the experiment file above to load the model.';
+    else if (isName && !info?.auto_download && !weights.path.trim())
+      blockedReason = 'Add a weights file above to load the model.';
+    else if (trustPrompt && !trust) blockedReason = 'Tick "I trust this file" to load the model.';
+  }
+
   const labelClass = 'block text-[12px] font-medium text-[var(--ink-secondary)] mb-1';
   const hintClass = 'mt-1 text-[11.5px] leading-snug text-[var(--ink-muted)]';
 
@@ -514,6 +525,7 @@ export function LoadModelForm({ initialFile, onLoadModel, onLoaded }: LoadModelF
         {loading && <Loader2 size={14} className="animate-spin" />}
         {loading ? 'Loading model' : 'Load model'}
       </button>
+      {blockedReason && <p className={hintClass}>{blockedReason}</p>}
     </form>
   );
 }

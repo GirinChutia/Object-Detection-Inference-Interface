@@ -13,6 +13,8 @@ Load a built-in model with `odii.load(name, weights=...)`. ODII downloads weight
 | `yolov7` | `.pt` | 640 | float | per class | [v7.pt](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
 | `yolov9-t` `-s` `-m` `-c` | `.pt` | 640 | float | per class | [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO/releases/tag/v1.0-alpha) | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
 
+On the YOLOX page, take the `weights` link of your size in the standard models table, such as `yolox_s.pth`. On the MultimediaTechLab release page, take `v7.pt`, or `v9-t.pt`, `v9-s.pt`, `v9-m.pt` or `v9-c.pt`.
+
 Model weights keep their upstream licenses, separate from ODII's Apache-2.0 license. `v7.pt` and the YOLOv9 weights come from [MultimediaTechLab/YOLO](https://github.com/MultimediaTechLab/YOLO) and mostly correspond to WongKinYiu releases. ODII warns when an `.onnx` file declares GPL or AGPL, such as an export from Ultralytics. Some public training datasets restrict commercial use.
 
 ODII returns `float32` boxes. Every model defaults to `conf=0.5` and `iou=0.45`, and older names such as `yolox_s` still work. YOLOv3 pads the image with gray and YOLOv4 stretches it, as Darknet does.

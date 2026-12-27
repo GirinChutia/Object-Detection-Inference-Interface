@@ -245,7 +245,7 @@ def collect_env() -> dict[str, str]:
     }
     for pkg in ("odii", "numpy", "torch", "onnxruntime"):
         try:
-            env[pkg] = version(pkg)
+            env[pkg] = version("pyodii" if pkg == "odii" else pkg)
         except PackageNotFoundError:
             env[pkg] = "not installed"
     try:

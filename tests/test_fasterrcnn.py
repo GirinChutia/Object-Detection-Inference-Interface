@@ -21,6 +21,7 @@ from odii.models._detr_checkpoints import COCO_IDS
 from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
 from odii.pipeline import load_coco_names
 from odii.stages import PreprocessMeta
+from odii.weights import load_checkpoint
 
 torch = pytest.importorskip("torch")
 detection = pytest.importorskip("torchvision.models.detection")
@@ -563,7 +564,7 @@ sys.exit(int("torch" in sys.modules or "torchvision" in sys.modules))
 def _stock(monkeypatch, weights_dir, variant, **kwargs):
     """torchvision's model with its COCO weights, read from the local file."""
     spec = FASTERRCNN_VARIANTS[variant]
-    state = torch.load(weights_dir / spec["file"], weights_only=True)
+    state = load_checkpoint(weights_dir / spec["file"])  # the r50 file is in the old format
     monkeypatch.setattr(torchvision_api, "load_state_dict_from_url", lambda *a, **k: state)
     weights = torchvision_api.get_model_weights(spec["builder"]).COCO_V1
     return getattr(detection, spec["builder"])(weights=weights, **kwargs).eval()

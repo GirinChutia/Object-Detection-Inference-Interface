@@ -333,6 +333,8 @@ export function TrackWorkspace({
           } catch {
             onToast('error', 'Tracking stream interrupted');
           }
+        } else {
+          onToast('error', "Lost the connection to ODII Studio. Check that `odii ui` is still running.");
         }
         setRunning(false);
         es.close();
@@ -493,7 +495,7 @@ export function TrackWorkspace({
     : 'No video selected';
 
   return (
-    <div className="flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
+    <div className="odii-columns flex h-full min-h-0 overflow-hidden bg-[var(--bg-canvas)]">
       {/* Hidden video element for webcam capture */}
       <video ref={videoElRef} className="hidden" muted playsInline />
 
@@ -839,7 +841,7 @@ export function TrackWorkspace({
       </aside>
 
       {/* Center Stage */}
-      <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Tracking stage">
+      <div className="odii-stage flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative" role="region" aria-label="Tracking stage">
         <div className="flex-1 min-h-0 relative">
           <OpticalCanvas
             image={frameImage}

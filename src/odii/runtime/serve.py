@@ -351,12 +351,32 @@ def _build_handler(server_wrapper: InferenceServer) -> type[BaseHTTPRequestHandl
                 for name, value in (headers or {}).items():
                     self.send_header(name, value)
                 self.end_headers()
-                self.wfile.write(body)
+                if getattr(self, "command", None) != "HEAD":
+                    self.wfile.write(body)
             except ConnectionError:
                 self.close_connection = True
 
+        def _not_allowed(self) -> None:
+            """405 for a known path asked with the wrong method, else 404."""
+            path = urlparse(self.path).path
+            allow = {"/predict": "POST", "/health": "GET", "/info": "GET"}.get(path)
+            self.close_connection = True  # any request body is left unread
+            if allow is None:
+                self._send_json(404, {"error": "Not found"})
+                return
+            body = json.dumps({"error": f"Use {allow} for {path}"}).encode("utf-8")
+            self._send_bytes(405, "application/json", body, {"Allow": allow})
+
+        do_PUT = do_PATCH = do_DELETE = do_OPTIONS = _not_allowed
+
+        def do_HEAD(self) -> None:
+            self.do_GET()
+
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if parsed.path == "/predict":
+                self._not_allowed()
+                return
             if parsed.path == "/health":
                 if server_wrapper.ready:
                     self._send_json(200, {"status": "ok", "ready": True})
@@ -480,7 +500,7 @@ def _build_handler(server_wrapper: InferenceServer) -> type[BaseHTTPRequestHandl
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             if parsed.path != "/predict":
-                self._send_json(404, {"error": "Not found"})
+                self._not_allowed()
                 return
 
             with server_wrapper._in_progress():

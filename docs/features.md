@@ -1,6 +1,6 @@
 # Features
 
-Every example assumes a loaded detector and an image:
+Every example assumes a loaded detector and an image. The paths are those of a clone of the repository, so put your own photo and weights in their place:
 
 ```python
 import cv2
@@ -122,7 +122,13 @@ For live sources, set `drop_frames=True` to skip stale frames. ODII retries a dr
 
 `frame.timestamp` is the frame's time in seconds, and it increases from frame to frame. For video files, including finite HTTP videos, it's the time within the video. For cameras, RTSP and live HTTP streams, it's `time.monotonic()` when ODII received the frame. It's `None` for images, folders, globs and sequences.
 
-To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from `odii.io`.
+To save results, use `export_yolo_dir`, `export_coco_json`, or `export_csv` from `odii.io`. Each takes a list of `(source, image_shape, detections)`, where `image_shape` is `(height, width)`:
+
+```python
+from odii.io import export_coco_json
+
+export_coco_json([("photo.jpg", image.shape[:2], dets)], "labels.json")
+```
 
 ## Tracking
 

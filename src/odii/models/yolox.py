@@ -128,6 +128,9 @@ class YoloxPostprocessor(Postprocessor):
         boxes = xyxy[idx]
         boxes[:, [0, 2]] /= rx
         boxes[:, [1, 3]] /= ry
+        h, w = meta.orig_size
+        boxes[:, [0, 2]] = boxes[:, [0, 2]].clip(0, w)
+        boxes[:, [1, 3]] = boxes[:, [1, 3]].clip(0, h)
         return Detections(boxes, scores_np[idx], cls_np[idx])
 
     def __call__(self, raw, meta: PreprocessMeta, conf: float, iou: float) -> Detections:

@@ -41,8 +41,20 @@ async function parseError(res: Response): Promise<ApiError> {
   }
 }
 
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      // fetch only says "Failed to fetch" when the server can't be reached
+      throw new Error("Can't reach ODII Studio. Check that `odii ui` is still running.");
+    }
+    throw err;
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const res = await request(url, init);
   if (!res.ok) {
     throw await parseError(res);
   }
@@ -149,7 +161,7 @@ export interface ExportAnnotationsPayload {
 }
 
 export async function exportAnnotations(payload: ExportAnnotationsPayload): Promise<{ blob: Blob; filename: string }> {
-  const res = await fetch('/api/export-annotations', {
+  const res = await request('/api/export-annotations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

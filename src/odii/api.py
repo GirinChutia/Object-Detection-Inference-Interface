@@ -127,6 +127,11 @@ def load(
     and ``iou`` replace the bundle's own values. ``size`` must match the bundle's input
     size, and ``dtype`` and ``fixed_size`` raise, because the bundle fixes them at export.
     """
+    from . import _opencv
+
+    _opencv.require()  # pipelines import cv2 as they go; explain a missing library first
+    from .pipeline import Pipeline
+
     thresholds = _pop_thresholds(kwargs)
     bundle_path = Path(name)
     # bundles carry their own weights, so weights= means the model, even next to a same-named folder
@@ -169,6 +174,12 @@ def load(
         if post_filters is not None:
             pipeline.post_filters = tuple(post_filters)
         return pipeline
+
+    if (bundle_path / "odii.json").is_file() and not registry.has(str(name)):
+        raise ValueError(
+            f"{name} is an ODII bundle, which holds its own weights; leave out weights= "
+            "(--weights)."
+        )
 
     model_name = name
     onnx_file = (
@@ -219,6 +230,8 @@ def load(
                 '`pip install "pyodii[torch]"` or run `odii setup` '
                 "(exported ONNX bundles only need `pyodii[onnx]`)"
             ) from exc
+    if isinstance(pipeline, Pipeline) and pipeline.model_name is None:
+        pipeline.model_name = str(model_name)  # names evaluation reports
     for key, value in thresholds.items():
         setattr(pipeline, key, value)
     if pre_hooks is not None:

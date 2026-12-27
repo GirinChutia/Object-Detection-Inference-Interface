@@ -27,6 +27,12 @@ def resolve_device(device: str = "auto"):
             return torch.device("mps")
         return torch.device("cpu")
     try:
-        return torch.device(device)
+        resolved = torch.device(device)
     except (RuntimeError, TypeError) as e:
         raise ValueError(f"Invalid device {device!r}: {e}") from e
+    if resolved.type == "cuda" and not torch.cuda.is_available():
+        raise ValueError(
+            f"device={str(device)!r} needs an NVIDIA GPU and a CUDA build of PyTorch, and "
+            "neither was found. Use 'auto', 'cpu' or 'mps'."
+        )
+    return resolved

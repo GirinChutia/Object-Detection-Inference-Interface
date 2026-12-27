@@ -4,6 +4,26 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- On macOS, ODII now installs OpenCV 4 (`opencv-python>=4.8,<5`). OpenCV 5 has no prebuilt package below macOS 15. Other systems keep any OpenCV from 4.8 up. OpenCV 5 finds the same objects in ODII's test photos, but boxes can move by a few pixels, most with YOLOv3 and YOLOv4.
+
+### Fixed
+
+- The official `fasterrcnn-r50` weights load again with PyTorch versions that refuse the old checkpoint format in safe mode.
+- YOLOX boxes end at the image edge, as other models' boxes do. They could reach a few pixels past it.
+- A long comma-separated `--names` list no longer fails with "File name too long".
+- `export_yolo_dir` and `export_coco_json` warn when boxes don't fit the given size. The size is `(height, width)`, now documented.
+- Clearer errors for: a missing OpenCV system library, `--device cuda` without CUDA, a Hugging Face model that isn't cached while offline, a low `--opset`, a bad `--batch-sizes` list, `--weights` given with a bundle, exporting an ONNX model, legacy `INFERENCE` model names, and `plot_results` without matplotlib.
+- `odii bench`, `odii compare`, and Studio report the installed ODII version instead of "not installed".
+- Evaluation reports are named after the model instead of "Pipeline".
+- `save_predictions` creates the folder it writes to.
+- `odii.track` and `stream` warn about an empty folder or a pattern that matches nothing.
+- Models registered by add-ons have `family` and `input_size` in `list_models()`, like the built-ins.
+- `odii serve` answers a wrong method on a known path with 405.
+- Studio: the code snippet's save line runs, long code lines wrap, narrow windows stack the panels, **Load model** says why it's off, loading the same model again keeps one row, and a stopped server is reported as such.
+- Example notebook 08 finds its vehicles and animals by position, so it runs whatever track IDs your versions assign.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
