@@ -4,6 +4,8 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
 ### Changed
 
 - On macOS, ODII now installs OpenCV 4 (`opencv-python>=4.8,<5`). OpenCV 5 has no prebuilt package below macOS 15. Other systems keep any OpenCV from 4.8 up. OpenCV 5 finds the same objects in ODII's test photos, but boxes can move by a few pixels, most with YOLOv3 and YOLOv4.
@@ -75,6 +77,7 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 - Initial legacy release of ODII under the GPL-3.0 license. Remains under GPL-3.0 and is unsupported.
 
-[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.1.0-legacy...v0.2.0
 [0.1.0-legacy]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/releases/tag/v0.1.0-legacy

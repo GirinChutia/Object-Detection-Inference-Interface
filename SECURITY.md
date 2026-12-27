@@ -4,10 +4,10 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `0.2.x` | Yes (once released) | Before release, security fixes land on the latest commit of `main` |
+| `0.2.x` | Yes | Security fixes go into the latest release |
 | `0.1.x` legacy | No | Published under GPL-3.0 in 2024 and no longer maintained |
 
-ODII `0.2.0` has not been released yet. If you run from source, track the latest commit on `main`.
+If you run from source, track the latest commit on `main`.
 
 ## Report a vulnerability
 
