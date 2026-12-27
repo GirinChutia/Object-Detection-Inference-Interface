@@ -3,6 +3,7 @@
 import json
 import pickle
 
+import numpy as np
 import pytest
 
 from odii import Detections, weights
@@ -126,3 +127,14 @@ def test_add_on_without_family_is_still_recognised_as_dfine():
         assert _is_dfine(Detector())
     finally:
         unregister("test-my-dfine")
+
+
+def test_yolox_boxes_stay_inside_the_image():
+    from odii.models.yolox import YoloxPostprocessor
+    from odii.stages import PreprocessMeta
+
+    # centre x, y, width, height, objectness, then one class score: a box past every edge
+    pred = np.array([[50, 40, 140, 100, 1.0, 1.0]], dtype=np.float32)
+    meta = PreprocessMeta(orig_size=(80, 100), input_size=(80, 100), ratio=(1.0, 1.0))
+    dets = YoloxPostprocessor(num_classes=1)(pred[None], meta, conf=0.5, iou=0.45)
+    assert dets.xyxy.tolist() == [[0.0, 0.0, 100.0, 80.0]]

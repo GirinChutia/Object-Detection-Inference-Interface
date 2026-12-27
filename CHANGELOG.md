@@ -7,6 +7,7 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 ### Fixed
 
 - The official `fasterrcnn-r50` weights load again with PyTorch versions that refuse the old checkpoint format in safe mode.
+- YOLOX boxes end at the image edge, as other models' boxes do. They could reach a few pixels past it.
 - A long comma-separated `--names` list no longer fails with "File name too long".
 - `export_yolo_dir` and `export_coco_json` warn when boxes don't fit the given size. The size is `(height, width)`, now documented.
 - Clearer errors for: a missing OpenCV system library, `--device cuda` without CUDA, a Hugging Face model that isn't cached while offline, a low `--opset`, a bad `--batch-sizes` list, `--weights` given with a bundle, exporting an ONNX model, legacy `INFERENCE` model names, and `plot_results` without matplotlib.
