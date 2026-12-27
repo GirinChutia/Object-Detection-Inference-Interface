@@ -16,7 +16,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/odii-studio.webp" alt="ODII Studio on a photo of Shibuya Crossing. One model finds no people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
+  <picture>
+    <source type="image/avif" srcset="assets/odii-studio.avif">
+    <img src="assets/odii-studio.jpg" alt="ODII Studio on a photo of Shibuya Crossing. One model finds no people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
+  </picture>
   <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
 </p>
 
