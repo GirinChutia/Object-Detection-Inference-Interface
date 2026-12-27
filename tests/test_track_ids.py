@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import hashlib
 import json
 
 import numpy as np
@@ -16,9 +15,6 @@ from odii.post.filters import ClassFilter, SizeFilter, ZoneFilter, apply_per_cla
 
 # boxes differ in size, score, class and position, so a filter can pick any one of them
 BOXES = [[10, 40, 30, 60], [50, 40, 110, 100], [120, 40, 130, 50]]
-
-
-PLAIN_PLOT_SHA256 = "513b4199230f4c90d41fcd7d0e11265385a66a67c948a2e2013a61189dfe18f1"
 
 
 def _dets(ids=(7, 3, 11)):
@@ -103,11 +99,28 @@ def test_export_csv_column_and_blanks(tmp_path):
     assert [(r["source"], r["track_id"]) for r in rows] == [("a.jpg", ""), ("b.jpg", "5")]
 
 
-def test_plot_without_ids_is_pixel_identical_to_before():
+def test_plot_without_ids_is_pixel_identical_to_before(monkeypatch):
+    import cv2
+
     img = np.full((200, 200, 3), 30, np.uint8)
+    expected = img.copy()
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    names = ["car", "dog"]
+    for (x1, y1, x2, y2), score, cid in zip(BOXES, (0.9, 0.4, 0.6), (0, 1, 0)):
+        label = f"{names[cid]}: {score:.2f}"
+        cv2.rectangle(expected, (x1, y1), (x2, y2), (0, 0, 255), 2)
+        (tw, th), _ = cv2.getTextSize(label, font, 0.6, 1)
+        base = y1 - 10 if y1 - 10 - th >= 0 else y1 + th + 10
+        cv2.rectangle(expected, (x1, base - th - 2), (x1 + tw, base + 3), (255, 255, 255), -1)
+        cv2.putText(expected, label, (x1, base), font, 0.6, (0, 0, 255), 1)
+
+    labels = []
+    real = cv2.putText
+    monkeypatch.setattr(cv2, "putText", lambda *a: labels.append(a[1]) or real(*a))
     out = _dets(None).plot(img)
-    # digest of the output of the drawing code as it was before track_ids existed
-    assert hashlib.sha256(out.tobytes()).hexdigest() == PLAIN_PLOT_SHA256
+    assert np.array_equal(out, expected)
+    assert labels == ["car: 0.90", "dog: 0.40", "car: 0.60"]
+    assert not np.array_equal(img, out)
 
 
 def test_plot_with_ids_labels_and_colours(monkeypatch):

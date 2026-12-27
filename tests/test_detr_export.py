@@ -50,7 +50,21 @@ def _save_hf(config_dict: dict, folder: Path) -> Path:
 
     torch.manual_seed(0)
     cfg = AutoConfig.for_model(**config_dict)
-    AutoModelForObjectDetection.from_config(cfg).save_pretrained(folder)
+    model = AutoModelForObjectDetection.from_config(cfg).eval()
+    # Untrained HGNetV2 activations decay to ~1e-12 and tie all encoder queries;
+    # calibrating BatchNorm stats keeps TopK selection deterministic across CPUs.
+    if config_dict.get("model_type") == "d_fine":
+        pre = DetrPreprocessor(96, resize="pil", normalize=False, stride=32)
+        x, _ = pre(_images()[0])
+        for m in model.modules():
+            if isinstance(m, torch.nn.BatchNorm2d):
+                m.reset_running_stats()
+                m.momentum = None
+                m.train()
+        with torch.no_grad():
+            model(pixel_values=torch.from_numpy(x))
+        model.eval()
+    model.save_pretrained(folder)
     return folder
 
 
