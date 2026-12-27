@@ -1,0 +1,5 @@
+name: "ODII CodeQL configuration"
+
+paths-ignore:
+  - "src/odii/_vendor/**"
+  - "src/odii/ui/static/**"

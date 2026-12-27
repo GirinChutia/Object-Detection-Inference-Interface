@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a capability or change to ODII
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem description
+      description: Describe the task you are trying to complete and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the API, CLI option, or Studio behavior you want.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or context
+      description: Share workarounds, related tools, or license considerations for any new dependency or model family.
+    validations:
+      required: false

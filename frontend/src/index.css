@@ -1,0 +1,517 @@
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/ibm-plex-sans/latin-600.css';
+@import '@fontsource/ibm-plex-sans/latin-700.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
+@import 'tailwindcss';
+
+:root,
+[data-theme='darkroom'] {
+  color-scheme: dark;
+
+  /* Neutral gray surfaces, so the interface does not tint how photos look. Mint is the only brand color. */
+  --bg-stage: #111111;
+  --bg-well: #141414;        /* recessed inputs, chart wells, segmented tracks */
+  --bg-canvas: #191919;      /* app shell background */
+  --bg-chrome: #191919;      /* TopBar, footers, sticky table headers */
+  --bg-panel: #1f1f1f;       /* side rails, workspace panels */
+  --bg-popover: #272727;     /* modals, popovers, dropdowns, tooltips */
+  --bg-elevated: #2d2d2d;    /* secondary buttons, active segmented pills */
+  --bg-hover: #363636;       /* interactive hover state */
+
+  /* Borders */
+  --border-subtle: #292929;  /* inner dividers, table rows */
+  --border: #363636;         /* panel and card edges */
+  --border-strong: #4d4d4d;  /* hover borders, HUD borders */
+  --border-control: #7d7d7d; /* checkboxes, slider tracks */
+
+  /* Text */
+  --ink: #f1f1f1;
+  --ink-secondary: #c8c8c8;
+  --ink-muted: #a1a1a1;
+
+  /* Brand accent: mint, for actions and selection */
+  --accent: #a5e6be;
+  --accent-hover: #bdf0d0;
+  --accent-soft: rgba(165, 230, 190, 0.14);
+  --accent-ink: #10201a;     /* text on an accent fill */
+  --accent-text: #a5e6be;    /* links and active labels */
+
+  /* Modal and stage */
+  --backdrop: rgba(0, 0, 0, 0.62);
+  --stage-grid: rgba(255, 255, 255, 0.035);
+  --stage-frame: rgba(255, 255, 255, 0.12);
+  --stage-mark: rgba(255, 255, 255, 0.22);
+  --stage-shadow: rgba(0, 0, 0, 0.45);
+  --stage-chrome-bg: rgba(31, 31, 31, 0.92);
+  --stage-chrome-border: #3e3e3e;
+  --stage-chrome-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+
+  /* Secondary accent for measurements */
+  --optic: #7cc4ea;
+  --optic-soft: rgba(124, 196, 234, 0.14);
+
+  /* Neutral comparison bars */
+  --peer: #7d7d7d;
+  --peer-soft: rgba(125, 125, 125, 0.20);
+
+  /* States. Success is close to the brand color, so always pair it with an icon or a label. */
+  --warning: #f3b94c;
+  --warning-soft: rgba(243, 185, 76, 0.15);
+  --success: #5fd38d;
+  --success-soft: rgba(95, 211, 141, 0.14);
+  --danger: #ff969d;
+  --danger-soft: rgba(255, 150, 157, 0.15);
+
+  /* Checkboxes */
+  --check-bg: #f1f1f1;
+  --check-ink: #10201a;
+
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.60), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --scrollbar-thumb: #424242;
+  --scrollbar-thumb-hover: #5c5c5c;
+}
+
+[data-theme='paper'] {
+  color-scheme: light;
+
+  /* Mint-white surfaces */
+  --bg-stage: #e0e7e2;
+  --bg-canvas: #f3f7f4;
+  --bg-chrome: #ffffff;
+  --bg-panel: #fafcfb;
+  --bg-popover: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #e6eee9;
+  --bg-well: #eff4f1;
+
+  /* Borders */
+  --border-subtle: #e4ece7;
+  --border: #d2ded6;
+  --border-strong: #b3c5ba;
+  --border-control: #7a9385;
+
+  /* Text */
+  --ink: #0f2a22;
+  --ink-secondary: #3b5549;
+  --ink-muted: #587063;
+
+  /* Brand accent: bank green, for actions and selection */
+  --accent: #12573f;
+  --accent-hover: #0d4532;
+  --accent-soft: rgba(18, 87, 63, 0.10);
+  --accent-ink: #ffffff;
+  --accent-text: #12573f;
+
+  /* Modal and stage */
+  --backdrop: rgba(15, 42, 34, 0.28);
+  --stage-grid: rgba(15, 42, 34, 0.055);
+  --stage-frame: rgba(15, 42, 34, 0.12);
+  --stage-mark: rgba(15, 42, 34, 0.22);
+  --stage-shadow: rgba(15, 42, 34, 0.14);
+  --stage-chrome-bg: rgba(255, 255, 255, 0.92);
+  --stage-chrome-border: #cbd9cf;
+  --stage-chrome-shadow: 0 4px 16px rgba(15, 42, 34, 0.10);
+
+  /* Secondary accent for measurements */
+  --optic: #006c9f;
+  --optic-soft: rgba(0, 112, 166, 0.10);
+
+  /* Neutral comparison bars */
+  --peer: #6b8478;
+  --peer-soft: rgba(107, 132, 120, 0.14);
+
+  /* States */
+  --warning: #8f5a02;
+  --warning-soft: rgba(143, 90, 2, 0.10);
+  --success: #14703f;
+  --success-soft: rgba(20, 112, 63, 0.10);
+  --danger: #c12535;
+  --danger-soft: rgba(193, 37, 53, 0.10);
+
+  /* Checkboxes */
+  --check-bg: #0f2a22;
+  --check-ink: #ffffff;
+
+  --shadow-popover: 0 10px 28px rgba(15, 42, 34, 0.12), 0 1px 3px rgba(15, 42, 34, 0.06);
+  --shadow-modal: 0 20px 50px rgba(15, 42, 34, 0.18), 0 2px 6px rgba(15, 42, 34, 0.06);
+  --scrollbar-thumb: #b3c5ba;
+  --scrollbar-thumb-hover: #7a9385;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 4px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.odii-thin-scroll {
+  scrollbar-width: thin;
+}
+
+.odii-thin-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.odii-thin-scroll::-webkit-scrollbar-thumb {
+  border-width: 1px;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Precision calibrated vernier range slider */
+input[type='range'].odii-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type='range'].odii-slider:focus-visible {
+  outline: none;
+}
+
+input[type='range'].odii-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 1px;
+}
+
+input[type='range'].odii-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 8px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--accent);
+  border: 1px solid var(--bg-panel);
+  border-radius: 3px;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    width 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+input[type='range'].odii-slider:hover::-webkit-slider-thumb {
+  background: var(--accent-hover);
+}
+
+input[type='range'].odii-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input[type='range'].odii-slider::-moz-range-track {
+  height: 2px;
+  background: var(--border-strong);
+  border-radius: 1px;
+}
+
+input[type='range'].odii-slider::-moz-range-thumb {
+  width: 8px;
+  height: 14px;
+  background: var(--accent);
+  border: 1px solid var(--bg-panel);
+  border-radius: 3px;
+}
+
+input[type='range'].odii-slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Tactile monochrome hardware checkbox */
+input[type='checkbox'].odii-check {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--border-control);
+  border-radius: 3px;
+  background: var(--bg-well);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+input[type='checkbox'].odii-check::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  transform: scale(0);
+  transition: transform 120ms cubic-bezier(0.2, 0, 0, 1);
+  background-color: var(--check-ink);
+  clip-path: polygon(14% 48%, 0 62%, 40% 96%, 100% 24%, 86% 10%, 38% 68%);
+}
+
+input[type='checkbox'].odii-check:checked {
+  background: var(--check-bg);
+  border-color: var(--check-bg);
+}
+
+input[type='checkbox'].odii-check:checked::before {
+  transform: scale(1);
+}
+
+input[type='checkbox'].odii-check:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Instrument buttons */
+.odii-btn-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.28);
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 140ms cubic-bezier(0.2, 0, 0, 1),
+    transform 100ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme='paper'] .odii-btn-primary {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.odii-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.odii-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.odii-btn-primary:disabled {
+  background: var(--bg-elevated);
+  color: var(--ink-muted);
+  border-color: var(--border);
+  box-shadow: none;
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.odii-btn-secondary {
+  background: var(--bg-elevated);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-weight: 500;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+[data-theme='paper'] .odii-btn-secondary {
+  box-shadow: 0 1px 1px rgba(15, 42, 34, 0.04);
+}
+
+.odii-btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.odii-btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.odii-btn-ghost {
+  background: transparent;
+  color: var(--ink-secondary);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.odii-btn-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+/* Custom form inputs & selects */
+.odii-input,
+.odii-select {
+  background: var(--bg-well);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  transition: border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.odii-input:hover:not(:disabled),
+.odii-select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.odii-input:focus,
+.odii-select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  outline: none;
+}
+
+.odii-input:disabled,
+.odii-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.odii-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23848f9f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px 12px;
+  cursor: pointer;
+}
+
+[data-theme='paper'] .odii-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%23667080' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* Theme-aware floating stage controls */
+.stage-chrome {
+  background: var(--stage-chrome-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--ink);
+  border: 1px solid var(--stage-chrome-border);
+  box-shadow: var(--stage-chrome-shadow);
+}
+
+.stage-btn {
+  color: var(--ink-secondary);
+  border-radius: 5px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.stage-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.stage-btn-active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+/* Subtle purposeful entrance motion */
+@keyframes odii-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.odii-fade-up {
+  animation: odii-fade-up 150ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odii-fade-up {
+    animation: none;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

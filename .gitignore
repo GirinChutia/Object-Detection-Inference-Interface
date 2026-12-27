@@ -21,3 +21,17 @@ inference_demo copy.ipynb
 *.ipynb_checkpoints
 *.odii.egg-info
 model_configs.yaml
+# tooling
+.venv/
+.pytest_cache/
+.ruff_cache/
+uv.lock.bak
+.venv-legacy/
+
+# bundled darknet configs
+!src/odii/data/cfg/*.cfg
+
+build/
+dist/
+*.egg-info/
+frontend/node_modules/

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/GirinChutia/Object-Detection-Inference-Interface/security/advisories/new
+    about: Use GitHub Private Vulnerability Reporting instead of opening a public issue.
+  - name: Read the documentation
+    url: https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/README.md
+    about: Start with README.md and the guides under docs/ before filing a question.
