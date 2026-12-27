@@ -138,3 +138,24 @@ def test_yolox_boxes_stay_inside_the_image():
     meta = PreprocessMeta(orig_size=(80, 100), input_size=(80, 100), ratio=(1.0, 1.0))
     dets = YoloxPostprocessor(num_classes=1)(pred[None], meta, conf=0.5, iou=0.45)
     assert dets.xyxy.tolist() == [[0.0, 0.0, 100.0, 80.0]]
+
+
+def test_uploading_the_same_file_again_keeps_one_row_in_studio():
+    from odii.ui.state import StudioState
+
+    class Detector:
+        class_names = ("a",)
+
+        def __call__(self, image, conf=None, iou=None):
+            return Detections.empty()
+
+    state = StudioState()
+
+    def load_upload(content):
+        path = state.new_model_upload("best.pth")
+        path.write_bytes(content)
+        return state.register_model(Detector(), target="model-a", weights=str(path))
+
+    first = load_upload(b"one")
+    assert load_upload(b"one").id == first.id
+    assert load_upload(b"two").id != first.id

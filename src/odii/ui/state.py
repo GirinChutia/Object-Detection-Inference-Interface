@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
 import queue
 import shutil
 import tempfile
@@ -174,14 +175,13 @@ def probe_capabilities() -> dict[str, Any]:
     }
 
 
-def _identity(value: Any) -> str:
-    """A file's hash, or the value as text."""
+def _identity(value: Any, uploads: Path) -> str:
+    """The value as text. A file under ``uploads`` is told by its hash instead, because each
+    upload of it lands in a new folder. Nothing outside ``uploads`` is read."""
     if isinstance(value, (str, Path)):
-        try:
-            if Path(value).is_file():
-                return file_sha256(value)
-        except OSError:  # e.g. a long list of class names
-            pass
+        path = os.path.normpath(value)
+        if path.startswith(os.path.normpath(uploads) + os.sep) and os.path.isfile(path):
+            return file_sha256(path)
     return str(value)
 
 
@@ -391,9 +391,10 @@ class StudioState:
         )
         target_str = str(target)
         display_label = label or Path(target_str).name
-        # uploads land in a new folder each time, so files are compared by their contents
-        source = (_identity(target_str), _identity(weights), display_label, str(device),
-                  repr(sorted((k, _identity(v)) for k, v in options.items())))
+        uploads = self.temp_path
+        source = (_identity(target_str, uploads), _identity(weights, uploads), display_label,
+                  str(device),
+                  repr(sorted((k, _identity(v, uploads)) for k, v in options.items())))
         names = getattr(detector, "class_names", None)
         # the target of a trained file can be its path, so the stages also say what it is
         post_name = type(getattr(detector, "post", None)).__name__
