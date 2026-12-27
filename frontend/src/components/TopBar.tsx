@@ -34,7 +34,7 @@ export function TopBar({
   onOpenShortcuts,
 }: TopBarProps) {
   return (
-    <header className="h-12 shrink-0 flex items-center justify-between gap-3 px-4 bg-[var(--bg-chrome)] border-b border-[var(--border)]">
+    <header className="h-12 max-md:h-auto max-md:flex-wrap max-md:pt-2 shrink-0 flex items-center justify-between gap-3 px-4 bg-[var(--bg-chrome)] border-b border-[var(--border)]">
       {/* Left: Flagship brand lockup */}
       <div
         className="flex items-center gap-2 shrink-0 min-w-0"
@@ -51,7 +51,7 @@ export function TopBar({
 
       {/* Center: 5 Workspace tabs */}
       <nav
-        className="flex items-stretch h-full overflow-x-auto no-scrollbar"
+        className="flex items-stretch h-full max-md:order-last max-md:w-full max-md:h-10 overflow-x-auto no-scrollbar"
         aria-label="Workspaces"
       >
         {TABS.map((tab) => {

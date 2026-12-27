@@ -201,7 +201,8 @@ def _default_onnx_export(
 ) -> None:
     if not getattr(pipeline.model, "is_torch", False):
         raise ValueError(
-            "odii.export() requires a PyTorch-backed pipeline to export model.onnx."
+            "odii.export() requires a PyTorch-backed pipeline to export model.onnx. A model "
+            "that is already ONNX, or a bundle, can be used as it is with predict or serve."
         )
     try:
         import onnx  # noqa: F401
@@ -266,6 +267,8 @@ def export(
     _verify_session: Any = None,
 ) -> Path:
     """Export a PyTorch ODII :class:`Pipeline` to a self-contained ONNX bundle directory."""
+    if opset < 11:
+        raise ValueError(f"opset must be 11 or higher, got {opset}")
     if half and _hf_model_type(pipeline) == "d_fine":
         raise ValueError(
             "FP16 export (half=True) is not supported for D-FINE: PyTorch can crash while "
@@ -311,13 +314,22 @@ def export(
     try:
         onnx_path = staging / "model.onnx"
         exporter = _onnx_exporter if _onnx_exporter is not None else _default_onnx_export
-        exporter(
-            export_pipe,
-            onnx_path,
-            opset=opset,
-            dynamic_batch=dynamic_batch,
-            half=half,
-        )
+        try:
+            exporter(
+                export_pipe,
+                onnx_path,
+                opset=opset,
+                dynamic_batch=dynamic_batch,
+                half=half,
+            )
+        except Exception as exc:
+            if opset == 17:
+                raise
+            reason = (str(exc).splitlines() or [type(exc).__name__])[0]
+            raise ValueError(
+                f"PyTorch couldn't export this model with opset {opset} ({reason}). "
+                "Use the default, 17."
+            ) from exc
         manifest["onnx_sha256"] = file_sha256(onnx_path)
         write_manifest(manifest, staging)
 

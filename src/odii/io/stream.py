@@ -169,6 +169,17 @@ def _redact_source(source: Any) -> str:
     return urlunparse(parsed._replace(netloc=f"***@{hostport}"))
 
 
+def _warn_no_frames(label: str, attempts: int) -> None:
+    hint = ""
+    if label.lower().startswith(("http://", "https://")):
+        hint = (" If it is a video file, the server may not support range requests "
+                "(`python -m http.server` doesn't), which some MP4 files need.")
+    logger.warning(
+        "Source {} failed to yield any frames after {} reconnect attempt(s).{}",
+        label, attempts, hint,
+    )
+
+
 def _iter_video_capture(
     source: Any,
     *,
@@ -198,11 +209,7 @@ def _iter_video_capture(
             if not cap.isOpened():
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     if is_live and reconnect and not yielded and attempt >= max_reconnects:
-                        logger.warning(
-                            "Live source {} failed to yield any frames after {} reconnect attempt(s)",
-                            src_label,
-                            attempt,
-                        )
+                        _warn_no_frames(src_label, attempt)
                     break
                 delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1
@@ -220,11 +227,7 @@ def _iter_video_capture(
                     break  # end of file; reconnecting would replay it
                 if not is_live or not reconnect or attempt >= max_reconnects:
                     if is_live and reconnect and not yielded and attempt >= max_reconnects:
-                        logger.warning(
-                            "Live source {} failed to yield any frames after {} reconnect attempt(s)",
-                            src_label,
-                            attempt,
-                        )
+                        _warn_no_frames(src_label, attempt)
                     break
                 delay = min(reconnect_delay * (2 ** min(attempt, 30)), 60.0)
                 attempt += 1
@@ -280,6 +283,8 @@ def _iter_source(
 
     if kind == "glob":
         paths = sorted(p for p in glob.glob(source) if Path(p).is_file())
+        if not paths:
+            logger.warning("No files match {!r}", source)
         for p in paths:
             if stop_event.is_set():
                 return
@@ -294,6 +299,8 @@ def _iter_source(
                 for child in p.iterdir()
                 if child.is_file() and child.suffix.lower() in _IMAGE_EXTS
             )
+            if not img_paths:
+                logger.warning("No images found in folder {!r}", source)
             for child in img_paths:
                 if stop_event.is_set():
                     return

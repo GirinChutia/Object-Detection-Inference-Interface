@@ -74,9 +74,11 @@ def _is_dfine(detector: Any) -> bool:
     name = getattr(detector, "model_name", None)
     if name is not None:
         try:
-            return registry.resolve(str(name)).metadata.get("family") == "dfine"
+            family = registry.resolve(str(name)).metadata.get("family")
         except KeyError:
             return False
+        if family is not None:
+            return family == "dfine"
     # No name (the usual case, bundles included): D-FINE is the only DETR-style model
     # that takes PIL-resized input without ImageNet normalisation.
     pre = getattr(detector, "pre", None)

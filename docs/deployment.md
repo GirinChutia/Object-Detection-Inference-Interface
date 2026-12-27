@@ -94,7 +94,7 @@ The [tracking guide](features.md#tracking) explains `odii track`. To see every o
 
 ## Verify a release
 
-These commands apply after `0.2.0` (or a prerelease) ships to PyPI and GitHub Releases. Download the distributions without installing them, then check their build provenance with the GitHub CLI:
+These commands apply after `0.2.0` (or a prerelease) ships to PyPI and GitHub Releases. Download the distributions without installing them, then check their build provenance with the GitHub CLI, signed in with `gh auth login`:
 
 ```bash
 pip download pyodii==<version> --no-deps -d dist

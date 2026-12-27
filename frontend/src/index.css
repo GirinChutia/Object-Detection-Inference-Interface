@@ -515,3 +515,24 @@ input[type='checkbox'].odii-check:disabled {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Narrow windows: the picture first, then the controls and results below it */
+@media (max-width: 767px) {
+  .odii-columns {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .odii-columns > aside {
+    order: 1;
+    width: 100%;
+    height: auto;
+    flex: none;
+    border-left: 0;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+  .odii-columns > .odii-stage {
+    flex: none;
+    height: 70dvh;
+  }
+}

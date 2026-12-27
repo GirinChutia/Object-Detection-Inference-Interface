@@ -625,7 +625,11 @@ def parse_names(text):
     if text is None or not isinstance(text, str):
         return text
     path = Path(text.strip())
-    if path.is_file() or path.suffix.lower() in _NAMES_EXTS or "/" in text or "\\" in text:
+    try:
+        is_file = path.is_file()
+    except OSError:  # a long list of names is not a valid file name
+        is_file = False
+    if is_file or path.suffix.lower() in _NAMES_EXTS or "/" in text or "\\" in text:
         return str(path)
     return [n.strip() for n in re.split(r"[,\n]", text) if n.strip()] or None
 

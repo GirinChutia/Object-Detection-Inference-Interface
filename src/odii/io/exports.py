@@ -45,6 +45,22 @@ def _label_stems(sources: Sequence[str]) -> list[str]:
     return out
 
 
+def _check_shape(source: str, image_shape: Sequence[int], dets: Detections) -> None:
+    """Warn when boxes only fit the image with its sides swapped: a (width, height) shape."""
+    h, w = image_shape[:2]
+    if len(dets) == 0 or h <= 0 or w <= 0:
+        return
+    right, bottom = dets.xyxy[:, 2].max(), dets.xyxy[:, 3].max()
+    # a box a few pixels past the edge is normal for some models, so it alone says nothing
+    if (right > w + 1 or bottom > h + 1) and right <= h + 1 and bottom <= w + 1:
+        warnings.warn(
+            f"{source}: boxes reach ({right:.0f}, {bottom:.0f}), outside image_shape "
+            f"{(h, w)}. image_shape is (height, width), as in image.shape[:2].",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def export_yolo_dir(
     results: Sequence[ExportItem],
     out_dir: str | Path,
@@ -52,13 +68,17 @@ def export_yolo_dir(
 ) -> Path:
     """Write one YOLO ``.txt`` label file per item into ``out_dir``.
 
+    Each item of ``results`` is ``(source_name, image_shape, detections)``. ``image_shape`` is
+    ``(height, width)``, as in ``image.shape[:2]``.
+
     Files are named after the source's stem. Sources sharing a stem (``cam1/0001.jpg`` and
     ``cam2/0001.jpg``, frames of one video) get ``<parent>_<stem>[_NNNNNN]`` in input order.
     """
     target = Path(out_dir)
     target.mkdir(parents=True, exist_ok=True)
     items = list(results)
-    for stem, (_, image_shape, dets) in zip(_label_stems([it[0] for it in items]), items):
+    for stem, (source, image_shape, dets) in zip(_label_stems([it[0] for it in items]), items):
+        _check_shape(source, image_shape, dets)
         lines = dets.to_yolo(image_shape, include_conf=include_conf)
         content = ("\n".join(lines) + "\n") if lines else ""
         (target / f"{stem}.txt").write_text(content, encoding="utf-8")
@@ -70,7 +90,11 @@ def export_coco_json(
     out_path: str | Path,
     class_names: Sequence[str] | None = None,
 ) -> Path:
-    """Write a COCO-format JSON dataset file from batch detection results."""
+    """Write a COCO-format JSON dataset file from batch detection results.
+
+    Each item of ``results`` is ``(source_name, image_shape, detections)``. ``image_shape`` is
+    ``(height, width)``, as in ``image.shape[:2]``.
+    """
     images: list[dict[str, Any]] = []
     annotations: list[dict[str, Any]] = []
     cat_map: dict[int, str] = {}
@@ -84,6 +108,7 @@ def export_coco_json(
         h, w = image_shape[:2]
         if h <= 0 or w <= 0:
             raise ValueError(f"image_shape height and width must be > 0, got {(h, w)!r}")
+        _check_shape(source_name, image_shape, dets)
         images.append(
             {
                 "id": image_id,

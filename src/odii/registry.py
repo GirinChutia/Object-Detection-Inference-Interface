@@ -81,4 +81,5 @@ def default_weights(name: str) -> str | None:
 
 def list_models() -> list[dict]:
     _load_entry_points()
-    return [{"name": e.name, **e.metadata} for _, e in sorted(_REGISTRY.items())]
+    defaults = {"family": "custom", "input_size": None}
+    return [{"name": e.name, **defaults, **e.metadata} for _, e in sorted(_REGISTRY.items())]

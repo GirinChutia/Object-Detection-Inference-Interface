@@ -32,5 +32,14 @@ def __getattr__(name):
     if name in _LAZY:
         import importlib
 
-        return getattr(importlib.import_module(f".{_LAZY[name]}", __name__), name)
+        try:
+            module = importlib.import_module(f".{_LAZY[name]}", __name__)
+        except ImportError as e:
+            from . import _opencv
+
+            message = _opencv.explain(e)
+            if message is None:
+                raise
+            raise ImportError(message) from e
+        return getattr(module, name)
     raise AttributeError(f"module 'odii' has no attribute {name!r}")

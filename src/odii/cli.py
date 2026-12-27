@@ -118,9 +118,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--names", type=parse_names, metavar="NAMES", help=_NAMES_HELP)
     e.add_argument("--size", type=int, help=_SIZE_HELP)
     e.add_argument("--opset", type=int, default=17)
-    e.add_argument("--fixed-size", action="store_true")
-    e.add_argument("--force-fixed-size", action="store_true")
-    e.add_argument("--no-verify", action="store_true")
+    e.add_argument("--fixed-size", action="store_true",
+                   help="load the model with a fixed input size (fixed_size=True) before export")
+    e.add_argument("--force-fixed-size", action="store_true",
+                   help="export a variable-size model at a fixed size; results may differ slightly")
+    e.add_argument("--no-verify", action="store_true",
+                   help="skip the check that the ONNX model matches PyTorch")
     e.add_argument("--verify-image", action="append",
                    help="image used for the ONNX parity check (repeatable)")
     e.add_argument("--allow-partial", action="store_true")
@@ -269,8 +272,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--lost-seconds", type=float,
                    help="drop a track unseen for this long (default: 1)")
     t.add_argument("--fps", type=float,
-                   help="frame rate of image folders, and of --save for cameras, rtsp and "
-                        "sources that report none (default: 30)")
+                   help="frame rate assumed for image folders when tracking, and written by "
+                        "--save for sources that report none (default: 30)")
     t.add_argument("--drop-frames", action="store_true",
                    help="skip to the newest frame when the detector is slower than the source; "
                         "for live streams: always on for cameras and rtsp, refused for "
@@ -403,7 +406,12 @@ def _cmd_diff(args) -> int:
 def _cmd_bench(args) -> int:
     import odii
 
-    batch_sizes = [int(x) for x in args.batch_sizes.split(",") if x.strip()]
+    try:
+        batch_sizes = [int(x) for x in args.batch_sizes.split(",") if x.strip()]
+    except ValueError:
+        raise ValueError(
+            f"--batch-sizes takes whole numbers such as 1,4,8, got {args.batch_sizes!r}"
+        ) from None
     images = _expand_images(args.image) if args.image else None
     det = _load(args.model, weights=args.weights, config=args.config, exp=args.exp,
                 names=args.names, size=args.size,
@@ -871,6 +879,19 @@ def _cmd_ui(args) -> int:
 
 
 def main(argv=None) -> int:
+    try:
+        return _main(argv)
+    except ImportError as e:
+        from . import _opencv
+
+        message = _opencv.explain(e)
+        if message is None:
+            raise
+        print(f"error: {message}", file=sys.stderr)
+        return 2
+
+
+def _main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "models":
         print(_models_table())

@@ -212,7 +212,9 @@ class EvalReport:
                 for p in self.predictions
             ],
         }
-        Path(path).write_text(json.dumps(doc), encoding="utf-8")
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(doc), encoding="utf-8")
 
     def compare(
         self, baseline: EvalReport, n_bootstrap: int = 1000, seed: int = 0
@@ -375,12 +377,7 @@ def evaluate(
     det_names = _declared_names(detector)
     if det_names:
         _check_names(mapper, det_names, class_map, ds.class_names)
-    run_name = (
-        name
-        or getattr(detector, "model_name", None)
-        or getattr(detector, "__name__", None)
-        or type(detector).__name__
-    )
+    run_name = name or _detector_name(detector)
 
     total = len(ds.images)
     preds: list[ImagePredictions] = []
@@ -443,6 +440,21 @@ def evaluate(
         ignored_detections=ignored,
         operating_conf=float(operating_conf),
     )
+
+
+def _detector_name(detector) -> str:
+    """The model's name, also behind tiling, TTA and ensembles."""
+    name = getattr(detector, "model_name", None) or getattr(detector, "__name__", None)
+    if name:
+        return name
+    kind = {"TiledPipeline": "tiled", "TTAPipeline": "tta", "EnsemblePipeline": "ensemble"}.get(
+        type(detector).__name__
+    )
+    if kind == "ensemble":
+        return f"{kind}({', '.join(_detector_name(d) for d in detector.detectors)})"
+    if kind:
+        return f"{kind}({_detector_name(detector.detector)})"
+    return type(detector).__name__
 
 
 def evaluate_predictions(

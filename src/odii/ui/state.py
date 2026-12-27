@@ -20,6 +20,7 @@ import numpy as np
 from ..io.stream import _IMAGE_EXTS, _VIDEO_EXTS
 from ..models.identify import WEIGHT_EXTS, identify, is_model_path
 from ..registry import has as has_model
+from ..weights import file_sha256
 from .catalog_data import model_nms_mode, model_supports_half, sample_hint
 
 # model files, and the files that can go with them
@@ -59,6 +60,7 @@ class LoadedModelEntry:
     detector: Any = field(repr=False)
     options: dict[str, Any] = field(default_factory=dict)  # what the user gave besides weights
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    source: tuple = field(default=(), repr=False)  # what was loaded, to spot a reload
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -170,6 +172,17 @@ def probe_capabilities() -> dict[str, Any]:
         "eval": has_hotcoco,
         "ort_providers": ort_providers,
     }
+
+
+def _identity(value: Any) -> str:
+    """A file's hash, or the value as text."""
+    if isinstance(value, (str, Path)):
+        try:
+            if Path(value).is_file():
+                return file_sha256(value)
+        except OSError:  # e.g. a long list of class names
+            pass
+    return str(value)
 
 
 def _probe_media_file(path: Path, kind: str) -> tuple[int, int, float | None, int | None, float | None]:
@@ -376,16 +389,18 @@ class StudioState:
             and not isinstance(raw_iou, bool)
             else 0.45
         )
-        model_id = uuid.uuid4().hex[:10]
         target_str = str(target)
         display_label = label or Path(target_str).name
+        # uploads land in a new folder each time, so files are compared by their contents
+        source = (_identity(target_str), _identity(weights), display_label, str(device),
+                  repr(sorted((k, _identity(v)) for k, v in options.items())))
         names = getattr(detector, "class_names", None)
         # the target of a trained file can be its path, so the stages also say what it is
         post_name = type(getattr(detector, "post", None)).__name__
         supports_half = (post_name != "FasterRCNNPostprocessor"
                          and model_supports_half(target_str, is_torch=is_torch))
         entry = LoadedModelEntry(
-            id=model_id,
+            id=uuid.uuid4().hex[:10],
             label=display_label,
             target=target_str,
             weights=self._shown_path(weights),
@@ -402,9 +417,14 @@ class StudioState:
             detector=detector,
             options={k: self._shown_path(v) if isinstance(v, str) else v
                      for k, v in options.items()},
+            source=source,
         )
         with self._lock:
-            self._models[model_id] = entry
+            # the same files and settings again: keep the row, with the newly loaded detector
+            same = next((m.id for m in self._models.values() if m.source == source), None)
+            if same is not None:
+                entry.id = same
+            self._models[entry.id] = entry
         return entry
 
     def list_models(self) -> list[dict[str, Any]]:

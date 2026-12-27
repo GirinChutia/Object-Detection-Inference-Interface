@@ -466,11 +466,21 @@ def build(family: str, variant: str, *, weights=None, device="auto", class_names
             model, cfg, pre_size = loaded.model, loaded.model.config, loaded.input_size
             _check_architecture(cfg, family, variant, label)
         else:
-            cfg = tf.AutoConfig.from_pretrained(label, trust_remote_code=False)
-            _check_architecture(cfg, family, variant, label)
-            model, info = tf.AutoModelForObjectDetection.from_pretrained(
-                label, use_safetensors=True, trust_remote_code=False, dtype=torch.float32,
-                output_loading_info=True)
+            try:
+                cfg = tf.AutoConfig.from_pretrained(label, trust_remote_code=False)
+                _check_architecture(cfg, family, variant, label)
+                model, info = tf.AutoModelForObjectDetection.from_pretrained(
+                    label, use_safetensors=True, trust_remote_code=False, dtype=torch.float32,
+                    output_loading_info=True)
+            except OSError as exc:
+                if kind != "hub":
+                    raise
+                reason = (str(exc).splitlines() or [type(exc).__name__])[0]
+                raise FileNotFoundError(
+                    f"Could not get the files of {label}: {reason} "
+                    "Check your connection, or download the model while online "
+                    f"(`hf download {label}`)."
+                ) from exc
             # transformers fills missing layers with random values and only logs it
             missing = sorted(k for k in info["missing_keys"]
                              if not k.endswith("num_batches_tracked"))

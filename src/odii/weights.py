@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib
+import io
 import pickle
 import sys
+import zipfile
 from pathlib import Path
 
 
@@ -146,6 +148,14 @@ def module_aliases(aliases: dict[str, str]):
                 sys.modules[k] = before[k]
 
 
+#: SHA-256 of official downloads saved in PyTorch's old format, which newer PyTorch won't read in
+#: safe mode. The content is fixed by the hash, so reading it normally is as safe as the download.
+_OFFICIAL_LEGACY_FILES = frozenset({
+    # torchvision fasterrcnn_resnet50_fpn_coco-258fb6c6.pth
+    "258fb6c638b15964ddcdd1ae0748c5eef1be9e732750120cc857feed3faac384",
+})
+
+
 def load_checkpoint(
     path, aliases: dict[str, str] | None = None, trust: bool = False, safe_globals=()
 ):
@@ -166,8 +176,21 @@ def load_checkpoint(
         try:
             with allow:
                 return torch.load(str(path), map_location="cpu", weights_only=True)
-        except pickle.UnpicklingError as exc:
+        except (pickle.UnpicklingError, RuntimeError) as exc:
             name = Path(path).name
+            old_format = not zipfile.is_zipfile(path) and "zipfile format" in str(exc)
+            if old_format:
+                # hash and load the same bytes, so the file can't be swapped in between
+                data = Path(path).read_bytes()
+                if hashlib.sha256(data).hexdigest() in _OFFICIAL_LEGACY_FILES:
+                    return torch.load(io.BytesIO(data), map_location="cpu", weights_only=False)
+                raise ValueError(
+                    f"{name} is saved in PyTorch's old format, which this PyTorch can't read in "
+                    "safe mode. If you trust its source, pass trust=True to odii.load (or "
+                    "--trust on the command line)."
+                ) from exc
+            if isinstance(exc, RuntimeError):
+                raise
             raise ValueError(
                 f"{name} contains pickled Python objects, or it is damaged. Loading it "
                 "can run code stored in the file. If you trust its source, pass "

@@ -25,14 +25,14 @@ det = odii.load("rfdetr-s", weights="Roboflow/rf-detr-small")
 
 det("photo.jpg")                    # find objects
 odii.tiled(det)("aerial.jpg")       # catch small objects in large photos
-odii.track(det, "clip.mp4")         # follow each object through a video
+list(odii.track(det, "clip.mp4"))   # follow each object through a video
 odii.evaluate(det, "data.yaml")     # measure mAP on labeled photos
-odii.export(det, "bundle/")         # run without PyTorch
+odii.export(det, "bundle/", verify_images=["photo.jpg"])  # run without PyTorch
 ```
 
 ## Get started
 
-You need Python 3.10 or later.
+You need Python 3.10 or later. On an older Python, pip finds no version to install.
 
 ```bash
 pip install pyodii
@@ -65,6 +65,18 @@ To draw the boxes from the command line instead:
 odii predict rfdetr-s photo.jpg --weights Roboflow/rf-detr-small --save out.jpg
 ```
 
+On a minimal Linux system, such as a `python:3.12-slim` container, OpenCV also needs some system libraries:
+
+```bash
+apt-get install -y libgl1 libglib2.0-0 libxcb1
+```
+
+On a server without a display, you can use headless OpenCV instead. A later `pip install` of a package that needs `opencv-python` brings the other build back.
+
+```bash
+pip uninstall -y opencv-python && pip install --force-reinstall --no-deps opencv-python-headless
+```
+
 ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
 
 <details>
@@ -81,6 +93,8 @@ Pass extras directly when installing instead of running `odii setup`, for exampl
 | `eval` | Measure accuracy with `odii.evaluate` or `odii eval` |
 | `supervision` | Convert results with `Detections.to_supervision()` |
 | `all` | Install all extras above (`onnx`, `torch`, `detr`, `export`, `eval`, `supervision`) |
+
+`odii serve` and `odii ui` need no extra. The `plot` extra adds matplotlib for the deprecated `plot_results`.
 
 To use a specific CUDA or CPU build of PyTorch, install `torch` and `torchvision` together from [pytorch.org](https://pytorch.org/get-started/locally/) before running `odii setup`.
 

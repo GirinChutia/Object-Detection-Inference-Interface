@@ -522,8 +522,8 @@ export function CompareWorkspace({
       </div>
 
       {/* Main Live Stage + Right Breakdown */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <div className="flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative">
+      <div className="odii-columns flex-1 min-h-0 flex overflow-hidden">
+        <div className="odii-stage flex-1 min-w-0 flex flex-col bg-[var(--bg-stage)] relative">
           <div className="flex-1 min-h-0 relative flex">
             {viewMode === 'split' ? (
               <div className="flex-1 grid grid-cols-2 divide-x divide-[var(--border)] min-w-0 min-h-0">

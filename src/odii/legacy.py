@@ -123,8 +123,12 @@ def plot_results(results, image_path, class_names, figsize=(10, 10), save=False,
                  save_path="output.jpg"):
     _deprecated("plot_results", "Detections.plot / Detections.save")
     import cv2
-    import matplotlib.pyplot as plt
-    from matplotlib import patches
+
+    try:
+        import matplotlib.pyplot as plt
+        from matplotlib import patches
+    except ImportError as exc:
+        raise ImportError('plot_results needs matplotlib; `pip install "pyodii[plot]"`') from exc
 
     image = cv2.imread(image_path)
     _, ax = plt.subplots(figsize=figsize)
@@ -152,7 +156,7 @@ class INFERENCE:
         _deprecated("INFERENCE", "odii.load(...)")
         model_paths = model_paths or {"weights": None, "config": None}
         if model_name not in _NAMES:
-            raise ValueError("model_name should be one of yolox, yolov3, yolov7, yolov4")
+            raise ValueError(f"model_name should be one of {', '.join(_NAMES)}, got {model_name!r}")
         if model_name in _YOLOX and model_paths.get("weights") is None:
             raise ValueError("weights (.pth) path should not be none")
         if model_name in ("yolov3", "yolov4"):

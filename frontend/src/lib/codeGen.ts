@@ -126,7 +126,7 @@ export function buildPythonSnippet(s: CodeGenState): string {
   const iouPart = nmsFree ? '' : `, iou=${s.iou.toFixed(2)}`;
   lines.push(`dets = det(${JSON.stringify(s.imageName)}, conf=${s.conf.toFixed(2)}${iouPart})`);
   lines.push('print(dets)');
-  lines.push(`# dets.plot(${JSON.stringify(s.imageName)})`);
+  lines.push(`# import cv2; dets.save(cv2.imread(${JSON.stringify(s.imageName)}), "out.jpg")`);
 
   return lines.join('\n');
 }
