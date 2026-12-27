@@ -485,7 +485,7 @@ def _prompt_line(prompt: str, stdin: TextIO, stdout: TextIO) -> str:
 
 
 def _console_fallback_errors() -> tuple[type[BaseException], ...]:
-    errors: list[type[BaseException]] = [OSError, EOFError]
+    errors: list[type[BaseException]] = [OSError]
     if sys.platform == "win32":
         try:
             from prompt_toolkit.output.win32 import NoConsoleScreenBufferError
@@ -625,41 +625,51 @@ def _runtime_hint(
     installed_version: Callable[[str], str | None] | None,
 ) -> str | None:
     selected_set = set(selected)
-    if not (selected_set & {"export", "eval"}):
-        return None
-    if not selected_set.issubset({"export", "eval", "supervision"}):
+    needs_export_check = "export" in selected_set
+    needs_eval_check = "eval" in selected_set
+    if not (needs_export_check or needs_eval_check):
         return None
 
     known_extras = {canonicalize_name(extra) for extra in provides_extras}
-    has_runtime = any(
-        rt in known_extras
-        and check_extra_status(
-            rt,
-            raw_requires=raw_requires,
-            provides_extras=provides_extras,
-            installed_version=installed_version,
-        )
-        == "installed"
-        for rt in _RUNTIME_EXTRAS
-    )
-    if has_runtime:
-        return None
+    status_map: dict[str, str] = {}
 
-    if "export" in selected_set and "eval" in selected_set:
+    def _is_available(extras: tuple[str, ...]) -> bool:
+        for extra in extras:
+            if extra in selected_set:
+                return True
+            if extra not in known_extras:
+                continue
+            if extra not in status_map:
+                status_map[extra] = check_extra_status(
+                    extra,
+                    raw_requires=raw_requires,
+                    provides_extras=provides_extras,
+                    installed_version=installed_version,
+                )
+            if status_map[extra] == "installed":
+                return True
+        return False
+
+    missing_export = needs_export_check and not _is_available(("torch", "detr"))
+    missing_eval = needs_eval_check and not _is_available(_RUNTIME_EXTRAS)
+
+    if missing_export and missing_eval:
         return (
             "note: export also needs a PyTorch option (--torch or --detr), and eval also "
             "needs a model runtime (--onnx, --torch, or --detr); no runtime was added "
             "automatically.\n"
         )
-    if "export" in selected_set:
+    if missing_export:
         return (
             "note: export also needs a PyTorch option (--torch or --detr); "
             "no runtime was added automatically.\n"
         )
-    return (
-        "note: eval also needs a model runtime (--onnx, --torch, or --detr); "
-        "no runtime was added automatically.\n"
-    )
+    if missing_eval:
+        return (
+            "note: eval also needs a model runtime (--onnx, --torch, or --detr); "
+            "no runtime was added automatically.\n"
+        )
+    return None
 
 
 def run_setup(

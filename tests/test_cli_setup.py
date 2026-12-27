@@ -1106,6 +1106,30 @@ def test_run_setup_questionary_adapters_and_fallback(monkeypatch):
     assert rc_fb == 0
     assert "cancelled" in fb_out.getvalue().lower()
 
+    # EOFError from questionary must cancel cleanly instead of falling back to text menu.
+    monkeypatch.setattr(
+        questionary,
+        "checkbox",
+        lambda *a, **kw: _FakeQuestion(EOFError()),
+    )
+    monkeypatch.setattr(sys, "stdin", _TtyStringIO("1\nn\n"))
+    eof_out = _TtyStringIO()
+    eof_err = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", eof_out)
+    rc_eof = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stderr=eof_err,
+    )
+    assert rc_eof == 0
+    assert "cancel" in eof_err.getvalue().lower()
+    assert "Select options" not in eof_out.getvalue()
+    assert "Select options" not in eof_err.getvalue()
+
 
 def test_run_setup_questionary_skipped_for_interactive_print_and_piped_stdout(monkeypatch):
     import questionary
@@ -1337,6 +1361,105 @@ def test_run_setup_pytorch_note_and_export_runtime_hint():
     assert out_exp.getvalue().strip() == (
         "/venv/bin/python -m pip install 'onnx>=1.15' 'onnxruntime>=1.16'"
     )
+
+
+def test_run_setup_runtime_hint_distinguishes_export_pytorch_and_eval_runtime():
+    from odii._setup import run_setup
+
+    onnx_only = _make_lookup({"onnxruntime": "1.20.0"})
+
+    # --export when only onnx is installed still needs a PyTorch option.
+    err_exp_onnx = io.StringIO()
+    rc = run_setup(
+        _make_args(export=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=onnx_only,
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=io.StringIO(),
+        stderr=err_exp_onnx,
+        platform_name="linux",
+    )
+    assert rc == 0
+    hint_exp_onnx = err_exp_onnx.getvalue()
+    assert "PyTorch" in hint_exp_onnx
+    assert "--torch" in hint_exp_onnx
+    assert "--detr" in hint_exp_onnx
+
+    # --onnx --export when neither torch nor detr is installed still hints about PyTorch.
+    err_onnx_exp = io.StringIO()
+    rc = run_setup(
+        _make_args(onnx=True, export=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=io.StringIO(),
+        stderr=err_onnx_exp,
+        platform_name="linux",
+    )
+    assert rc == 0
+    assert "PyTorch" in err_onnx_exp.getvalue()
+    assert "eval" not in err_onnx_exp.getvalue().lower()
+
+    # --export --eval when onnx is installed hints only about export/PyTorch, not eval.
+    err_exp_eval = io.StringIO()
+    rc = run_setup(
+        _make_args(export=True, eval=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=onnx_only,
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=io.StringIO(),
+        stderr=err_exp_eval,
+        platform_name="linux",
+    )
+    assert rc == 0
+    hint_exp_eval = err_exp_eval.getvalue()
+    assert "export" in hint_exp_eval.lower()
+    assert "PyTorch" in hint_exp_eval
+    assert "eval" not in hint_exp_eval.lower()
+
+    # Selecting torch or detr with export suppresses the export runtime hint.
+    for extra_flag in ("torch", "detr"):
+        err_suppressed = io.StringIO()
+        rc = run_setup(
+            _make_args(export=True, print=True, **{extra_flag: True}),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=err_suppressed,
+            platform_name="linux",
+        )
+        assert rc == 0
+        assert "no runtime was added" not in err_suppressed.getvalue()
+
+    # eval with onnx already installed emits no runtime hint.
+    err_eval_ok = io.StringIO()
+    rc = run_setup(
+        _make_args(eval=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=onnx_only,
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=io.StringIO(),
+        stderr=err_eval_ok,
+        platform_name="linux",
+    )
+    assert rc == 0
+    assert err_eval_ok.getvalue() == ""
 
 
 def test_run_setup_runner_errors_and_metadata_error(monkeypatch):
