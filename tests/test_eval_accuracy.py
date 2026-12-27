@@ -452,7 +452,7 @@ def test_missing_hotcoco_gives_install_hint(tmp_path, monkeypatch):
     names = ["cat"]
     images = [_image(tmp_path, 1, [[10, 10, 60, 60]], [0])]
     monkeypatch.setitem(sys.modules, "hotcoco", None)
-    with pytest.raises(ImportError, match=re.escape('pip install "odii[eval]"')):
+    with pytest.raises(ImportError, match=re.escape('pip install "pyodii[eval]"')):
         evaluate(_Scripted(_perfect(images, names), names), _dataset(images, names))
 
 

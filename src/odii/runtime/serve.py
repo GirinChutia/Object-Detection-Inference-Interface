@@ -56,7 +56,7 @@ _TRACE_HEADERS = {
 
 def _odii_version() -> str | None:
     try:
-        return metadata.version("odii")
+        return metadata.version("pyodii")
     except metadata.PackageNotFoundError:
         return None
 

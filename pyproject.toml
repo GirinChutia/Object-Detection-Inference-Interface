@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "odii"
+name = "pyodii"
 version = "0.2.0.dev0"
 description = "Object Detection Inference Interface"
 readme = "README.md"
@@ -38,17 +38,21 @@ Security = "https://github.com/GirinChutia/Object-Detection-Inference-Interface/
 [project.optional-dependencies]
 torch = ["torch>=2.1", "torchvision>=0.16"]  # needed for .pt/.pth/.weights models
 dev = [
-    "odii[torch]", "odii[detr]", "odii[eval]", "odii[export]", "pytest>=8", "ruff>=0.5", "jupyter", "pycocotools",
+    "pyodii[torch]", "pyodii[detr]", "pyodii[eval]", "pyodii[export]",
+    "pytest>=8", "ruff>=0.5", "jupyter", "pycocotools",
 ]
 eval = ["hotcoco>=1.7,<2"]  # odii.evaluate and `odii eval`; metrics are computed by hotcoco
 supervision = ["supervision>=0.20"]
 plot = ["matplotlib>=3.7"]  # only for the deprecated odii.plot_results
 onnx = ["onnxruntime>=1.16"]
 export = ["onnx>=1.15", "onnxruntime>=1.16"]
-detr = ["odii[torch]", "transformers>=5.20,<6", "torch>=2.6"]  # RF-DETR and D-FINE
+detr = ["pyodii[torch]", "transformers>=5.20,<6", "torch>=2.6"]  # RF-DETR and D-FINE
 serve = []  # stdlib HTTP worker works with zero extra deps
 ui = []  # local web studio works with zero extra deps
-all = ["odii[onnx]", "odii[torch]", "odii[detr]", "odii[export]", "odii[eval]", "odii[supervision]"]
+all = [
+    "pyodii[onnx]", "pyodii[torch]", "pyodii[detr]",
+    "pyodii[export]", "pyodii[eval]", "pyodii[supervision]",
+]
 
 [project.scripts]
 odii = "odii.cli:main"

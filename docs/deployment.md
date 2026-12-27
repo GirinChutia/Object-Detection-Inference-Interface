@@ -97,9 +97,9 @@ The [tracking guide](features.md#tracking) explains `odii track`. To see every o
 These commands apply after `0.2.0` (or a prerelease) ships to PyPI and GitHub Releases. Download the distributions without installing them, then check their build provenance with the GitHub CLI:
 
 ```bash
-pip download odii==<version> --no-deps -d dist
-gh attestation verify dist/odii-<version>-py3-none-any.whl -R GirinChutia/Object-Detection-Inference-Interface
-gh attestation verify dist/odii-<version>.tar.gz -R GirinChutia/Object-Detection-Inference-Interface
+pip download pyodii==<version> --no-deps -d dist
+gh attestation verify dist/pyodii-<version>-py3-none-any.whl -R GirinChutia/Object-Detection-Inference-Interface
+gh attestation verify dist/pyodii-<version>.tar.gz -R GirinChutia/Object-Detection-Inference-Interface
 ```
 
 Each GitHub Release attaches the wheel, the source distribution (sdist), the Sigstore attestation bundle (`.sigstore.json` or `.intoto.jsonl`), `odii-python-linux-py312-onnx.cdx.json`, and `odii-frontend.cdx.json`. The Python CycloneDX SBOM lists the dependencies resolved on Linux with Python 3.12 and the `onnx` extra at release time; it isn't the universal dependency set of ODII. The frontend CycloneDX SBOM comes from `npm sbom --omit=dev`.

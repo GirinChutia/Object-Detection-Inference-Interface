@@ -109,7 +109,7 @@ class OnnxStage(ModelStage):
                 import onnxruntime as ort
             except ImportError as exc:
                 raise ImportError(
-                    "OnnxStage requires onnxruntime; install with `pip install odii[onnx]`"
+                    "OnnxStage requires onnxruntime; install with `pip install pyodii[onnx]`"
                 ) from exc
             chosen = _select_providers(ort, providers)
             self.onnx_path = path

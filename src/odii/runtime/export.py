@@ -207,7 +207,7 @@ def _default_onnx_export(
         import onnx  # noqa: F401
     except ImportError as exc:
         raise ImportError(
-            "odii.export() requires onnx; install with `pip install odii[export]`"
+            "odii.export() requires onnx; install with `pip install pyodii[export]`"
         ) from exc
 
     import torch

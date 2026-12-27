@@ -29,8 +29,8 @@ The `0.2.0` release is still in development. Changes below reflect the current s
 ### Changed
 
 - Relicensed ODII from GPL-3.0 to Apache-2.0 (`0.1.x` releases remain under GPL-3.0).
-- Moved `torch` and `torchvision` out of base dependencies into the `odii[torch]` extra. Added `odii[detr]`, `odii[onnx]`, `odii[export]`, `odii[eval]`, `odii[supervision]`, and `odii[plot]` extras.
-- Added the `odii[all]` extra and moved `rich` and `questionary` into core dependencies for `odii setup`.
+- Moved `torch` and `torchvision` out of base dependencies into the `pyodii[torch]` extra. Added `pyodii[detr]`, `pyodii[onnx]`, `pyodii[export]`, `pyodii[eval]`, `pyodii[supervision]`, and `pyodii[plot]` extras.
+- Added the `pyodii[all]` extra and moved `rich` and `questionary` into core dependencies for `odii setup`.
 - Replaced vendored Darknet layers for YOLOv3 and YOLOv4 with MIT-licensed LibreYOLO layers under `src/odii/_vendor/darknet/`, and trimmed vendored YOLOX code under `src/odii/_vendor/yolox/`.
 - Added Apple Silicon MPS support alongside CPU and untested CUDA paths.
 

@@ -57,12 +57,12 @@ def test_pyproject_all_extra_and_cli_deps():
     text = pyproject_path.read_text(encoding="utf-8")
 
     expected_all = [
-        "odii[onnx]",
-        "odii[torch]",
-        "odii[detr]",
-        "odii[export]",
-        "odii[eval]",
-        "odii[supervision]",
+        "pyodii[onnx]",
+        "pyodii[torch]",
+        "pyodii[detr]",
+        "pyodii[export]",
+        "pyodii[eval]",
+        "pyodii[supervision]",
     ]
 
     try:
@@ -81,12 +81,12 @@ def test_pyproject_all_extra_and_cli_deps():
     assert "rich>=13" in deps
     assert "questionary>=2" in deps
     assert all_extra == expected_all
-    assert "odii[dev]" not in all_extra
-    assert "odii[plot]" not in all_extra
+    assert "pyodii[dev]" not in all_extra
+    assert "pyodii[plot]" not in all_extra
 
 
 def test_installed_metadata_provides_all_extra():
-    raw_extras = md.distribution("odii").metadata.get_all("Provides-Extra") or []
+    raw_extras = md.distribution("pyodii").metadata.get_all("Provides-Extra") or []
     extras = [canonicalize_name(extra) for extra in raw_extras]
     assert "all" in extras
 
@@ -111,17 +111,17 @@ _SAMPLE_REQUIRES = [
     'onnxruntime>=1.16; extra == "onnx"',
     'onnx>=1.15; extra == "export"',
     'onnxruntime>=1.16; extra == "export"',
-    'odii[torch]; extra == "detr"',
+    'pyodii[torch]; extra == "detr"',
     'transformers>=5.20,<6; extra == "detr"',
     'torch>=2.6; extra == "detr"',
     'hotcoco>=1.7,<2; extra == "eval"',
     'supervision>=0.20; extra == "supervision"',
-    'odii[onnx]; extra == "all"',
-    'odii[torch]; extra == "all"',
-    'odii[detr]; extra == "all"',
-    'odii[export]; extra == "all"',
-    'odii[eval]; extra == "all"',
-    'odii[supervision]; extra == "all"',
+    'pyodii[onnx]; extra == "all"',
+    'pyodii[torch]; extra == "all"',
+    'pyodii[detr]; extra == "all"',
+    'pyodii[export]; extra == "all"',
+    'pyodii[eval]; extra == "all"',
+    'pyodii[supervision]; extra == "all"',
 ]
 
 
@@ -236,15 +236,15 @@ def test_resolve_metadata_errors_and_cycle_guard(monkeypatch):
     with pytest.raises(SetupMetadataError, match="stale"):
         resolve_extra_requirements(
             ["detr"],
-            raw_requires=['odii[stale]; extra == "detr"'],
+            raw_requires=['pyodii[stale]; extra == "detr"'],
             provides_extras={"detr"},
         )
 
     cyclic = resolve_extra_requirements(
         ["a"],
         raw_requires=[
-            'odii[b]; extra == "a"',
-            'odii[a]; extra == "b"',
+            'pyodii[b]; extra == "a"',
+            'pyodii[a]; extra == "b"',
             'torch>=2.1; extra == "b"',
         ],
         provides_extras={"a", "b"},
@@ -1557,12 +1557,12 @@ def test_api_missing_dep_hints_mention_odii_setup(monkeypatch):
 
     with pytest.raises(ImportError) as exc_detr:
         api.load("detr")
-    assert 'pip install "odii[detr]"' in str(exc_detr.value)
+    assert 'pip install "pyodii[detr]"' in str(exc_detr.value)
     assert "odii setup" in str(exc_detr.value)
 
     with pytest.raises(ImportError) as exc_torch:
         api.load("yolo")
-    assert 'pip install "odii[torch]"' in str(exc_torch.value)
+    assert 'pip install "pyodii[torch]"' in str(exc_torch.value)
     assert "odii setup" in str(exc_torch.value)
 
 

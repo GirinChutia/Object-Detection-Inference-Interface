@@ -460,7 +460,7 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
     # ── Scene 1: Install ──────────────────────────────────────────────────────────
     s1_badge = "1/3 Install"
     install_cmd = (
-        'pip install "odii @ git+https://github.com/GirinChutia/'
+        'pip install "pyodii @ git+https://github.com/GirinChutia/'
         'Object-Detection-Inference-Interface.git"'
     )
     add([prompt_line("", cursor=True)], s1_badge, 0.35)
@@ -468,16 +468,16 @@ def build_storyboard() -> tuple[list[tuple[list[Line], str, int]], dict[str, int
 
     s1_lines = [prompt_line(install_cmd)]
     install_output = [
-        plain("Collecting odii @ git+https://github.com/GirinChutia/", FG_DIM),
+        plain("Collecting pyodii @ git+https://github.com/GirinChutia/", FG_DIM),
         plain("  Object-Detection-Inference-Interface.git", FG_DIM),
         plain("  Installing build dependencies ... done", FG_DIM),
-        plain("  Building wheel for odii (pyproject.toml) ... done", FG_DIM),
+        plain("  Building wheel for pyodii (pyproject.toml) ... done", FG_DIM),
         blank(),
         Line(
             (
                 Span("✓ ", FG_MINT, bold=True),
                 Span(
-                    "Successfully installed odii-0.2.0 numpy opencv-python pillow "
+                    "Successfully installed pyodii-0.2.0 numpy opencv-python pillow "
                     "pyyaml rich questionary",
                     FG_MINT,
                 ),

@@ -210,14 +210,14 @@ def load(
             if root == "transformers":
                 raise ImportError(
                     f"{name!r} needs transformers; install it with "
-                    '`pip install "odii[detr]"` or run `odii setup`'
+                    '`pip install "pyodii[detr]"` or run `odii setup`'
                 ) from exc
             if root not in ("torch", "torchvision"):
                 raise
             raise ImportError(
                 f"{name!r} needs PyTorch; install it with "
-                '`pip install "odii[torch]"` or run `odii setup` '
-                "(exported ONNX bundles only need `odii[onnx]`)"
+                '`pip install "pyodii[torch]"` or run `odii setup` '
+                "(exported ONNX bundles only need `pyodii[onnx]`)"
             ) from exc
     for key, value in thresholds.items():
         setattr(pipeline, key, value)

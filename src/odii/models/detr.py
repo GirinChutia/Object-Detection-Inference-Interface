@@ -1,4 +1,4 @@
-"""RF-DETR and D-FINE through Hugging Face transformers (`odii[detr]`).
+"""RF-DETR and D-FINE through Hugging Face transformers (`pyodii[detr]`).
 
 Preprocessing and postprocessing are NumPy, with torch only when the input is a torch
 tensor, so this module imports without torch or transformers. The model code is imported
@@ -36,7 +36,7 @@ _CHECKPOINT_EXTS = (".pth", ".pt", ".ckpt")
 _HUB_ID = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 _MIN_TRANSFORMERS = "5.20"
 _TRANSFORMERS_HINT = (
-    'RF-DETR and D-FINE need transformers >= 5.20; install with `pip install "odii[detr]"`'
+    'RF-DETR and D-FINE need transformers >= 5.20; install with `pip install "pyodii[detr]"`'
 )
 _MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 _STD = np.array([0.229, 0.224, 0.225], np.float32)

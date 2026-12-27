@@ -321,7 +321,7 @@ def test_missing_hotcoco_fails_before_the_detector_runs(tmp_path, monkeypatch, c
     _install(monkeypatch, det)
     assert cli.main(["eval", "det-a", str(path)]) == 2
     err = capsys.readouterr().err
-    assert 'pip install "odii[eval]"' in err
+    assert 'pip install "pyodii[eval]"' in err
     assert det.events == []
 
 

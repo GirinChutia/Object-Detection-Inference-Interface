@@ -12,7 +12,7 @@ import math
 from typing import Any
 
 _METRIC_KEYS = ("AP", "AP50", "AP75", "APs", "APm", "APl", "AR1", "AR10", "AR100", "ARs", "ARm", "ARl")
-_INSTALL_HINT = 'evaluation needs hotcoco; install with `pip install "odii[eval]"`'
+_INSTALL_HINT = 'evaluation needs hotcoco; install with `pip install "pyodii[eval]"`'
 
 
 def _hotcoco() -> Any:

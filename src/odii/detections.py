@@ -135,7 +135,7 @@ class Detections:
         try:
             import supervision as sv
         except ImportError as e:
-            raise ImportError("to_supervision() needs `pip install odii[supervision]`") from e
+            raise ImportError("to_supervision() needs `pip install pyodii[supervision]`") from e
         return sv.Detections(
             xyxy=self.xyxy,
             confidence=self.scores,

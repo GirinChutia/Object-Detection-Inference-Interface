@@ -5,7 +5,7 @@ Measure how accurate a detector is on images you've labeled. The report gives mA
 ## Install
 
 ```bash
-pip install "odii[torch,eval] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
+pip install "pyodii[torch,eval] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 ```
 
 From a clone, run `pip install -e ".[torch,eval]"`. The `eval` extra adds hotcoco, which computes the metrics. To evaluate an ONNX model, you can replace `torch` with `onnx`.

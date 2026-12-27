@@ -34,7 +34,7 @@ odii.export(det, "bundle/")         # run without PyTorch
 You need Python 3.10 or later.
 
 ```bash
-pip install "odii @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
+pip install "pyodii @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 odii setup
 ```
 
@@ -69,7 +69,7 @@ ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if i
 <details>
 <summary>Install extras directly (for scripts, Docker, and CI)</summary>
 
-Pass extras directly when installing instead of running `odii setup`, for example `pip install "odii[all] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` or combining specific ones like `detr,export`:
+Pass extras directly when installing instead of running `odii setup`, for example `pip install "pyodii[all] @ git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"` or combining specific ones like `detr,export`:
 
 | Extra | Purpose |
 | :--- | :--- |

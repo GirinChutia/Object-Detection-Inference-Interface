@@ -356,7 +356,7 @@ def test_models_load_list_delete_and_error_codes(studio):
         assert err.status_code == 400
         assert err.json()["code"] == "TRUST_REQUIRED"
 
-        with patch("odii.load", side_effect=ImportError('needs transformers; pip install "odii[detr]"')):
+        with patch("odii.load", side_effect=ImportError('needs transformers; pip install "pyodii[detr]"')):
             err2 = client.post("/api/models/load", json={"model": "rfdetr-s"})
         assert err2.status_code == 400
         assert err2.json()["code"] == "MISSING_EXTRA"

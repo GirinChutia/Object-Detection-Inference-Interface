@@ -425,7 +425,7 @@ def _cmd_bench(args) -> int:
     return 0
 
 
-_HOTCOCO_HINT = 'evaluation needs hotcoco; install with `pip install "odii[eval]"`'
+_HOTCOCO_HINT = 'evaluation needs hotcoco; install with `pip install "pyodii[eval]"`'
 
 
 def _eval_progress(done: int, total: int) -> None:
@@ -536,7 +536,7 @@ def _cmd_compare(args) -> int:
     if importlib.util.find_spec("hotcoco") is None:
         raise ImportError(_HOTCOCO_HINT)
     if args.export and importlib.util.find_spec("onnx") is None:
-        raise ImportError('--export needs onnx; install with `pip install "odii[export]"`')
+        raise ImportError('--export needs onnx; install with `pip install "pyodii[export]"`')
     if args.runs < 1:
         raise ValueError(f"--runs must be at least 1, got {args.runs}")
     models = parse_models(args.models)

@@ -616,7 +616,7 @@ def handle_health(state: StudioState) -> dict[str, Any]:
     from importlib.metadata import PackageNotFoundError, version
 
     try:
-        pkg_version = version("odii")
+        pkg_version = version("pyodii")
     except PackageNotFoundError:
         pkg_version = "0.2.0.dev0"
     return {
@@ -1476,7 +1476,7 @@ def handle_export_model(state: StudioState, payload: dict[str, Any]) -> dict[str
     ):
         raise APIError(
             400,
-            'ONNX export requires onnx and onnxruntime; install with `pip install "odii[export]"`',
+            'ONNX export requires onnx and onnxruntime; install with `pip install "pyodii[export]"`',
             code="MISSING_EXTRA",
         )
 

@@ -44,7 +44,7 @@ def _lookup(module_name: str, owner: str | None, attr: str):
     except (ImportError, AttributeError, KeyError) as exc:
         raise RuntimeError(
             f"ODII cannot export this model: {where} is missing in transformers {_version()}. "
-            "The export patch needs a supported transformers version (see odii[detr])."
+            "The export patch needs a supported transformers version (see pyodii[detr])."
         ) from exc
     return target, attr, original
 

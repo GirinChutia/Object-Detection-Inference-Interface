@@ -23,6 +23,7 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
+_DIST_NAME = "pyodii"
 _REINSTALL_URL = "git+https://github.com/GirinChutia/Object-Detection-Inference-Interface.git"
 
 
@@ -72,11 +73,11 @@ class InstallerInfo:
 def load_odii_metadata() -> tuple[list[str], set[str]]:
     """Read raw requirements and canonicalized `Provides-Extra` names for ODII."""
     try:
-        dist = md.distribution("odii")
+        dist = md.distribution(_DIST_NAME)
     except md.PackageNotFoundError as exc:
         raise SetupMetadataError(
-            "Could not find installed package metadata for 'odii'. "
-            f'Reinstall ODII with: pip install "odii @ {_REINSTALL_URL}"'
+            f"Could not find installed package metadata for {_DIST_NAME!r}. "
+            f'Reinstall ODII with: pip install "{_DIST_NAME} @ {_REINSTALL_URL}"'
         ) from exc
 
     raw_requires = list(dist.requires or [])
@@ -146,8 +147,9 @@ def resolve_extra_requirements(
         canon = canonicalize_name(extra_name)
         if canon not in known_extras:
             raise SetupMetadataError(
-                f"Unknown or stale extra {extra_name!r} in installed 'odii' metadata. "
-                f'Reinstall ODII with: pip install --force-reinstall "odii @ {_REINSTALL_URL}"'
+                f"Unknown or stale extra {extra_name!r} in installed {_DIST_NAME!r} metadata. "
+                f'Reinstall ODII with: pip install --force-reinstall "{_DIST_NAME} @ '
+                f'{_REINSTALL_URL}"'
             )
         return canon
 
@@ -167,7 +169,7 @@ def resolve_extra_requirements(
                 continue
 
             pkg_name = canonicalize_name(req.name)
-            if pkg_name == "odii":
+            if pkg_name == _DIST_NAME:
                 for sub_extra in req.extras:
                     _expand(sub_extra)
                 continue
