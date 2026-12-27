@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import ast
 import importlib.metadata as md
+import io
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from packaging.specifiers import SpecifierSet
@@ -622,3 +625,773 @@ def test_parse_selection_valid_and_invalid():
     for bad in ("99", "foo", "0,1", "none,onnx", "-1"):
         with pytest.raises(ValueError):
             parse_selection(bad)
+
+
+class _TtyStringIO(io.StringIO):
+    """In-memory text stream that reports `isatty() == True`."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def _make_args(**overrides):
+    defaults = {
+        "onnx": False,
+        "torch": False,
+        "detr": False,
+        "export": False,
+        "eval": False,
+        "supervision": False,
+        "all": False,
+        "check": False,
+        "print": False,
+        "yes": False,
+    }
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def _fake_installer(
+    *,
+    kind="pip",
+    base_cmd=None,
+    in_conda=False,
+    externally_managed=False,
+):
+    from odii._setup import InstallerInfo
+
+    if base_cmd is None:
+        base_cmd = ["/venv/bin/python", "-m", "pip", "install"] if kind == "pip" else []
+    return InstallerInfo(
+        kind=kind,
+        base_cmd=list(base_cmd),
+        in_conda=in_conda,
+        externally_managed=externally_managed,
+    )
+
+
+def _no_runner(*args, **kwargs):
+    raise AssertionError(f"runner should not have been called: args={args}, kwargs={kwargs}")
+
+
+class _FakeQuestion:
+    def __init__(self, value):
+        self._value = value
+
+    def ask(self):
+        if isinstance(self._value, BaseException):
+            raise self._value
+        return self._value
+
+
+def test_cli_setup_parser_flags_and_main_dispatch(monkeypatch):
+    from odii import cli
+
+    parser = cli.build_parser()
+    parsed = parser.parse_args(
+        ["setup", "--onnx", "--torch", "--detr", "--export", "--eval", "--supervision",
+         "--all", "--check", "--print", "-y"]
+    )
+    assert parsed.cmd == "setup"
+    assert parsed.onnx is True
+    assert parsed.torch is True
+    assert parsed.detr is True
+    assert parsed.export is True
+    assert parsed.eval is True
+    assert parsed.supervision is True
+    assert parsed.all is True
+    assert parsed.check is True
+    assert parsed.print is True
+    assert parsed.yes is True
+
+    called = {}
+
+    def _fake_run_setup(args):
+        called["cmd"] = args.cmd
+        return 0
+
+    import odii._setup as setup_mod
+
+    monkeypatch.setattr(setup_mod, "run_setup", _fake_run_setup)
+    assert cli.main(["setup", "--check"]) == 0
+    assert called["cmd"] == "setup"
+
+
+def test_run_setup_check_all_and_single_extra():
+    from odii._setup import CHOICES, run_setup
+
+    out = io.StringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(check=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({"onnxruntime": "1.20.0"}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 0
+    text = out.getvalue()
+    for choice in CHOICES:
+        assert choice.extra in text
+    assert err.getvalue() == ""
+
+    out_ok = io.StringIO()
+    err_ok = io.StringIO()
+    rc_ok = run_setup(
+        _make_args(check=True, onnx=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({"onnxruntime": "1.20.0"}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_ok,
+        stderr=err_ok,
+    )
+    assert rc_ok == 0
+    assert "onnx" in out_ok.getvalue()
+    assert "supervision" not in out_ok.getvalue()
+
+    out_miss = io.StringIO()
+    err_miss = io.StringIO()
+    rc_miss = run_setup(
+        _make_args(check=True, onnx=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_miss,
+        stderr=err_miss,
+    )
+    assert rc_miss == 1
+    assert "not installed" in out_miss.getvalue()
+
+
+def test_run_setup_invalid_flag_combos_and_all_override():
+    from odii._setup import run_setup
+
+    out = io.StringIO()
+    err = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(print=True, check=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=out,
+            stderr=err,
+        )
+        == 2
+    )
+    assert err.getvalue()
+
+    out2 = io.StringIO()
+    err2 = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(yes=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=out2,
+            stderr=err2,
+        )
+        == 2
+    )
+    assert err2.getvalue()
+
+    out3 = io.StringIO()
+    err3 = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(all=True, onnx=True, print=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=out3,
+            stderr=err3,
+            platform_name="linux",
+        )
+        == 0
+    )
+    printed = out3.getvalue().strip()
+    assert "\n" not in printed
+    for pkg in ("hotcoco", "onnx", "onnxruntime", "supervision", "torch", "torchvision",
+                "transformers"):
+        assert pkg in printed
+
+
+def test_run_setup_print_raw_single_line_and_satisfied_empty():
+    from odii._setup import run_setup
+
+    out = _TtyStringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(onnx=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out,
+        stderr=err,
+        platform_name="linux",
+    )
+    assert rc == 0
+    assert out.getvalue() == "/venv/bin/python -m pip install 'onnxruntime>=1.16'\n"
+    assert "\x1b[" not in out.getvalue()
+    assert err.getvalue() == ""
+
+    out_sat = io.StringIO()
+    err_sat = io.StringIO()
+    rc_sat = run_setup(
+        _make_args(onnx=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({"onnxruntime": "1.20.0"}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_sat,
+        stderr=err_sat,
+    )
+    assert rc_sat == 0
+    assert out_sat.getvalue() == ""
+
+
+def test_run_setup_yes_streams_live_output():
+    from odii._setup import run_setup
+
+    calls = []
+
+    def _runner(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return SimpleNamespace(returncode=0)
+
+    out = io.StringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(onnx=True, yes=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_runner,
+        stdin=io.StringIO(),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 0
+    assert len(calls) == 1
+    cmd, kwargs = calls[0]
+    assert cmd == ["/venv/bin/python", "-m", "pip", "install", "onnxruntime>=1.16"]
+    assert kwargs.get("check") is False
+    assert "capture_output" not in kwargs
+
+
+@pytest.mark.parametrize("raw_input", ["\n", "none\n", "0\n"])
+def test_run_setup_interactive_empty_and_none_exit_zero(raw_input):
+    from odii._setup import run_setup
+
+    out = _TtyStringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=_TtyStringIO(raw_input),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 0
+    assert "no changes" in out.getvalue().lower()
+
+
+def test_run_setup_interactive_invalid_then_decline_and_accept_recheck():
+    from odii._setup import run_setup
+
+    out_dec = _TtyStringIO()
+    err_dec = io.StringIO()
+    rc_dec = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=_TtyStringIO("99\n1,4\nn\n"),
+        stdout=out_dec,
+        stderr=err_dec,
+        platform_name="linux",
+    )
+    assert rc_dec == 0
+    text_dec = out_dec.getvalue()
+    assert "Unknown selection" in text_dec
+    assert "/venv/bin/python -m pip install 'onnx>=1.15' 'onnxruntime>=1.16'" in text_dec
+
+    state = {}
+    calls = []
+
+    def _runner(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        state["onnx"] = "1.16.0"
+        state["onnxruntime"] = "1.20.0"
+        return SimpleNamespace(returncode=0)
+
+    out_ok = _TtyStringIO()
+    err_ok = io.StringIO()
+    rc_ok = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=lambda pkg: state.get(canonicalize_name(pkg)),
+        installer=_fake_installer(),
+        runner=_runner,
+        stdin=_TtyStringIO("1,4\ny\n"),
+        stdout=out_ok,
+        stderr=err_ok,
+        platform_name="linux",
+    )
+    assert rc_ok == 0
+    assert len(calls) == 1
+    assert calls[0][0] == [
+        "/venv/bin/python",
+        "-m",
+        "pip",
+        "install",
+        "onnx>=1.15",
+        "onnxruntime>=1.16",
+    ]
+    assert "capture_output" not in calls[0][1]
+    assert "installed" in out_ok.getvalue()
+
+
+@pytest.mark.parametrize("raw_input", ["", "1\n"])
+def test_run_setup_interactive_eof_cancels_cleanly(raw_input):
+    from odii._setup import run_setup
+
+    out = _TtyStringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=_TtyStringIO(raw_input),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 0
+    assert "cancel" in (out.getvalue() + err.getvalue()).lower()
+
+
+def test_run_setup_questionary_adapters_and_fallback(monkeypatch):
+    import questionary
+
+    from odii._setup import run_setup
+
+    captured_confirm = {}
+
+    def _run_with_q(select_res, confirm_res, *, in_conda=False, runner=_no_runner):
+        captured_confirm.clear()
+
+        def _fake_checkbox(*args, **kwargs):
+            return _FakeQuestion(select_res)
+
+        def _fake_confirm(message, default=True, **kwargs):
+            captured_confirm["message"] = message
+            captured_confirm["default"] = default
+            return _FakeQuestion(confirm_res)
+
+        monkeypatch.setattr(questionary, "checkbox", _fake_checkbox)
+        monkeypatch.setattr(questionary, "confirm", _fake_confirm)
+        fake_in = _TtyStringIO()
+        fake_out = _TtyStringIO()
+        fake_err = io.StringIO()
+        monkeypatch.setattr(sys, "stdin", fake_in)
+        monkeypatch.setattr(sys, "stdout", fake_out)
+        rc = run_setup(
+            _make_args(),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(in_conda=in_conda),
+            runner=runner,
+            stderr=fake_err,
+        )
+        return rc, fake_out.getvalue(), fake_err.getvalue()
+
+    calls = []
+
+    def _ok_runner(cmd, **kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0)
+
+    rc, _, _ = _run_with_q(["onnx"], True, in_conda=False, runner=_ok_runner)
+    assert rc == 0
+    assert captured_confirm["default"] is True
+    assert calls == [["/venv/bin/python", "-m", "pip", "install", "onnxruntime>=1.16"]]
+
+    rc_empty, out_empty, _ = _run_with_q([], True)
+    assert rc_empty == 0
+    assert "no changes" in out_empty.lower()
+
+    rc_ctrlc_sel, _, err_ctrlc_sel = _run_with_q(None, True)
+    assert rc_ctrlc_sel == 130
+    assert "cancel" in err_ctrlc_sel.lower()
+
+    rc_ctrlc_conf, _, err_ctrlc_conf = _run_with_q(["onnx"], None)
+    assert rc_ctrlc_conf == 130
+    assert "cancel" in err_ctrlc_conf.lower()
+
+    rc_conda, out_conda, _ = _run_with_q(["onnx"], False, in_conda=True)
+    assert rc_conda == 0
+    assert captured_confirm["default"] is False
+    assert "conda" in out_conda.lower()
+
+    # Fallback when questionary raises OSError on console setup.
+    monkeypatch.setattr(
+        questionary,
+        "checkbox",
+        lambda *a, **kw: _FakeQuestion(OSError("no console")),
+    )
+    monkeypatch.setattr(
+        questionary,
+        "confirm",
+        lambda *a, **kw: _FakeQuestion(OSError("no console")),
+    )
+    monkeypatch.setattr(sys, "stdin", _TtyStringIO("1\nn\n"))
+    fb_out = _TtyStringIO()
+    monkeypatch.setattr(sys, "stdout", fb_out)
+    rc_fb = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stderr=io.StringIO(),
+    )
+    assert rc_fb == 0
+    assert "cancelled" in fb_out.getvalue().lower()
+
+
+def test_run_setup_non_tty_paths():
+    from odii._setup import run_setup
+
+    out = io.StringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 2
+    assert "--onnx" in err.getvalue()
+    assert "--all" in err.getvalue()
+
+    out2 = io.StringIO()
+    err2 = io.StringIO()
+    rc2 = run_setup(
+        _make_args(onnx=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out2,
+        stderr=err2,
+        platform_name="linux",
+    )
+    assert rc2 == 2
+    assert "/venv/bin/python -m pip install 'onnxruntime>=1.16'" in err2.getvalue()
+    assert "pass --yes to install" in err2.getvalue()
+
+
+def test_run_setup_conda_default_no_and_yes_warns():
+    from odii._setup import run_setup
+
+    out = _TtyStringIO()
+    err = io.StringIO()
+    rc = run_setup(
+        _make_args(onnx=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(in_conda=True),
+        runner=_no_runner,
+        stdin=_TtyStringIO("\n"),
+        stdout=out,
+        stderr=err,
+    )
+    assert rc == 0
+    assert "conda" in out.getvalue().lower()
+    assert "[y/N]" in out.getvalue()
+
+    calls = []
+    out_y = io.StringIO()
+    err_y = io.StringIO()
+    rc_y = run_setup(
+        _make_args(onnx=True, yes=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(in_conda=True),
+        runner=lambda cmd, **kw: (calls.append(cmd), SimpleNamespace(returncode=0))[1],
+        stdin=io.StringIO(),
+        stdout=out_y,
+        stderr=err_y,
+    )
+    assert rc_y == 0
+    assert len(calls) == 1
+    assert "conda" in (out_y.getvalue() + err_y.getvalue()).lower()
+
+
+def test_run_setup_pep668_and_missing_installer():
+    from odii._setup import run_setup
+
+    # --check still succeeds under PEP 668.
+    out_chk = io.StringIO()
+    err_chk = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(check=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(externally_managed=True),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=out_chk,
+            stderr=err_chk,
+        )
+        == 0
+    )
+
+    out_pep = io.StringIO()
+    err_pep = io.StringIO()
+    rc_pep = run_setup(
+        _make_args(onnx=True, yes=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(externally_managed=True),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_pep,
+        stderr=err_pep,
+    )
+    assert rc_pep == 2
+    assert "python3 -m venv .venv" in err_pep.getvalue()
+    assert "--break-system-packages" not in (out_pep.getvalue() + err_pep.getvalue())
+
+    # Missing installer returns 2 and lists required packages (both install and --print).
+    for extra_args in ({"onnx": True, "yes": True}, {"onnx": True, "print": True}):
+        out_none = io.StringIO()
+        err_none = io.StringIO()
+        rc_none = run_setup(
+            _make_args(**extra_args),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(kind="none"),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=out_none,
+            stderr=err_none,
+        )
+        assert rc_none == 2
+        assert "onnxruntime>=1.16" in err_none.getvalue()
+        assert out_none.getvalue() == ""
+
+
+def test_run_setup_pytorch_note_and_export_runtime_hint():
+    from odii._setup import run_setup
+
+    out_pt = io.StringIO()
+    err_pt = io.StringIO()
+    rc_pt = run_setup(
+        _make_args(torch=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_pt,
+        stderr=err_pt,
+        platform_name="linux",
+    )
+    assert rc_pt == 0
+    note = err_pt.getvalue()
+    assert "pytorch.org" in note
+    assert "torch" in note
+    assert "torchvision" in note
+    assert out_pt.getvalue().strip() == (
+        "/venv/bin/python -m pip install 'torch>=2.1' 'torchvision>=0.16'"
+    )
+
+    out_exp = io.StringIO()
+    err_exp = io.StringIO()
+    rc_exp = run_setup(
+        _make_args(export=True, print=True),
+        raw_requires=_SAMPLE_REQUIRES,
+        provides_extras=_SAMPLE_EXTRAS,
+        installed_version=_make_lookup({}),
+        installer=_fake_installer(),
+        runner=_no_runner,
+        stdin=io.StringIO(),
+        stdout=out_exp,
+        stderr=err_exp,
+        platform_name="linux",
+    )
+    assert rc_exp == 0
+    assert "torch" in err_exp.getvalue().lower()
+    assert out_exp.getvalue().strip() == (
+        "/venv/bin/python -m pip install 'onnx>=1.15' 'onnxruntime>=1.16'"
+    )
+
+
+def test_run_setup_runner_errors_and_metadata_error(monkeypatch):
+    from odii._setup import run_setup
+
+    assert (
+        run_setup(
+            _make_args(onnx=True, yes=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=lambda cmd, **kw: SimpleNamespace(returncode=5),
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=io.StringIO(),
+        )
+        == 5
+    )
+
+    def _oserror(cmd, **kw):
+        raise OSError("boom")
+
+    err_os = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(onnx=True, yes=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_oserror,
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=err_os,
+        )
+        == 2
+    )
+    assert "boom" in err_os.getvalue()
+
+    def _kbint(cmd, **kw):
+        raise KeyboardInterrupt()
+
+    err_kb = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(onnx=True, yes=True),
+            raw_requires=_SAMPLE_REQUIRES,
+            provides_extras=_SAMPLE_EXTRAS,
+            installed_version=_make_lookup({}),
+            installer=_fake_installer(),
+            runner=_kbint,
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=err_kb,
+        )
+        == 130
+    )
+    assert "incomplete" in err_kb.getvalue().lower()
+
+    def _raise_missing(name: str):
+        raise md.PackageNotFoundError(name)
+
+    monkeypatch.setattr(md, "distribution", _raise_missing)
+    err_meta = io.StringIO()
+    assert (
+        run_setup(
+            _make_args(check=True),
+            installer=_fake_installer(),
+            runner=_no_runner,
+            stdin=io.StringIO(),
+            stdout=io.StringIO(),
+            stderr=err_meta,
+        )
+        == 2
+    )
+    assert err_meta.getvalue().startswith("error:")
+
+
+def test_api_missing_dep_hints_mention_odii_setup(monkeypatch):
+    from odii import api
+
+    def _missing_transformers(**kwargs):
+        raise ModuleNotFoundError("No module named 'transformers'", name="transformers")
+
+    def _missing_torch(**kwargs):
+        raise ModuleNotFoundError("No module named 'torch'", name="torch")
+
+    fake_detr = types.SimpleNamespace(factory=_missing_transformers, default_thresholds={})
+    fake_yolo = types.SimpleNamespace(factory=_missing_torch, default_thresholds={})
+
+    monkeypatch.setattr(
+        api.registry, "resolve", lambda name: fake_detr if name == "detr" else fake_yolo
+    )
+
+    with pytest.raises(ImportError) as exc_detr:
+        api.load("detr")
+    assert 'pip install "odii[detr]"' in str(exc_detr.value)
+    assert "odii setup" in str(exc_detr.value)
+
+    with pytest.raises(ImportError) as exc_torch:
+        api.load("yolo")
+    assert 'pip install "odii[torch]"' in str(exc_torch.value)
+    assert "odii setup" in str(exc_torch.value)
+
+
+@pytest.mark.parametrize("cli_args", [["setup", "--check"], ["setup", "--onnx", "--print"]])
+def test_setup_cli_subprocess_never_imports_torch(cli_args):
+    code = (
+        "import sys; "
+        "from odii.cli import main; "
+        f"rc = main({cli_args!r}); "
+        "assert rc == 0, f'unexpected rc={rc}'; "
+        "assert 'torch' not in sys.modules, 'torch was imported'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], check=False, capture_output=True, text=True)
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"

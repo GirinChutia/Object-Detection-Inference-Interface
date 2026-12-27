@@ -1,4 +1,6 @@
-"""`odii` command line: models, predict, export, serve, diff, bench, eval, compare, track."""
+"""`odii` command line: models, predict, export, serve, diff, bench, eval, compare, track,
+ui, setup.
+"""
 
 from __future__ import annotations
 
@@ -315,6 +317,20 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--weights-dir",
                    help="extra directory to scan for local weights "
                         "(./weights and ./output are detected automatically)")
+
+    s = sub.add_parser("setup", help="install optional model runtimes and tools")
+    s.add_argument("--onnx", action="store_true", help="ONNX models and exported bundles")
+    s.add_argument("--torch", action="store_true", help="YOLO, Faster R-CNN, and custom PyTorch")
+    s.add_argument("--detr", action="store_true", help="RF-DETR and D-FINE (includes PyTorch)")
+    s.add_argument("--export", action="store_true", help="export models to ONNX")
+    s.add_argument("--eval", action="store_true", help="measure accuracy / mAP")
+    s.add_argument("--supervision", action="store_true", help="supervision conversion")
+    s.add_argument("--all", action="store_true", help="select all optional groups above")
+    s.add_argument("--check", action="store_true", help="show install status without installing")
+    s.add_argument("--print", action="store_true",
+                   help="print the install command without running it")
+    s.add_argument("-y", "--yes", action="store_true",
+                   help="install selected options without prompting")
     return p
 
 
@@ -859,6 +875,10 @@ def main(argv=None) -> int:
     if args.cmd == "models":
         print(_models_table())
         return 0
+    if args.cmd == "setup":
+        from ._setup import run_setup
+
+        return run_setup(args)
     import odii
 
     if args.cmd in ("diff", "bench", "eval", "compare", "track", "ui"):

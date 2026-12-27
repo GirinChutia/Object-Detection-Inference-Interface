@@ -209,12 +209,14 @@ def load(
             root = (exc.name or "").split(".")[0]
             if root == "transformers":
                 raise ImportError(
-                    f"{name!r} needs transformers; install it with `pip install \"odii[detr]\"`"
+                    f"{name!r} needs transformers; install it with "
+                    '`pip install "odii[detr]"` or run `odii setup`'
                 ) from exc
             if root not in ("torch", "torchvision"):
                 raise
             raise ImportError(
-                f"{name!r} needs PyTorch; install it with `pip install \"odii[torch]\"` "
+                f"{name!r} needs PyTorch; install it with "
+                '`pip install "odii[torch]"` or run `odii setup` '
                 "(exported ONNX bundles only need `odii[onnx]`)"
             ) from exc
     for key, value in thresholds.items():

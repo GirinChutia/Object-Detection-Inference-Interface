@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import copy
+import importlib
 import importlib.metadata as md
 import importlib.util
 import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import sysconfig
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, TextIO
 
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
@@ -455,3 +457,441 @@ def parse_selection(text: str, choices: Sequence[Choice] = CHOICES) -> list[str]
             )
 
     return [extra for extra in catalog if extra in selected]
+
+
+_STATUS_STYLES: dict[str, str] = {
+    "installed": "green",
+    "needs upgrade": "yellow",
+    "not installed": "red",
+}
+_RUNTIME_EXTRAS: tuple[str, ...] = ("onnx", "torch", "detr")
+
+
+def _is_tty(stream: TextIO) -> bool:
+    isatty = getattr(stream, "isatty", None)
+    return bool(isatty and isatty())
+
+
+def _prompt_line(prompt: str, stdin: TextIO, stdout: TextIO) -> str:
+    """Read one line from `stdin` without calling `input()`, raising `EOFError` on EOF."""
+    stdout.write(prompt)
+    flush = getattr(stdout, "flush", None)
+    if flush is not None:
+        flush()
+    line = stdin.readline()
+    if line == "":
+        raise EOFError
+    return line.rstrip("\r\n")
+
+
+def _console_fallback_errors() -> tuple[type[BaseException], ...]:
+    errors: list[type[BaseException]] = [OSError, EOFError]
+    if sys.platform == "win32":
+        try:
+            from prompt_toolkit.output.win32 import NoConsoleScreenBufferError
+        except ImportError:
+            return tuple(errors)
+        errors.append(NoConsoleScreenBufferError)
+    return tuple(errors)
+
+
+def _make_console(stream: TextIO) -> Any:
+    from rich.console import Console
+
+    no_color = bool(os.environ.get("NO_COLOR")) or not _is_tty(stream)
+    return Console(file=stream, highlight=False, no_color=no_color)
+
+
+def _render_status_table(rows: Sequence[tuple[Choice, str]], stdout: TextIO) -> None:
+    from rich.table import Table
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("Extra", no_wrap=True)
+    table.add_column("What it adds")
+    table.add_column("Status", no_wrap=True)
+
+    for choice, status in rows:
+        style = _STATUS_STYLES.get(status, "")
+        badge = f"[{style}]{status}[/{style}]" if style else status
+        table.add_row(choice.extra, choice.label, badge)
+
+    _make_console(stdout).print(table)
+
+
+def _render_interactive_header(stdout: TextIO) -> None:
+    from rich.panel import Panel
+
+    _make_console(stdout).print(
+        Panel.fit("ODII setup: choose optional runtimes and tools", border_style="cyan")
+    )
+
+
+def _questionary_select(rows: Sequence[tuple[Choice, str]]) -> list[str]:
+    import questionary
+
+    q_choices = [
+        questionary.Choice(
+            title=f"{choice.extra:<11} {choice.label} [{status}]",
+            value=choice.extra,
+        )
+        for choice, status in rows
+    ]
+    result = questionary.checkbox(
+        "Select optional groups to install (Space to toggle, Enter to confirm):",
+        choices=q_choices,
+    ).ask()
+    if result is None:
+        raise KeyboardInterrupt
+    selected = set(result)
+    return [choice.extra for choice, _ in rows if choice.extra in selected]
+
+
+def _questionary_confirm(question: str, default: bool) -> bool:
+    import questionary
+
+    result = questionary.confirm(question, default=default).ask()
+    if result is None:
+        raise KeyboardInterrupt
+    return bool(result)
+
+
+def _text_select(rows: Sequence[tuple[Choice, str]], stdin: TextIO, stdout: TextIO) -> list[str]:
+    choices = [choice for choice, _ in rows]
+    stdout.writelines(
+        f"  {idx}. {choice.extra:<11} {choice.label} [{status}]\n"
+        for idx, (choice, status) in enumerate(rows, start=1)
+    )
+    while True:
+        raw = _prompt_line(
+            "Select options (e.g. 1,4, names, all, or Enter for none): ",
+            stdin,
+            stdout,
+        )
+        try:
+            return parse_selection(raw, choices=choices)
+        except ValueError as exc:
+            stdout.write(f"{exc}\n")
+
+
+def _text_confirm(question: str, default: bool, stdin: TextIO, stdout: TextIO) -> bool:
+    suffix = "[Y/n]" if default else "[y/N]"
+    while True:
+        raw = _prompt_line(f"{question} {suffix} ", stdin, stdout).strip().lower()
+        if raw == "":
+            return default
+        if raw in {"y", "yes"}:
+            return True
+        if raw in {"n", "no"}:
+            return False
+        stdout.write("Please answer y or n.\n")
+
+
+def _collect_statuses(
+    extras: Sequence[str],
+    *,
+    raw_requires: Sequence[str],
+    provides_extras: Collection[str],
+    installed_version: Callable[[str], str | None] | None,
+) -> list[tuple[Choice, str]]:
+    by_name = {choice.extra: choice for choice in CHOICES}
+    return [
+        (
+            by_name[extra],
+            check_extra_status(
+                extra,
+                raw_requires=raw_requires,
+                provides_extras=provides_extras,
+                installed_version=installed_version,
+            ),
+        )
+        for extra in extras
+    ]
+
+
+def _torch_note() -> str:
+    return (
+        "note: PyTorch will be installed or upgraded. For GPU (CUDA) support, install "
+        "torch and torchvision together first from "
+        "https://pytorch.org/get-started/locally/ before running `odii setup` "
+        "(on Windows, PyPI torch wheels are CPU-only).\n"
+    )
+
+
+def _runtime_hint(
+    selected: Sequence[str],
+    *,
+    raw_requires: Sequence[str],
+    provides_extras: Collection[str],
+    installed_version: Callable[[str], str | None] | None,
+) -> str | None:
+    selected_set = set(selected)
+    if not (selected_set & {"export", "eval"}):
+        return None
+    if not selected_set.issubset({"export", "eval", "supervision"}):
+        return None
+
+    known_extras = {canonicalize_name(extra) for extra in provides_extras}
+    has_runtime = any(
+        rt in known_extras
+        and check_extra_status(
+            rt,
+            raw_requires=raw_requires,
+            provides_extras=provides_extras,
+            installed_version=installed_version,
+        )
+        == "installed"
+        for rt in _RUNTIME_EXTRAS
+    )
+    if has_runtime:
+        return None
+
+    if "export" in selected_set and "eval" in selected_set:
+        return (
+            "note: export also needs a PyTorch option (--torch or --detr), and eval also "
+            "needs a model runtime (--onnx, --torch, or --detr); no runtime was added "
+            "automatically.\n"
+        )
+    if "export" in selected_set:
+        return (
+            "note: export also needs a PyTorch option (--torch or --detr); "
+            "no runtime was added automatically.\n"
+        )
+    return (
+        "note: eval also needs a model runtime (--onnx, --torch, or --detr); "
+        "no runtime was added automatically.\n"
+    )
+
+
+def run_setup(
+    args: Any,
+    *,
+    raw_requires: Sequence[str] | None = None,
+    provides_extras: Collection[str] | None = None,
+    installed_version: Callable[[str], str | None] | None = None,
+    installer: InstallerInfo | None = None,
+    runner: Callable[..., Any] = subprocess.run,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
+    stderr: TextIO | None = None,
+    platform_name: str | None = None,
+    prompt_select: Callable[[list[tuple[Choice, str]]], list[str]] | None = None,
+    prompt_confirm: Callable[[str, bool], bool] | None = None,
+) -> int:
+    """Run the `odii setup` command and return a process exit code."""
+    use_questionary = stdin is None and stdout is None
+    in_stream = sys.stdin if stdin is None else stdin
+    out_stream = sys.stdout if stdout is None else stdout
+    err_stream = sys.stderr if stderr is None else stderr
+
+    flag_all = bool(getattr(args, "all", False))
+    flag_check = bool(getattr(args, "check", False))
+    flag_print = bool(getattr(args, "print", False))
+    flag_yes = bool(getattr(args, "yes", False))
+    flagged_extras = [choice.extra for choice in CHOICES if bool(getattr(args, choice.extra, False))]
+    has_selection_flags = flag_all or bool(flagged_extras)
+
+    if flag_print and flag_check:
+        err_stream.write("error: --print and --check cannot be used together.\n")
+        return 2
+    if flag_yes and not has_selection_flags:
+        err_stream.write(
+            "error: --yes requires at least one selection flag (for example --onnx or --all).\n"
+        )
+        return 2
+
+    try:
+        if raw_requires is None or provides_extras is None:
+            loaded_requires, loaded_extras = load_odii_metadata()
+            if raw_requires is None:
+                raw_requires = loaded_requires
+            if provides_extras is None:
+                provides_extras = loaded_extras
+
+        if flag_check:
+            extras_to_check = (
+                [choice.extra for choice in CHOICES] if not has_selection_flags else (
+                    [choice.extra for choice in CHOICES] if flag_all else flagged_extras
+                )
+            )
+            rows = _collect_statuses(
+                extras_to_check,
+                raw_requires=raw_requires,
+                provides_extras=provides_extras,
+                installed_version=installed_version,
+            )
+            _render_status_table(rows, out_stream)
+            if has_selection_flags and any(status != "installed" for _, status in rows):
+                return 1
+            return 0
+
+        if has_selection_flags:
+            selected = [choice.extra for choice in CHOICES] if flag_all else flagged_extras
+        else:
+            if not _is_tty(in_stream):
+                flags = ", ".join(f"--{choice.extra}" for choice in CHOICES)
+                err_stream.write(
+                    "error: interactive setup requires a terminal. "
+                    f"Pass one or more flags ({flags}, --all), --check, or --print.\n"
+                )
+                return 2
+
+            ui_stream = err_stream if flag_print else out_stream
+            all_rows = _collect_statuses(
+                [choice.extra for choice in CHOICES],
+                raw_requires=raw_requires,
+                provides_extras=provides_extras,
+                installed_version=installed_version,
+            )
+            _render_interactive_header(ui_stream)
+            _render_status_table(all_rows, ui_stream)
+
+            try:
+                if prompt_select is not None:
+                    raw_selected = prompt_select(list(all_rows))
+                elif use_questionary:
+                    try:
+                        raw_selected = _questionary_select(all_rows)
+                    except _console_fallback_errors():
+                        raw_selected = _text_select(all_rows, in_stream, ui_stream)
+                else:
+                    raw_selected = _text_select(all_rows, in_stream, ui_stream)
+            except EOFError:
+                err_stream.write("Cancelled.\n")
+                return 0
+            except KeyboardInterrupt:
+                err_stream.write("Cancelled.\n")
+                return 130
+
+            if not raw_selected:
+                ui_stream.write("No options selected; no changes made.\n")
+                return 0
+
+            catalog_order = {choice.extra: idx for idx, choice in enumerate(CHOICES)}
+            selected = sorted(
+                dict.fromkeys(raw_selected),
+                key=lambda name: catalog_order.get(name, len(catalog_order)),
+            )
+
+        to_install, torch_will_change = build_install_requirements(
+            selected,
+            raw_requires=raw_requires,
+            provides_extras=provides_extras,
+            installed_version=installed_version,
+        )
+
+        hint = _runtime_hint(
+            selected,
+            raw_requires=raw_requires,
+            provides_extras=provides_extras,
+            installed_version=installed_version,
+        )
+        if hint is not None:
+            err_stream.write(hint)
+
+        if not to_install:
+            if not flag_print:
+                out_stream.write("Selected options are already installed.\n")
+            return 0
+
+        env_info = installer if installer is not None else detect_installer()
+        if env_info.kind == "none":
+            req_list = ", ".join(to_install)
+            err_stream.write(
+                "error: neither pip nor uv was found for this Python environment.\n"
+                f"Required packages: {req_list}\n"
+            )
+            return 2
+
+        cmd = [*env_info.base_cmd, *to_install]
+        formatted = format_command(cmd, platform_name=platform_name)
+
+        if flag_print:
+            if env_info.in_conda:
+                err_stream.write(
+                    "warning: Conda environment detected. Installing with pip can conflict with "
+                    "Conda-managed packages.\n"
+                )
+            if torch_will_change:
+                err_stream.write(_torch_note())
+            out_stream.write(f"{formatted}\n")
+            return 0
+
+        if env_info.externally_managed:
+            err_stream.write(
+                "error: this Python environment is externally managed (PEP 668).\n"
+                "Create and activate a virtual environment first, for example:\n"
+                "  python3 -m venv .venv\n"
+                "  source .venv/bin/activate\n"
+            )
+            return 2
+
+        if not flag_yes and not _is_tty(in_stream):
+            if torch_will_change:
+                err_stream.write(_torch_note())
+            err_stream.write(f"Command to run: {formatted}\n")
+            err_stream.write("Non-interactive session detected; pass --yes to install.\n")
+            return 2
+
+        note_stream = err_stream if flag_yes else out_stream
+        if env_info.in_conda:
+            note_stream.write(
+                "warning: Conda environment detected. Installing with pip can conflict with "
+                "Conda-managed packages.\n"
+            )
+        if torch_will_change:
+            note_stream.write(_torch_note())
+
+        if not flag_yes:
+            default_confirm = not env_info.in_conda
+            question = "Run this command now?"
+            out_stream.write(f"\nWill run:\n  {formatted}\n")
+            try:
+                if prompt_confirm is not None:
+                    confirmed = prompt_confirm(question, default_confirm)
+                elif use_questionary:
+                    try:
+                        confirmed = _questionary_confirm(question, default_confirm)
+                    except _console_fallback_errors():
+                        confirmed = _text_confirm(question, default_confirm, in_stream, out_stream)
+                else:
+                    confirmed = _text_confirm(question, default_confirm, in_stream, out_stream)
+            except EOFError:
+                err_stream.write("Cancelled.\n")
+                return 0
+            except KeyboardInterrupt:
+                err_stream.write("Cancelled.\n")
+                return 130
+
+            if not confirmed:
+                out_stream.write("Cancelled; no packages installed.\n")
+                return 0
+
+        try:
+            proc = runner(cmd, check=False)
+        except OSError as exc:
+            err_stream.write(f"error: failed to run installer: {exc}\n")
+            return 2
+        except KeyboardInterrupt:
+            err_stream.write(
+                "\nInstallation interrupted; the environment may be in an incomplete state.\n"
+            )
+            return 130
+
+        if proc.returncode != 0:
+            return int(proc.returncode)
+
+        importlib.invalidate_caches()
+        recheck_lookup = (
+            installed_version if installed_version is not None else _default_installed_version
+        )
+        updated_rows = _collect_statuses(
+            selected,
+            raw_requires=raw_requires,
+            provides_extras=provides_extras,
+            installed_version=recheck_lookup,
+        )
+        _render_status_table(updated_rows, out_stream)
+        return 0
+    except SetupMetadataError as exc:
+        err_stream.write(f"error: {exc}\n")
+        return 2
