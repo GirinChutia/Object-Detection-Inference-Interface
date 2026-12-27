@@ -10,7 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml/badge.svg?style=flat-square" alt="CI"></a>
+  <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/GirinChutia/Object-Detection-Inference-Interface/ci.yml?branch=main&style=flat-square&logo=github&logoColor=a5e6be&label=CI&labelColor=0f2a22" alt="CI"></a>
+  <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/GirinChutia/Object-Detection-Inference-Interface/codeql.yml?branch=main&style=flat-square&logo=github&logoColor=a5e6be&label=CodeQL&labelColor=0f2a22" alt="CodeQL"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface"><img src="https://img.shields.io/ossf-scorecard/github.com/GirinChutia/Object-Detection-Inference-Interface?style=flat-square&label=OpenSSF%20Scorecard&labelColor=0f2a22" alt="OpenSSF Scorecard"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-12573f?style=flat-square&logo=python&logoColor=a5e6be&labelColor=0f2a22" alt="Python 3.10+">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-12573f?style=flat-square&labelColor=0f2a22" alt="License Apache-2.0"></a>
 </p>
@@ -174,7 +176,7 @@ The [models guide](docs/models.md) has the download links and the [exact scores]
 
 ## Trust and verification
 
-Read [SECURITY.md](SECURITY.md) for vulnerability reporting and supported versions, and follow [Verify a release](docs/deployment.md#verify-a-release) to check build provenance after `0.2.0` (or a prerelease) ships. See [CHANGELOG.md](CHANGELOG.md) for release notes, [CITATION.cff](CITATION.cff) for citation metadata, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community rules. OpenSSF Scorecard results appear on the [Scorecard viewer](https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface) after the workflows run on `main`.
+Read [SECURITY.md](SECURITY.md) for vulnerability reporting and supported versions, and follow [Verify a release](docs/deployment.md#verify-a-release) to check build provenance after `0.2.0` (or a prerelease) ships. See [CHANGELOG.md](CHANGELOG.md) for release notes, [CITATION.cff](CITATION.cff) for citation metadata, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community rules. OpenSSF Scorecard results are published on the [Scorecard viewer](https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface).
 
 ## Contribute
 
