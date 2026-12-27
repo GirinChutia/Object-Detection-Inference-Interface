@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 import pytest
 
+from odii.eval.diff import compare_detections
 from odii.models._catalog import FASTERRCNN_VARIANTS
 from odii.models._detr_checkpoints import COCO_IDS
 from odii.models.fasterrcnn import FasterRCNNPostprocessor, ShortestEdgeResize
@@ -310,8 +311,33 @@ def test_batches_equal_one_image_at_a_time(small, shapes):
     for image, result in zip(images, batched):
         single = det(image, conf=0.05, iou=0.5)
         assert len(single) > 0
-        # Batched and single CPU float32 kernels can differ slightly in reduction order.
-        _assert_same(single, result, box=0.05, score=1e-3)
+        # On x86-64 CPU (oneDNN), batched vs single Conv2d rounding (~1e-5) can flip a few
+        # near-tied RPN/final NMS or top-100 boundary detections of a random-weight model.
+        m = compare_detections(single, result, iou_match=0.5)
+        assert m["matched"] >= int(0.92 * max(len(single), len(result)))
+        assert m["mean_iou"] > 0.97
+        assert abs(m["mean_score_delta"]) < 0.01
+
+
+def test_batched_rpn_nms_and_image_sizes_are_exact(small):
+    _, det = small
+    net = det.model.module
+    images = [_photo(120, 190, PHOTOS[0]), _photo(120, 188, PHOTOS[1])]
+    batch, _ = det.pre.pre_batch(images)
+    image_h, image_w = net._image_sizes(torch.from_numpy(batch))
+    expected_h, expected_w = zip(*(det.pre.resized_shape(*im.shape[:2]) for im in images))
+    assert image_h.tolist() == list(expected_h)
+    assert image_w.tolist() == list(expected_w)
+
+    # Identical overlapping boxes in both images and levels must stay isolated per (image, level).
+    boxes = torch.tensor([
+        [[10.0, 10.0, 50.0, 50.0], [11.0, 11.0, 50.0, 50.0], [10.0, 10.0, 50.0, 50.0]],
+        [[10.0, 10.0, 50.0, 50.0], [11.0, 11.0, 50.0, 50.0], [10.0, 10.0, 50.0, 50.0]],
+    ])
+    scores = torch.tensor([[0.9, 0.8, 0.7], [0.6, 0.5, 0.4]])
+    levels = torch.tensor([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0]])
+    kept = net._nms_per_level(boxes, scores, levels, span=100)
+    assert kept.tolist() == [[True, False, True], [True, False, True]]
 
 
 # -- build() ----------------------------------------------------------------------------------
