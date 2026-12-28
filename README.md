@@ -27,26 +27,26 @@ det("photo.jpg")                    # find objects
 odii.tiled(det)("aerial.jpg")       # catch small objects in large photos
 list(odii.track(det, "clip.mp4"))   # follow each object through a video
 odii.evaluate(det, "data.yaml")     # measure mAP on labeled photos
-odii.export(det, "bundle/", verify_images=["photo.jpg"])  # run without PyTorch
+odii.export(det, "bundle/", verify_images=["photo.jpg"])  # export to ONNX, to run without PyTorch
 ```
 
 ## Get started
 
-You need Python 3.10 or later. On an older Python, pip finds no version to install.
+You need Python 3.10 or later.
 
 ```bash
 pip install pyodii
 odii setup
 ```
 
-The PyPI package is `pyodii`, while the Python module and CLI command are `odii`. `odii setup` lets you select which model runtimes and tools to install (ONNX, PyTorch, RF-DETR and D-FINE, export, evaluation, supervision, or none) and installs only those dependencies.
+`odii setup` lets you select which model runtimes and tools to install (ONNX, PyTorch, RF-DETR and D-FINE, export, evaluation, supervision, or none) and installs only those dependencies.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/cli-demo.gif" alt="Terminal demo installing pyodii, selecting ONNX, RF-DETR/D-FINE, and export runtimes with odii setup checkboxes, then running odii predict, odii export, and odii ui." width="100%">
   <br><sub>Installing <code>pyodii</code>, picking runtimes with <code>odii setup</code>, and running detection, export, and the bundled <code>odii ui</code> workbench</sub>
 </p>
 
-Run a built-in detector in Python, where the first `odii.load` call downloads RF-DETR small (129 MB). This example needs the RF-DETR and D-FINE option.
+Run a built-in detector in Python. The first `odii.load` call downloads RF-DETR small (129 MB). You need the RF-DETR and D-FINE option from `odii setup`.
 
 ```python
 import odii
@@ -65,19 +65,26 @@ To draw the boxes from the command line instead:
 odii predict rfdetr-s photo.jpg --weights Roboflow/rf-detr-small --save out.jpg
 ```
 
+ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
+
+<details>
+<summary>Linux and server setup (OpenCV)</summary>
+
 On a minimal Linux system, such as a `python:3.12-slim` container, OpenCV also needs some system libraries:
 
 ```bash
 apt-get install -y libgl1 libglib2.0-0 libxcb1
 ```
 
-On a server without a display, you can use headless OpenCV instead. A later `pip install` of a package that needs `opencv-python` brings the other build back.
+On a server without a display, you can use headless OpenCV instead:
 
 ```bash
 pip uninstall -y opencv-python && pip install --force-reinstall --no-deps opencv-python-headless
 ```
 
-ODII runs on Apple silicon GPUs and on the CPU. It also picks an NVIDIA GPU if it finds one, but we haven't tested CUDA.
+If you later install a package that depends on `opencv-python`, pip reinstalls the standard build.
+
+</details>
 
 <details>
 <summary>Install extras directly (for scripts, Docker, and CI)</summary>
@@ -134,36 +141,36 @@ Every detector is a three-stage `Pipeline` (`Preprocess`, `Model`, `Postprocess`
   <tr>
     <td width="50%" valign="top">
       <strong>Preprocess and filter</strong><br><br>
-      Crop to a region (<code>ROICrop</code>), mark blurry or blank frames (<code>InputQualityGate</code>), boost contrast (<code>CLAHE</code>), and run 16-bit images (<code>Windowing</code>). Filter outputs with per-class <code>conf</code>, <code>ZoneFilter</code>, <code>SizeFilter</code>, and <code>ClassFilter</code>, and save to JSON, CSV, YOLO, or COCO via <code>odii.io</code>.<br><br>
+      Crop to a region, flag blurry frames, boost contrast, read 16-bit images, and filter results by class, size, or zone.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/features.md#hooks-and-filters">Hooks and filters</a>
     </td>
     <td width="50%" valign="top">
       <strong>Multi-pass and box fusion</strong><br><br>
-      Catch small objects in large photos with <code>odii.tiled</code>, add flipped or resized passes with <code>odii.tta</code>, and combine detectors with <code>odii.ensemble</code>. Merge overlapping boxes using <code>wbf</code>, <code>nms</code>, <code>soft_nms</code>, or <code>diou_nms</code>.<br><br>
+      Catch small objects with tiling, add flipped or resized passes, and combine several detectors.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/features.md#tiling-test-time-augmentation-and-ensembles">Tiling, TTA, and ensembles</a> &middot; <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/combining-models.md">Combining models</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>Video, cameras, and tracking</strong><br><br>
-      Read video files, image folders, webcams, RTSP, and HTTP feeds with <code>odii.io.stream</code>. Assign persistent object IDs across frames with <code>odii.track</code> using ByteTrack, C-BIoU, or BoT-SORT.<br><br>
+      Read video files, image folders, webcams, and network streams, and keep each object's ID from frame to frame.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/features.md#video-and-streams">Video and streams</a> &middot; <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/features.md#tracking">Tracking</a>
     </td>
     <td width="50%" valign="top">
       <strong>Measure and compare</strong><br><br>
-      Score mAP on labeled datasets (<code>odii.evaluate</code>, needs the <code>eval</code> extra), rank several models on accuracy and speed (<code>odii compare</code>), diff two models without labels (<code>odii.diff</code>), time each stage (<code>odii.bench</code>), and shadow-test on live traffic (<code>odii.shadow</code>).<br><br>
+      Score mAP on labeled photos, compare models with or without labels, and time each stage.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/evaluation.md">Evaluation</a> &middot; <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md#compare-and-benchmark-models">Diff and benchmark</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>Export and serve</strong><br><br>
-      Export self-contained ONNX bundles that check parity against PyTorch (<code>odii.export</code>), run inference without PyTorch, serve predictions over HTTP (<code>odii serve</code>), and run in containers.<br><br>
+      Export self-contained ONNX bundles and check them against PyTorch (<code>odii.export</code>), then serve them over HTTP without PyTorch.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md">Deployment</a> &middot; <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/docker.md">Docker</a>
     </td>
     <td width="50%" valign="top">
       <strong>Extend and inspect</strong><br><br>
-      Plug in your own PyTorch <code>nn.Module</code> or add-on package through format-checked <code>Pipeline</code> stages, or launch <a href="#odii-studio">ODII Studio</a> to test settings visually and copy the matching Python or CLI command.<br><br>
+      Plug in your own PyTorch network or add-on package, or test settings visually in ODII Studio.<br><br>
       <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/custom-models.md">Custom models</a> &middot; <a href="#odii-studio">ODII Studio</a>
     </td>
   </tr>
@@ -172,14 +179,14 @@ Every detector is a three-stage `Pipeline` (`Preprocess`, `Model`, `Postprocess`
 The [example notebooks](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/examples/README.md) work through these tasks on real photos and videos. Their output is saved, so you can read them without running anything.
 
 <details>
-<summary>Compare Python, CLI, and Studio support</summary>
+<summary>Compare Python API, CLI, and Studio support</summary>
 
-| Feature | Python | CLI | Studio |
+| Feature | Python API | CLI | Studio |
 | :--- | :--- | :--- | :---: |
 | Region crop (ROI) and quality check | `ROICrop`, `InputQualityGate` | | ✓ |
 | Contrast boost and 16-bit images | `CLAHE`, `Windowing` | | |
-| Tiling | `odii.tiled` | `odii eval` / `bench --enhancer tiled` | ✓ |
-| Test-time augmentation (TTA) | `odii.tta` | `odii eval` / `bench --enhancer tta` | ✓ |
+| Tiling | `odii.tiled` | `odii eval --enhancer tiled`, `odii bench --enhancer tiled` | ✓ |
+| Test-time augmentation (TTA) | `odii.tta` | `odii eval --enhancer tta`, `odii bench --enhancer tta` | ✓ |
 | Ensembles | `odii.ensemble` | | ✓ |
 | Box fusion (WBF, NMS, Soft-NMS, DIoU-NMS) | `merge=` | | ✓ |
 | Confidence threshold | `conf=` (global or per-class) | `--conf` | ✓ |
@@ -208,11 +215,11 @@ odii serve bundle/
 curl --data-binary @photo.jpg http://127.0.0.1:8080/predict
 ```
 
-Before writing the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each answer names the model that gave it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md), or [run the server in Docker](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/docker.md).
+Before writing the bundle, ODII checks that the exported model finds the same objects in your photo as the original. Each response names the model that produced it, so you can trace a result later. Exporting needs the `export` extra. See the [deployment guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md), or [run the server in Docker](#run-with-docker).
 
 ## ODII Studio
 
-If you want a visual workbench alongside the library, ODII includes a local browser UI built on the same pipeline. Drop in a photo, video, or webcam feed to inspect detections, draw ROI crops and zones, combine models, compare two runs, track objects, profile stage latency, export an ONNX bundle, and copy the matching Python or command-line snippet into your project.
+ODII Studio is a local browser UI built on the same pipeline. Open a photo, video, or webcam feed, adjust the settings, and copy the matching Python or CLI command.
 
 ```bash
 odii ui rfdetr-s                       # download RF-DETR small and open Studio
@@ -227,6 +234,31 @@ odii ui best.pth --names data.yaml     # inspect a model you trained
   <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
 </p>
 
+## Run with Docker
+
+The [Dockerfile](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/Dockerfile) builds two CPU images: `odii:full` has Studio, export, and every other command, and `odii:serve` is a smaller image that only serves ONNX models, without PyTorch. The images aren't published to a registry, so build them from a clone:
+
+```bash
+git clone https://github.com/GirinChutia/Object-Detection-Inference-Interface.git
+cd Object-Detection-Inference-Interface
+docker build -t odii:full .
+docker build --target serve -t odii:serve .
+```
+
+Open Studio at <http://127.0.0.1:7860>, with your models in a `weights` folder:
+
+```bash
+docker run --rm -p 127.0.0.1:7860:7860 -v "$PWD/weights:/work/weights" -v odii-cache:/home/odii/.cache odii:full
+```
+
+Or serve the `bundle/` folder you [exported](#serve-a-model-over-http) at <http://127.0.0.1:8080>:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/bundle:/models/bundle:ro" odii:serve
+```
+
+The [Docker guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/docker.md) covers exporting in a container, request logs, and NVIDIA GPU builds, which we haven't tested.
+
 ## Built-in models
 
 These models find the 80 everyday object types in the COCO dataset, such as people, cars, and dogs. ODII downloads RF-DETR and D-FINE for you. For the others, download the weights and pass the path of the file.
@@ -237,24 +269,29 @@ These models find the 80 everyday object types in the COCO dataset, such as peop
     <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/accuracy-light.svg">
     <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/accuracy-light.svg" alt="Accuracy (AP) of the 24 built-in models on Pascal VOC 2007 test, by family. The best of each: RF-DETR large 76.8, D-FINE extra large 75.8, YOLOv9 compact 73.0, YOLOX extra large 71.9, YOLOv7 70.7, Faster R-CNN ResNet-50 v2 66.5." width="100%">
   </picture>
+  <br><sub>Accuracy (AP) of the built-in models on the Pascal VOC 2007 test set</sub>
 </p>
 
-| Family | Names | Weights license |
+| Family | Names | Upstream repository (weights license) |
 | :--- | :--- | :--- |
-| RF-DETR | `rfdetr-n` `-s` `-m` `-l` | See [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
-| D-FINE | `dfine-n` `-s` `-m` `-l` `-x` | See [Peterande/D-FINE](https://github.com/Peterande/D-FINE) |
-| Faster R-CNN | `fasterrcnn-r50` `-r50v2` `-mobilenet` `-mobilenet-320` | See [pytorch/vision](https://github.com/pytorch/vision) |
-| YOLOX | `yolox-s` `-m` `-l` `-x` | See [Megvii-BaseDetection/YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) |
-| YOLOv9 | `yolov9-t` `-s` `-m` `-c` | See [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
-| YOLOv7 | `yolov7` | See [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
-| YOLOv4 | `yolov4` | See [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
-| YOLOv3 | `yolov3` | See [pjreddie/darknet](https://github.com/pjreddie/darknet) |
+| RF-DETR | `rfdetr-n`, `rfdetr-s`, `rfdetr-m`, `rfdetr-l` | [roboflow/rf-detr](https://github.com/roboflow/rf-detr) |
+| D-FINE | `dfine-n`, `dfine-s`, `dfine-m`, `dfine-l`, `dfine-x` | [Peterande/D-FINE](https://github.com/Peterande/D-FINE) |
+| Faster R-CNN | `fasterrcnn-r50`, `fasterrcnn-r50v2`, `fasterrcnn-mobilenet`, `fasterrcnn-mobilenet-320` | [pytorch/vision](https://github.com/pytorch/vision) |
+| YOLOX | `yolox-s`, `yolox-m`, `yolox-l`, `yolox-x` | [Megvii-BaseDetection/YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) |
+| YOLOv9 | `yolov9-t`, `yolov9-s`, `yolov9-m`, `yolov9-c` | [WongKinYiu/yolov9](https://github.com/WongKinYiu/yolov9) |
+| YOLOv7 | `yolov7` | [WongKinYiu/yolov7](https://github.com/WongKinYiu/yolov7) |
+| YOLOv4 | `yolov4` | [AlexeyAB/darknet](https://github.com/AlexeyAB/darknet) |
+| YOLOv3 | `yolov3` | [pjreddie/darknet](https://github.com/pjreddie/darknet) |
 
-The [models guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/models.md) has the download links and the [exact scores](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/models.md#accuracy). Parameters show a model's size, not its speed, so [time the models](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/evaluation.md#compare-several-models) on your own computer. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
+The [models guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/models.md) has the download links and the [exact scores](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/models.md#accuracy). A model's size doesn't tell you its speed, so [time the models](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/evaluation.md#compare-several-models) on your own computer. Model weights have their own licenses, separate from ODII's, so check them before you ship a product.
 
 ## Trust and verification
 
-Read [SECURITY.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/SECURITY.md) for vulnerability reporting and supported versions, and follow [Verify a release](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md#verify-a-release) to check build provenance for `0.2.0` and later releases. See [CHANGELOG.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CHANGELOG.md) for release notes, [CITATION.cff](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CITATION.cff) for citation metadata, and [CODE_OF_CONDUCT.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CODE_OF_CONDUCT.md) for community rules. OpenSSF Scorecard results are published on the [Scorecard viewer](https://scorecard.dev/viewer/?uri=github.com/GirinChutia/Object-Detection-Inference-Interface).
+- [SECURITY.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/SECURITY.md): vulnerability reporting and supported versions
+- [Verify a release](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/deployment.md#verify-a-release): build provenance for `0.2.0` and later
+- [CHANGELOG.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CHANGELOG.md): release notes
+- [CITATION.cff](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CITATION.cff): citation metadata
+- [CODE_OF_CONDUCT.md](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/CODE_OF_CONDUCT.md): community rules
 
 ## Contribute
 
@@ -271,6 +308,12 @@ The [test notes](https://github.com/GirinChutia/Object-Detection-Inference-Inter
 
 ## License
 
-ODII is licensed under [Apache-2.0](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/LICENSE), with attribution in [NOTICE](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/NOTICE). Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT) keep their licenses alongside the source in `src/odii/_vendor`. Bundled Studio fonts keep the SIL Open Font License 1.1 in [`src/odii/ui/static/FONTS-LICENSE.txt`](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/src/odii/ui/static/FONTS-LICENSE.txt), and bundled frontend JavaScript packages keep their licenses in [`src/odii/ui/static/THIRD-PARTY-LICENSES.txt`](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/src/odii/ui/static/THIRD-PARTY-LICENSES.txt).
+ODII is licensed under [Apache-2.0](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/LICENSE), with attribution in [NOTICE](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/NOTICE).
+
+Third-party parts keep their own licenses:
+
+- Vendored [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache-2.0) and [LibreYOLO](https://github.com/LibreYOLO/libreyolo) Darknet layers (MIT): alongside the source in `src/odii/_vendor`
+- Studio fonts (SIL Open Font License 1.1): [`src/odii/ui/static/FONTS-LICENSE.txt`](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/src/odii/ui/static/FONTS-LICENSE.txt)
+- Frontend JavaScript packages: [`src/odii/ui/static/THIRD-PARTY-LICENSES.txt`](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/src/odii/ui/static/THIRD-PARTY-LICENSES.txt)
 
 <sub>The Studio clip uses footage from [Shibuya Crossing, Tokyo, Japan (video)](https://commons.wikimedia.org/wiki/File:Shibuya_Crossing,_Tokyo,_Japan_%28video%29.webm) by Basile Morin, edited. The footage and the clip are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).</sub>
