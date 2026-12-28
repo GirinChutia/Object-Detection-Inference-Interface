@@ -229,7 +229,7 @@ odii ui best.pth --names data.yaml     # inspect a model you trained
 <p align="center">
   <picture>
     <source type="image/avif" srcset="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/odii-studio.avif">
-    <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/odii-studio.jpg" alt="ODII Studio on a photo of Shibuya Crossing. One model doesn't find any people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people on the crosswalk." width="100%">
+    <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/odii-studio.jpg" alt="ODII Studio on a photo of Shibuya Crossing. One model doesn't find any people. Combining two models and tiling the photo raises the count to 94, and a zone keeps the 55 people detected on the crosswalk." width="100%">
   </picture>
   <br><sub>ODII Studio at work on a photo and a video of Shibuya Crossing</sub>
 </p>
