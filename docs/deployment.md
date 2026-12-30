@@ -77,7 +77,7 @@ odii predict yolov7 tests/images/test_image.jpg --weights weights/v7.pt --json
 odii track yolox-s clip.mp4 --weights weights/yolox_s.pth --save tracked.mp4
 ```
 
-Run `odii setup` to install optional model runtimes and tools interactively, or pass `--print` to show the install command without running it.
+Run `odii setup` to install optional model runtimes and tools interactively, or pass `--print` to show the install command without running it. In a notebook, see [Run ODII in a notebook](notebooks.md).
 
 For a model you trained, pass the path of its file, as in `odii predict best.pth photo.jpg --names data.yaml`. See [Use your trained model](trained-models.md).
 

@@ -18,6 +18,11 @@
   <a href="https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-12573f?style=flat-square&labelColor=0f2a22" alt="License Apache-2.0"></a>
 </p>
 
+<p align="center">
+  <a href="https://colab.research.google.com/github/GirinChutia/Object-Detection-Inference-Interface/blob/main/examples/00_colab_kaggle.ipynb"><img src="https://img.shields.io/badge/Open%20in-Colab-12573f?style=flat-square&logo=googlecolab&logoColor=a5e6be&labelColor=0f2a22" alt="Open in Colab"></a>
+  <a href="https://kaggle.com/kernels/welcome?src=https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/examples/00_colab_kaggle.ipynb"><img src="https://img.shields.io/badge/Open%20in-Kaggle-12573f?style=flat-square&logo=kaggle&logoColor=a5e6be&labelColor=0f2a22" alt="Open in Kaggle"></a>
+</p>
+
 ```python
 import odii
 
@@ -40,6 +45,8 @@ odii setup
 ```
 
 `odii setup` lets you select which model runtimes and tools to install (ONNX, PyTorch, RF-DETR and D-FINE, export, evaluation, supervision, or none) and installs only those dependencies.
+
+In Colab, Kaggle, or Jupyter, [use one install cell instead](#colab-kaggle-and-jupyter).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/GirinChutia/Object-Detection-Inference-Interface/main/assets/cli-demo.gif" alt="Terminal demo installing pyodii, selecting ONNX, RF-DETR/D-FINE, and export runtimes with odii setup checkboxes, then running odii predict, odii export, and odii ui." width="100%">
@@ -106,6 +113,19 @@ Pass extras directly when installing instead of running `odii setup`, for exampl
 To use a specific CUDA or CPU build of PyTorch, install `torch` and `torchvision` together from [pytorch.org](https://pytorch.org/get-started/locally/) before running `odii setup`.
 
 </details>
+
+### Colab, Kaggle, and Jupyter
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/GirinChutia/Object-Detection-Inference-Interface/blob/main/examples/00_colab_kaggle.ipynb)
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/examples/00_colab_kaggle.ipynb)
+
+```python
+%pip install -q "pyodii[detr]"
+```
+
+On Kaggle, turn on Internet in the notebook settings first.
+
+On Colab, PyTorch, torchvision, transformers, and OpenCV are already installed at versions ODII accepts. Pip keeps them and adds ODII and two small packages. Kaggle images are built from Colab's. On plain Jupyter, the command installs PyTorch too. See the [notebook guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/notebooks.md) for optional tools, GPU, and offline use.
 
 ## Bring the model you trained
 
