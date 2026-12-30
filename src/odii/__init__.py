@@ -43,4 +43,11 @@ def __getattr__(name):
                 raise
             raise ImportError(message) from e
         return getattr(module, name)
+    if name == "__version__":
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            return version("pyodii")
+        except PackageNotFoundError:  # run from source without installing
+            return "unknown"
     raise AttributeError(f"module 'odii' has no attribute {name!r}")

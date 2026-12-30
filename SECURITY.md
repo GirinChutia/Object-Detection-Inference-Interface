@@ -4,7 +4,8 @@
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `0.2.x` | Yes | Security fixes go into the latest release |
+| `0.3.x` | Yes | Security fixes go into the latest release |
+| `0.2.x` | No | Upgrade to the latest release |
 | `0.1.x` legacy | No | Published under GPL-3.0 in 2024 and no longer maintained |
 
 If you run from source, track the latest commit on `main`.
