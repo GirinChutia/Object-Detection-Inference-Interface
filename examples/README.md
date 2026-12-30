@@ -2,7 +2,7 @@
 
 | Notebook | What it shows |
 |---|---|
-| [00 Colab and Kaggle](00_colab_kaggle.ipynb) | Install and run a model in Colab, Kaggle, or Jupyter. Needs no clone |
+| [00 Colab and Kaggle](00_colab_kaggle.ipynb) | Tour ODII's main features in Colab, Kaggle, or Jupyter. Needs no clone |
 | [01 Quickstart](01_quickstart.ipynb) | Load a model, detect, read and export results |
 | [02 Models](02_models.ipynb) | YOLO, RF-DETR, and D-FINE models, and adding your own |
 | [03 Small and hard objects](03_small_and_hard_objects.ipynb) | Tiling, test-time augmentation, and ensembles |
@@ -28,7 +28,7 @@ The repository doesn't include model weights. Each notebook lists the files it n
 
 Four notebooks download files themselves:
 
-- Notebook 0 gets the test photo and the RF-DETR small weights.
+- Notebook 0 gets its photos and road video, plus the RF-DETR and D-FINE weights.
 - Notebook 2 gets the RF-DETR, D-FINE, and Faster R-CNN weights.
 - Notebook 8 gets two short street videos, about 32 MB in total.
 - Notebook 9 gets a community model of about 40 MB, which has its own license.

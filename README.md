@@ -123,7 +123,7 @@ To use a specific CUDA or CPU build of PyTorch, install `torch` and `torchvision
 %pip install -q "pyodii[detr]"
 ```
 
-On Kaggle, turn on Internet in the notebook settings first.
+The notebook has working demos of detection, tiling, zones, ensembles, model comparison, tracking, frame quality checks, ONNX export, and serving. On Kaggle, turn on Internet in the notebook settings first.
 
 On Colab, PyTorch, torchvision, transformers, and OpenCV are already installed at versions ODII accepts. Pip keeps them and adds ODII and two small packages. Kaggle images are built from Colab's. On plain Jupyter, the command installs PyTorch too. See the [notebook guide](https://github.com/GirinChutia/Object-Detection-Inference-Interface/blob/main/docs/notebooks.md) for optional tools, GPU, and offline use.
 

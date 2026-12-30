@@ -41,4 +41,4 @@ dist/
 frontend/node_modules/
 
 # example notebook output
-examples/photo.jpg
+examples/odii-tour/
