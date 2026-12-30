@@ -4,6 +4,16 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
+### Added
+
+- `odii.setup()` shows what is installed, and `odii.setup("export")` installs an optional group from Python, without the menu. `!odii setup --export` works in a notebook cell, and `!odii setup` lists the options there instead of opening the menu.
+- `examples/00_colab_kaggle.ipynb`, a self-contained notebook that runs in Colab, Kaggle, and Jupyter without a clone.
+- `docs/notebooks.md`, covering installs, optional tools, GPU, Kaggle without internet, and troubleshooting in notebooks.
+
+### Fixed
+
+- `odii setup` no longer hangs in a notebook cell.
+
 ## [0.2.1] - 2026-12-28
 
 ### Changed

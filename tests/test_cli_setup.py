@@ -17,6 +17,12 @@ from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 
 
+@pytest.fixture(autouse=True)
+def _no_notebook_env(monkeypatch):
+    monkeypatch.delenv("JPY_PARENT_PID", raising=False)
+    monkeypatch.delenv("MPLBACKEND", raising=False)
+
+
 def _extract_toml_str_list(section: str, key: str) -> list[str]:
     match = re.search(rf"^{re.escape(key)}\s*=\s*", section, flags=re.MULTILINE)
     assert match is not None, f"Missing {key} in pyproject.toml"

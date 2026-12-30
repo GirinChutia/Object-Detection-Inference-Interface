@@ -16,6 +16,7 @@ import sysconfig
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal, TextIO
 
 from packaging.requirements import Requirement
@@ -467,6 +468,21 @@ _STATUS_STYLES: dict[str, str] = {
 _RUNTIME_EXTRAS: tuple[str, ...] = ("onnx", "torch", "detr")
 
 
+def _in_notebook(env: Mapping[str, str] = os.environ) -> bool:
+    """Return whether this process was started from a notebook kernel."""
+    return bool(env.get("JPY_PARENT_PID")) or "inline" in env.get("MPLBACKEND", "")
+
+
+def _notebook_hint() -> str:
+    """Short instructions shown instead of interactive menus in a notebook."""
+    names = ", ".join(choice.extra for choice in CHOICES)
+    return (
+        "Interactive menus don't work in a notebook.\n"
+        'Run odii.setup("export") in a Python cell, or `!odii setup --export`.\n'
+        f"Other names are the extras: {names}, or all.\n"
+    )
+
+
 def _is_tty(stream: TextIO) -> bool:
     isatty = getattr(stream, "isatty", None)
     return bool(isatty and isatty())
@@ -686,18 +702,24 @@ def run_setup(
     platform_name: str | None = None,
     prompt_select: Callable[[list[tuple[Choice, str]]], list[str]] | None = None,
     prompt_confirm: Callable[[str, bool], bool] | None = None,
+    notebook: bool | None = None,
 ) -> int:
     """Run the `odii setup` command and return a process exit code."""
     in_stream = sys.stdin if stdin is None else stdin
     out_stream = sys.stdout if stdout is None else stdout
     err_stream = sys.stderr if stderr is None else stderr
+    in_notebook = _in_notebook() if notebook is None else notebook
 
     flag_all = bool(getattr(args, "all", False))
     flag_check = bool(getattr(args, "check", False))
     flag_print = bool(getattr(args, "print", False))
     flag_yes = bool(getattr(args, "yes", False))
     use_questionary = (
-        stdin is None and stdout is None and not flag_print and _is_tty(out_stream)
+        stdin is None
+        and stdout is None
+        and not flag_print
+        and not in_notebook
+        and _is_tty(out_stream)
     )
     flagged_extras = [choice.extra for choice in CHOICES if bool(getattr(args, choice.extra, False))]
     has_selection_flags = flag_all or bool(flagged_extras)
@@ -735,6 +757,18 @@ def run_setup(
             if has_selection_flags and any(status != "installed" for _, status in rows):
                 return 1
             return 0
+
+        if not has_selection_flags and in_notebook:
+            stream = err_stream if flag_print else out_stream
+            all_rows = _collect_statuses(
+                [choice.extra for choice in CHOICES],
+                raw_requires=raw_requires,
+                provides_extras=provides_extras,
+                installed_version=installed_version,
+            )
+            _render_status_table(all_rows, stream)
+            stream.write(_notebook_hint())
+            return 2 if flag_print else 0
 
         if has_selection_flags:
             selected = [choice.extra for choice in CHOICES] if flag_all else flagged_extras
@@ -838,14 +872,15 @@ def run_setup(
             )
             return 2
 
-        if not flag_yes and not _is_tty(in_stream):
+        auto_yes = flag_yes or in_notebook
+        if not auto_yes and not _is_tty(in_stream):
             if torch_will_change:
                 err_stream.write(_torch_note())
             err_stream.write(f"Command to run: {formatted}\n")
             err_stream.write("Non-interactive session detected; pass --yes to install.\n")
             return 2
 
-        note_stream = err_stream if flag_yes else out_stream
+        note_stream = err_stream if auto_yes else out_stream
         if env_info.in_conda:
             note_stream.write(
                 "warning: Conda environment detected. Installing with pip can conflict with "
@@ -853,8 +888,10 @@ def run_setup(
             )
         if torch_will_change:
             note_stream.write(_torch_note())
+        if in_notebook and not flag_yes:
+            out_stream.write(f"{formatted}\n")
 
-        if not flag_yes:
+        if not auto_yes:
             default_confirm = not env_info.in_conda
             question = "Run this command now?"
             out_stream.write(f"\nWill run:\n  {formatted}\n")
@@ -908,3 +945,143 @@ def run_setup(
     except SetupMetadataError as exc:
         err_stream.write(f"error: {exc}\n")
         return 2
+
+
+def _parse_setup_extras(extras: Sequence[str]) -> list[str]:
+    """Validate public `setup` extra names and return them in catalog order."""
+    catalog = [choice.extra for choice in CHOICES]
+    valid = ", ".join([*catalog, "all"])
+    selected: set[str] = set()
+    for raw in extras:
+        name = raw.lower() if isinstance(raw, str) else None
+        if name == "all":
+            selected.update(catalog)
+        elif name in catalog:
+            selected.add(name)
+        else:
+            raise ValueError(f"Unknown extra {raw!r}. Valid names: {valid}.")
+    return [name for name in catalog if name in selected]
+
+
+def _installed_versions() -> dict[str, str]:
+    """Snapshot `{canonical distribution name: version}` for installed packages."""
+    versions: dict[str, str] = {}
+    for dist in md.distributions():
+        name = getattr(dist, "name", None)
+        if not name:
+            metadata = getattr(dist, "metadata", None)
+            name = metadata.get("Name") if metadata is not None else None
+        if name:
+            versions.setdefault(canonicalize_name(name), dist.version)
+    return versions
+
+
+def _distribution_top_level_names(name: str) -> list[str]:
+    """Infer top-level importable names from a distribution's installed files."""
+    try:
+        dist = md.distribution(name)
+    except md.PackageNotFoundError:
+        return []
+    names: list[str] = []
+    for file in dist.files or ():
+        parts = Path(str(file)).parts
+        if not parts:
+            continue
+        if len(parts) > 1:
+            if parts[0].isidentifier():
+                names.append(parts[0])
+        elif parts[0].endswith((".py", ".so", ".pyd")):
+            names.append(parts[0].split(".", 1)[0])
+    return names
+
+
+def _changed_in_use(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
+    """Return changed distribution names whose top-level modules are imported."""
+    changed = [name for name, version in before.items() if after.get(name) != version]
+    if not changed:
+        return []
+    by_dist: dict[str, list[str]] = {}
+    for module, dists in md.packages_distributions().items():
+        for dist in dists:
+            by_dist.setdefault(canonicalize_name(dist), []).append(module)
+    for name in changed:
+        if name not in by_dist:
+            by_dist[name] = _distribution_top_level_names(name)
+    in_use = [
+        name for name in changed
+        if any(module in sys.modules for module in by_dist.get(name, ()))
+    ]
+    return sorted(in_use)
+
+
+def _stream_runner(cmd: Sequence[str], **_kwargs: Any) -> subprocess.Popen[str]:
+    """Run the installer, streaming output to stdout and hiding satisfied lines."""
+    proc = subprocess.Popen(
+        list(cmd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if line.startswith("Requirement already satisfied"):
+                continue
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        proc.wait()
+        raise
+    finally:
+        if proc.stdout is not None:
+            proc.stdout.close()
+    return proc
+
+
+def setup(*extras: str, check: bool = False) -> None:
+    """Show extra status, or install the named extras into this Python environment."""
+    selected = _parse_setup_extras(extras)
+    if not extras or check:
+        to_check = selected if extras else [choice.extra for choice in CHOICES]
+        raw_requires, provides_extras = load_odii_metadata()
+        rows = _collect_statuses(
+            to_check,
+            raw_requires=raw_requires,
+            provides_extras=provides_extras,
+            installed_version=None,
+        )
+        _render_status_table(rows, sys.stdout)
+        if not extras:
+            print('To install: odii.setup("detr", "export")')
+        return
+
+    args = SimpleNamespace(
+        **{choice.extra: choice.extra in selected for choice in CHOICES},
+        all=any(isinstance(raw, str) and raw.lower() == "all" for raw in extras),
+        check=False,
+        print=False,
+        yes=True,
+    )
+    before = _installed_versions()
+    rc = run_setup(args, runner=_stream_runner)
+    if rc == 130:
+        raise KeyboardInterrupt
+    if rc != 0:
+        reason = f"odii setup failed (exit code {rc}); see the messages above."
+        if os.environ.get("KAGGLE_KERNEL_RUN_TYPE"):
+            reason += (
+                " If Internet is off for this Kaggle notebook, turn it on in the "
+                "notebook settings and try again."
+            )
+        raise RuntimeError(reason)
+    importlib.invalidate_caches()
+    after = _installed_versions()
+    names = _changed_in_use(before, after)
+    if names:
+        print(
+            "Restart the session before you continue: "
+            f"{', '.join(names)} changed while in use."
+        )

@@ -39,3 +39,6 @@ build/
 dist/
 *.egg-info/
 frontend/node_modules/
+
+# example notebook output
+examples/photo.jpg

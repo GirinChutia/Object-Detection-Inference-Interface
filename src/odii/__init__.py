@@ -19,6 +19,7 @@ _LAZY = {
     "tiled": "enhancers.tiled",
     "tta": "enhancers.tta",
     "ensemble": "enhancers.ensemble",
+    "setup": "_setup",
     # deprecated 0.1.x API (thin wrappers, emit DeprecationWarning)
     "INFERENCE": "legacy",
     "load_yaml": "legacy",
