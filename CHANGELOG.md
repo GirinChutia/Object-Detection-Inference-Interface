@@ -4,6 +4,8 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 
 - `odii.setup()` shows what is installed, and `odii.setup("export")` installs an optional group from Python, without the menu. `!odii setup --export` works in a notebook cell, and `!odii setup` lists the options there instead of opening the menu.
@@ -87,7 +89,8 @@ ODII documents notable changes here using the [Keep a Changelog 1.1.0](https://k
 
 - Initial legacy release of ODII under the GPL-3.0 license. Remains under GPL-3.0 and is unsupported.
 
-[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/compare/v0.1.0-legacy...v0.2.0
 [0.1.0-legacy]: https://github.com/GirinChutia/Object-Detection-Inference-Interface/releases/tag/v0.1.0-legacy

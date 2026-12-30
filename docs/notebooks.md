@@ -32,7 +32,7 @@ Install an optional group when you need it:
 | Export models with `odii.export` or `odii export` | `%pip install -q "pyodii[export]"` |
 | Measure mAP with `odii.evaluate` or `odii eval` | `%pip install -q "pyodii[eval]"` |
 
-In versions later than 0.2.1, you can also use `odii.setup()`, which shows what is installed. `odii.setup("export")` installs an optional group from Python, without the menu, and says if the session must be restarted. In a cell, `!odii setup --export` installs the same group but does not check whether you need to restart. `!odii setup` alone lists the options there instead of opening the menu. On 0.2.1 and earlier, use `%pip install` as in the table.
+In 0.3.0 and later, you can also use `odii.setup()`, which shows what is installed. `odii.setup("export")` installs an optional group from Python, without the menu, and says if the session must be restarted. In a cell, `!odii setup --export` installs the same group but does not check whether you need to restart. `!odii setup` alone lists the options there instead of opening the menu. On 0.2.1 and earlier, use `%pip install` as in the table.
 
 ## GPU
 

@@ -618,7 +618,7 @@ def handle_health(state: StudioState) -> dict[str, Any]:
     try:
         pkg_version = version("pyodii")
     except PackageNotFoundError:
-        pkg_version = "0.2.1"
+        pkg_version = "0.3.0"
     return {
         "status": "ok",
         "version": pkg_version,
